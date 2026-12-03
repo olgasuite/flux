@@ -6450,7 +6450,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   // nesse prazo. Detectado na camada de dados (_olgaSessoes/_olgaCatalogo) contra o cache,
   // gravado agrupado por evento+tipo em `avisos`; pop-up no Dashboard e na página inicial.
   var _AV_DIAS = 5, _avFila = {}, _avTimer = null;
-  var _AV_TIT = {sessao_nova:'Sessão nova',sessao_cancelada:'Sessão cancelada',sessao_alterada:'Sessão alterada',filme_incluido:'Filme incluído em sessão',filme_removido:'Filme removido de sessão',filme_catalogo:'Filme novo nos Selecionados'};
+  var _AV_TIT = {sessao_nova:'Sessão nova',sessao_cancelada:'Sessão cancelada',sessao_alterada:'Sessão alterada',filme_incluido:'Filme incluído em sessão',filme_removido:'Filme removido de sessão',filme_catalogo:'Filme novo na Base de Filmes'};
   function _avHoje(){ var d=new Date(); return new Date(d.getFullYear(),d.getMonth(),d.getDate()); }
   function _avIso(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
   function _avLimite(){ var l=_avHoje(); l.setDate(l.getDate()+_AV_DIAS); return _avIso(l); }
@@ -6978,7 +6978,7 @@ window.addEventListener('DOMContentLoaded',function(){
     </div>
     <div class="nav-group-items">
       <button class="nav-sub-tab" id="navSubCuradoria" data-mode="triagem" disabled onclick="switchMode('triagem')">Curadoria/Seleção</button>
-      <button class="nav-sub-tab" id="navSubSelecionados" data-mode="catalogo" disabled onclick="switchMode('catalogo')">Selecionados</button>
+      <button class="nav-sub-tab" id="navSubSelecionados" data-mode="catalogo" disabled onclick="switchMode('catalogo')">Base de Filmes</button>
     </div>
   </div>
   <button class="nav-tab" id="tabCatalogo" disabled onclick="switchMode('catalogo')" style="display:none"></button>
@@ -7356,7 +7356,7 @@ window.addEventListener('DOMContentLoaded',function(){
     </div>
     <div class="module-card disabled" id="modCardCatalogo" onclick="moduleCardClick('catalogo')">
       <div class="module-icon"><i data-lucide="library"></i></div>
-      <div class="module-name">Selecionados</div>
+      <div class="module-name">Base de Filmes</div>
       <div class="module-desc">Base de Filmes · fichas curatoriais dos filmes do evento, sinopses, equipe e metadados de exibição</div>
     </div>
     <div class="module-card disabled" id="modCardTriagem" onclick="moduleCardClick('triagem')">
@@ -8833,7 +8833,7 @@ function _verLeg(f,pub){
   if(lg)return pub?'legendas em '+_verLangNome(lg):'leg. '+lg.replace(/-.*$/,'');
   return pub?'sem legendas':'sem leg.';
 }
-// nome interno: só o que quem seleciona escreveu nos Selecionados (sem nome automático; vazio = vazio)
+// nome interno: só o que quem seleciona escreveu na Base de Filmes (sem nome automático; vazio = vazio)
 function versaoNome(f){
   return(f&&(f.versao_nome||'').trim())||'';
 }
@@ -13285,7 +13285,7 @@ function _renderConvidados(){
     '<span class="recep-bar-title">Convidados</span>'+
     _recepEventBankSelect()+
     '<button class="recep-print-btn" onclick="_recepPrint()">imprimir</button>'+
-    (canEdit?'<button id="recepSyncPessoasBtn" class="recep-print-btn" onclick="window._recepSyncTodasPessoas()" title="Sincroniza diretores, equipe técnica e elenco de todos os filmes dos Selecionados para o banco de pessoas">sincronizar equipe e elenco</button>':'')+
+    (canEdit?'<button id="recepSyncPessoasBtn" class="recep-print-btn" onclick="window._recepSyncTodasPessoas()" title="Sincroniza diretores, equipe técnica e elenco de todos os filmes da Base de Filmes para o banco de pessoas">sincronizar equipe e elenco</button>':'')+
     (canEdit?'<button class="recep-print-btn" onclick="openImportPessoasModal()">importar pessoa</button>':'')+
     (canEdit?'<button class="recep-print-btn" onclick="openImportSessoesModal()" title="Lista os convidados informados nas sessões dos eventos ativos, sem duplicar quem já está cadastrado">importar das sessões</button>':'')+
     (canEdit&&_recepTemPapelAntigo()?'<button class="recep-print-btn" onclick="_recepMigrarPapeis()" title="Converte os papéis antigos (jurado, diretor, debatedor, convidado) para os novos">migrar papéis antigos</button>':'')+
@@ -19020,7 +19020,7 @@ function toggleExpand(idx){
       expandDiv.innerHTML=_imgExp
         ?'<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;">'+_imgExp+'<div class="expand-grid" style="flex:1;min-width:260px;">'+expandContent+'</div></div>'
         :'<div class="expand-grid">'+expandContent+'</div>';
-      var _footerBtns=(!window._olgaHasRestricao('acervo.sem_catalogo')?'<button class="cat-card-btn" style="margin-left:0;" data-cod="'+f.codigo.replace(/"/g,'&quot;')+'" onclick="event.stopPropagation();switchMode(\'catalogo\');openCatDetail(this.dataset.cod)">Ver nos Selecionados</button>':'');
+      var _footerBtns=(!window._olgaHasRestricao('acervo.sem_catalogo')?'<button class="cat-card-btn" style="margin-left:0;" data-cod="'+f.codigo.replace(/"/g,'&quot;')+'" onclick="event.stopPropagation();switchMode(\'catalogo\');openCatDetail(this.dataset.cod)">Ver na Base de Filmes</button>':'');
       if(window._olgaUser&&window._olgaCanEdit('projecao')&&window._olgaCopias){
         _footerBtns+='<button class="cat-card-btn" style="margin-left:0;" onclick="event.stopPropagation();openAcervoEdit('+idx+')">✎ Editar registro técnico</button>';
       }
@@ -21360,7 +21360,7 @@ function renderDash(){
     selBody+='<div class="dash-sel-grid">';
     // 2 cards fixos da Triagem
     selBody+='<button class="dash-sel-card" style="cursor:default;"><div class="dash-sel-count">'+_selTotalTri+'</div><div class="dash-sel-label">Inscritos</div></button>';
-    selBody+='<button class="dash-sel-card" style="cursor:default;"><div class="dash-sel-count">'+_selImportados+'</div><div class="dash-sel-label">Nos Selecionados</div></button>';
+    selBody+='<button class="dash-sel-card" style="cursor:default;"><div class="dash-sel-count">'+_selImportados+'</div><div class="dash-sel-label">Na Base de Filmes</div></button>';
     // cards por status curatorial
     _selOpts.forEach(function(opt){
       var isSelActive=dashStatSelected&&dashStatSelected.key===opt&&dashStatSelected.scope==='sel';
@@ -21687,7 +21687,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 26/11/2026 às 19:50';
+  var sysUpdate='última atualização do sistema · 03/12/2026 às 13:04';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -24943,7 +24943,7 @@ function _catCriaSessDefaultId(filmCode){
 }
 async function saveCatCriaSessao(){
   var ev=_catCriaSessEvento;
-  if(!ev){_catCriaSessErr(_catCriaSessFilmCode?'Filme sem evento — defina o evento nos Selecionados antes de criar a sessão.':'Selecione o evento.');return;}
+  if(!ev){_catCriaSessErr(_catCriaSessFilmCode?'Filme sem evento — defina o evento na Base de Filmes antes de criar a sessão.':'Selecione o evento.');return;}
   var date=document.getElementById('catCriaSessaoDate').value;
   var time=document.getElementById('catCriaSessaoTime').value;
   var sala=document.getElementById('catCriaSessaoCinema').value;
@@ -25043,16 +25043,16 @@ var _EQUIPE_RESTRICOES=[
   {k:'eventos.locked',label:'Eventos · Bloquear seleção de eventos (usuário vê, não altera)'},
   {k:'vinhetas.templates',label:'Vinhetas · Ocultar atalho de templates de vinheta'},
   {k:'sessoes.somente_vinhetas',label:'Sessões · Edição restrita a vinhetas (sem criar, duplicar, deletar)'},
-  {k:'acervo.sem_catalogo',label:'Acervo Técnico · Ocultar botão "Ver nos Selecionados"'},
-  {k:'versoes.sem_criar',label:'Versões de cópia · BLOQUEAR "+ Nova versão" (Acervo Técnico, Projeção, Selecionados e Print Traffic)'},
-  {k:'catalogo.tmdb',label:'Base de Filmes · Selecionados · Ocultar importação do TMDB'},
-  {k:'catalogo.batch_delete',label:'Base de Filmes · Selecionados · Ocultar botão "Excluir selecionados"'},
-  {k:'catalogo.filmfreeway',label:'Base de Filmes · Selecionados · Ocultar bloco Curta Cinema'},
-  {k:'catalogo.cinemateca',label:'Base de Filmes · Selecionados · Ocultar botão "Filmografia Brasileira"'},
-  {k:'catalogo.triagem',label:'Base de Filmes · Selecionados · Ocultar botão "Importar da Curadoria/Seleção"'},
-  {k:'catalogo.cadastro_lote',label:'Base de Filmes · Selecionados · Ocultar botão "+ Múltiplos filmes"'},
-  {k:'catalogo.exportar_especial',label:'Base de Filmes · Selecionados · Ocultar botão "Exportar especial"'},
-  {k:'catalogo.editar_legendas',label:'Base de Filmes · Selecionados · PERMITIR editar LEGENDAS e LEGENDA DE EXIBIÇÃO (cópia) nos selecionados'},
+  {k:'acervo.sem_catalogo',label:'Acervo Técnico · Ocultar botão "Ver na Base de Filmes"'},
+  {k:'versoes.sem_criar',label:'Versões de cópia · BLOQUEAR "+ Nova versão" (Acervo Técnico, Projeção, Base de Filmes e Print Traffic)'},
+  {k:'catalogo.tmdb',label:'Base de Filmes · Ocultar importação do TMDB'},
+  {k:'catalogo.batch_delete',label:'Base de Filmes · Ocultar botão "Excluir selecionados"'},
+  {k:'catalogo.filmfreeway',label:'Base de Filmes · Ocultar bloco Curta Cinema'},
+  {k:'catalogo.cinemateca',label:'Base de Filmes · Ocultar botão "Filmografia Brasileira"'},
+  {k:'catalogo.triagem',label:'Base de Filmes · Ocultar botão "Importar da Curadoria/Seleção"'},
+  {k:'catalogo.cadastro_lote',label:'Base de Filmes · Ocultar botão "+ Múltiplos filmes"'},
+  {k:'catalogo.exportar_especial',label:'Base de Filmes · Ocultar botão "Exportar especial"'},
+  {k:'catalogo.editar_legendas',label:'Base de Filmes · PERMITIR editar LEGENDAS e LEGENDA DE EXIBIÇÃO (cópia) nos selecionados'},
   {k:'busca.exportar_especial',label:'Acervo Técnico · Ocultar botão "Exportar especial"'},
   {k:'sessoes.exportar_cinemas',label:'Sessões · Ocultar botão "Exportar para cinemas"'},
   {k:'triagem.ocultar_avaliacoes_outros',label:'Base de Filmes · Curadoria/Seleção · Ocultar média e avaliações dos outros (vê só a própria)'},
@@ -25237,7 +25237,7 @@ function renderEquipeTable(){
   var isAdmin=window._olgaUser&&window._olgaUser.role==='admin';
   var _exportCols=[
     {id:'copias',label:'Acervo Técnico (copias)'},
-    {id:'filmes',label:'Selecionados (filmes)'},
+    {id:'filmes',label:'Base de Filmes (filmes)'},
     {id:'sessoes',label:'Sessões'},
     {id:'programs',label:'Mostras (programs)'},
     {id:'subprograms',label:'Submostras (subprograms)'},
@@ -26458,7 +26458,7 @@ function _catBuildCards(films){
   });
   return html+'</div>';
 }
-// colapsável do resultado dos Selecionados: imagem principal + informações básicas (montado ao abrir)
+// colapsável do resultado da Base de Filmes: imagem principal + informações básicas (montado ao abrir)
 function _catToggleResExp(i,tg){
   var el=document.getElementById('catresexp_'+i);if(!el)return;
   var abrir=el.style.display==='none';
@@ -26790,7 +26790,7 @@ function renderCatalogo(){
   if(_catCanEdit&&!window._olgaHasRestricao('catalogo.cadastro_lote'))_catActions2+='<button class="cat-edit-btn" onclick="openCatCreateBulk()">+ Múltiplos filmes</button>';
   if(_catCanEdit&&!window._olgaHasRestricao('catalogo.triagem'))_catActions2+='<button class="cat-edit-btn" style="background:rgba(80,200,120,0.12);border-color:rgba(80,200,120,0.55);color:var(--ok);" onclick="importarDaTriagem()">↓ Importar da Curadoria/Seleção</button>';
   if(_isAdmin)_catActions2+='<button class="cat-edit-btn" onclick="importCopiasToCatalog()">↓ Importar do Acervo</button>';
-  if(_isAdmin)_catActions2+='<button class="cat-edit-btn" title="Copia campos Curta Cinema/Kinoforum de filmes da Curadoria/Seleção para os Selecionados (útil para filmes importados antes da última atualização)" onclick="ressincronizarPlataformasDaTriagem()">↻ Sincronizar plataformas</button>';
+  if(_isAdmin)_catActions2+='<button class="cat-edit-btn" title="Copia campos Curta Cinema/Kinoforum de filmes da Curadoria/Seleção para a Base de Filmes (útil para filmes importados antes da última atualização)" onclick="ressincronizarPlataformasDaTriagem()">↻ Sincronizar plataformas</button>';
   if(_isAdmin)_catActions2+='<button class="cat-edit-btn" title="Preenche o campo de duração vazio (runtime ↔ dcp_duration) usando o valor do outro campo. Conflitos são listados sem alteração." onclick="ressincronizarDuracoes()">↻ Sincronizar durações</button>';
   if(_catActions2)html+='<div class="cat-sf-actions" style="border-top:none;padding-top:0;">'+_catActions2+'</div>';
   // dashboard — filtrado pelos eventos ativos
@@ -26812,7 +26812,7 @@ function renderCatalogo(){
     if(total>0){
       function _pl(n,s,p){return n===1?s:p;}
       var pieces=[];
-      pieces.push('<span><strong style="color:var(--text);font-size:13px;">'+total+'</strong> '+_pl(total,'filme','filmes')+' nos Selecionados</span>');
+      pieces.push('<span><strong style="color:var(--text);font-size:13px;">'+total+'</strong> '+_pl(total,'filme','filmes')+' na Base de Filmes</span>');
       if(counts['FEST'])pieces.push('<span><strong style="color:var(--ok);font-size:13px;">'+counts['FEST']+'</strong> '+_pl(counts['FEST'],'selecionado','selecionados')+' para o festival</span>');
       if(counts['CONVIDADO'])pieces.push('<span><strong style="color:var(--ok);font-size:13px;">'+counts['CONVIDADO']+'</strong> '+_pl(counts['CONVIDADO'],'convidado','convidados')+'</span>');
       if(counts['SUPLENTE'])pieces.push('<span><strong style="color:var(--accent);font-size:13px;">'+counts['SUPLENTE']+'</strong> '+_pl(counts['SUPLENTE'],'suplente','suplentes')+'</span>');
@@ -26887,7 +26887,7 @@ function renderCatDetail(){
   var selBadge=meta.selecao?'<span class="cat-status-badge '+(selCls[meta.selecao]||'')+'" style="text-transform:uppercase;letter-spacing:0.06em;">'+meta.selecao+'</span>':'';
   var kdmBadge=(copia.kdm&&copia.kdm.toUpperCase()==='SIM')?'<span class="cat-status-badge warn">⚠ KDM</span>':'';
   var html='<div class="cat-detail">';
-  html+='<button class="cat-back" onclick="'+(_catEditing?'_catConfirmLeave(cancelCatEdit)':'renderCatalogo()')+'">← Selecionados</button>';
+  html+='<button class="cat-back" onclick="'+(_catEditing?'_catConfirmLeave(cancelCatEdit)':'renderCatalogo()')+'">← Base de Filmes</button>';
   var acervoBtn='<button class="cat-card-btn" style="margin-left:0;" onclick="goToBuscaCod(\''+_catCode.replace(/'/g,"\\'")+'\')">Ver no Acervo Técnico</button>';
   if(canEdit&&!_catEditing){
     var _tmdbDetailBtn=(!window._olgaHasRestricao||!window._olgaHasRestricao('catalogo.tmdb'))?'<button class="cat-edit-btn" onclick="importFromTMDB(\''+_catCode.replace(/'/g,"\\'")+'\',this)">↓ TMDB</button>':'';
@@ -27439,7 +27439,7 @@ async function _olgaUnlinkFilm(codigo){
 async function deleteCatFilm(codigo){
   var sess=_olgaSessoesComFilme(codigo);
   var aviso=sess.length?('\n\nO filme será removido de '+sess.length+' sessão(ões) vinculada(s).'):'';
-  if(!confirm('Excluir o filme "'+codigo+'" dos Selecionados e do Acervo Técnico?'+aviso+'\n\nEsta ação não pode ser desfeita.'))return;
+  if(!confirm('Excluir o filme "'+codigo+'" da Base de Filmes e do Acervo Técnico?'+aviso+'\n\nEsta ação não pode ser desfeita.'))return;
   try{
     // legendagem só entra no backup se já estiver carregada em memória (sem leitura extra);
     // o doc é apagado de qualquer forma (deleteDoc não custa leitura, mesmo se não existir).
@@ -27487,7 +27487,7 @@ function renderCatCreate(){
   var _btnSalvar='<button class="cat-save-btn" onclick="doCreateFilm()">Criar filme</button>';
   var _btnCancelar='<button class="cat-cancel-btn" onclick="_catConfirmLeave(renderCatalogo)">Cancelar</button>';
   var html='<div class="cat-detail">';
-  html+='<button class="cat-back" onclick="_catConfirmLeave(renderCatalogo)">← Selecionados</button>';
+  html+='<button class="cat-back" onclick="_catConfirmLeave(renderCatalogo)">← Base de Filmes</button>';
   html+='<div class="cat-actions"><span class="cat-msg" id="catSaveMsg"></span>'+_btnCancelar+_btnSalvar+'</div>';
   html+='<div class="cat-header"><div class="cat-header-code">Novo filme</div></div>';
   // Campos exclusivos de criação (não existem na edição)
@@ -27608,7 +27608,7 @@ function _catImgSrc(url,tam){
 }
 function _catSetTab(t){_catTab=t;renderCatDetail();window.scrollTo&&window.scrollTo(0,0);}
 // imagem principal do filme (foto principal; sem ela, o cartaz) para os colapsáveis
-// do Acervo Técnico e dos resultados dos Selecionados. '' se o filme não tem imagem.
+// do Acervo Técnico e dos resultados da Base de Filmes. '' se o filme não tem imagem.
 function _catImgPrincipalHtml(meta,codigo,larg){
   var url=meta&&(meta.foto_principal||meta.poster);if(!url)return'';
   var ehCartaz=!meta.foto_principal;
@@ -27661,8 +27661,8 @@ function _catImagensHtml(meta,canEdit){
   return h;
 }
 async function _catImgSalvar(patch){
-  if(!window._olgaCanEdit||!window._olgaCanEdit('catalogo')){alert('Sem permissão para editar os Selecionados.');return;}
-  var atual=catalogoFilmesMap[_catCode];if(!atual){alert('Filme não encontrado nos Selecionados.');return;}
+  if(!window._olgaCanEdit||!window._olgaCanEdit('catalogo')){alert('Sem permissão para editar a Base de Filmes.');return;}
+  var atual=catalogoFilmesMap[_catCode];if(!atual){alert('Filme não encontrado na Base de Filmes.');return;}
   var novo=Object.assign({},atual,patch);
   try{
     await window._olgaCatalogo.save(_catCode,novo,atual);   // com baseline: grava só os campos alterados
@@ -28042,7 +28042,7 @@ function renderCatCreateBulk(){
     +'</style>'
     +'<div class="cat-detail" style="max-width:none;padding:0;">'
     +'<div class="cbulk-wrap">'
-    +'<button class="cat-back" onclick="_catConfirmLeaveBulk()">← Selecionados</button>'
+    +'<button class="cat-back" onclick="_catConfirmLeaveBulk()">← Base de Filmes</button>'
     +'<div class="cat-header" style="padding-bottom:8px;margin-bottom:0;">'
       +'<div class="cat-header-code">Cadastro em lote</div>'
       +'<div class="cat-header-meta" style="margin-top:4px;">Preencha as linhas que precisar — só serão criados os filmes que tiverem "Nome no sistema". O código é gerado automaticamente quando o nome é preenchido.</div>'
@@ -28095,7 +28095,7 @@ async function _catBulkSaveAll(){
   if(_catBulkSaving)return;
   var msg=document.getElementById('cbulkMsg');
   if(!_catBulkEvent){if(msg){msg.className='cat-msg err';msg.textContent='Selecione um evento.';}return;}
-  if(!window._olgaCatalogo){if(msg){msg.className='cat-msg err';msg.textContent='API dos Selecionados não disponível.';}return;}
+  if(!window._olgaCatalogo){if(msg){msg.className='cat-msg err';msg.textContent='API da Base de Filmes não disponível.';}return;}
   // garante código pras linhas com nome preenchido e código em branco
   // (geração automática só entra pras que não foram preenchidas manualmente)
   document.querySelectorAll('.cbulk-row').forEach(function(row){_catBulkOnNameInput(row.dataset.row);});
@@ -28391,7 +28391,7 @@ async function fetchTMDBMovie(tmdbId){
 var _TMDB_DISCLAIMER='Esse produto usa a API do TMDB mas não é endossado ou certificado pelo TMDB. Recomendamos a revisão de todos os dados preenchidos automaticamente.';
 var _CIN_DISCLAIMER='Os dados solicitados estão hospedados na base do Catálogo Filmografia Brasileira, no site da Cinemateca Brasileira, fruto da pesquisa de seus profissionais. Esse sistema de importação não é certificado pela Cinemateca Brasileira, recomendamos a revisão de todos os dados preenchidos automaticamente.';
 async function importFromTMDB(codigo,btn){
-  if(!window._olgaCanEdit||!window._olgaCanEdit('catalogo')){alert('Sem permissão para editar os Selecionados.');return;}
+  if(!window._olgaCanEdit||!window._olgaCanEdit('catalogo')){alert('Sem permissão para editar a Base de Filmes.');return;}
   if(!confirm(_TMDB_DISCLAIMER))return;
   _openFilmBusca(codigo,'tmdb',btn);
 }
@@ -28684,7 +28684,7 @@ function _showCinMerge(codigo,atual,novo,btn,rawCd,fonte){
 }
 
 async function importFromCinemateca(codigo,btn){
-  if(!window._olgaCanEdit||!window._olgaCanEdit('catalogo')){alert('Sem permissão para editar os Selecionados.');return;}
+  if(!window._olgaCanEdit||!window._olgaCanEdit('catalogo')){alert('Sem permissão para editar a Base de Filmes.');return;}
   if(!confirm(_CIN_DISCLAIMER))return;
   _openFilmBusca(codigo,'cin',btn);
 }
@@ -28871,10 +28871,10 @@ function _fbIr(f,id,cand){
 }
 
 async function importCopiasToCatalog(){
-  if(!window._olgaCatalogo){alert('API dos Selecionados não disponível.');return;}
+  if(!window._olgaCatalogo){alert('API da Base de Filmes não disponível.');return;}
   var missing=filmesArr.filter(function(f){return!catalogoFilmesMap[f.codigo];});
-  if(!missing.length){alert('Todos os filmes do acervo já estão nos Selecionados.');return;}
-  if(!confirm('Importar '+missing.length+' filme(s) do Acervo Técnico para os Selecionados?\n\nRegistros criados com título e idioma do acervo. Complete depois.'))return;
+  if(!missing.length){alert('Todos os filmes do acervo já estão na Base de Filmes.');return;}
+  if(!confirm('Importar '+missing.length+' filme(s) do Acervo Técnico para a Base de Filmes?\n\nRegistros criados com título e idioma do acervo. Complete depois.'))return;
   var erros=[],ok=0;
   for(var i=0;i<missing.length;i++){
     var f=missing[i];
@@ -29294,9 +29294,9 @@ function _openAcervoEditCopia(f){
   var body=''
     +(_ehExtra?'<div style="font-family:var(--mono);font-size:10px;color:var(--accent);margin-bottom:10px;">Versão extra de '+esc(filmDisplayTitle(f.film_code))+' ('+esc(f.film_code)+')</div>':'')
     +'<div class="cat-grid">'
-    // o nome da versão é escolha de quem seleciona (Selecionados), não do técnico: aqui só leitura
-    +aeRow('Nome da versão (interno)','<div class="cat-input" style="opacity:.75;" title="Definido nos Selecionados">'+esc(versaoNome(f)||'—')+'</div>')
-    +aeRow('Nome na Revista','<div class="cat-input" style="opacity:.75;" title="Definido nos Selecionados">'+esc(versaoPublico(f)||'—')+(f.versao_publico?'':' <span style="color:var(--text-muted);">(automático)</span>')+'</div>')
+    // o nome da versão é escolha de quem seleciona (Base de Filmes), não do técnico: aqui só leitura
+    +aeRow('Nome da versão (interno)','<div class="cat-input" style="opacity:.75;" title="Definido na Base de Filmes">'+esc(versaoNome(f)||'—')+'</div>')
+    +aeRow('Nome na Revista','<div class="cat-input" style="opacity:.75;" title="Definido na Base de Filmes">'+esc(versaoPublico(f)||'—')+(f.versao_publico?'':' <span style="color:var(--text-muted);">(automático)</span>')+'</div>')
     +'</div>'
     +aeRow('Título (copias)',aeInp('titulo',f.titulo))
     +'<div class="cat-grid">'
@@ -29441,7 +29441,7 @@ async function doSaveAcervoEdit(){
     await window._olgaCopias.save(f.codigo,data,_acervoOriginalData);
     _aeAudioPend=null;
     window._logFirestoreEdit&&window._logFirestoreEdit('individual',f.codigo,data,'acervo','copias');
-    // só a versão principal sincroniza idioma/duração com o filme nos Selecionados
+    // só a versão principal sincroniza idioma/duração com o filme na Base de Filmes
     if(!_ehExtra&&window._olgaCatalogo&&catalogoFilmesMap[f.codigo]){
       try{
         var _cm=Object.assign({},catalogoFilmesMap[f.codigo]);
@@ -29474,7 +29474,7 @@ async function doSaveAcervoEdit(){
 }
 
 /* ═══ VERSÕES DE CÓPIA — criar / excluir ═══
-   Criam versão: editores do Acervo (projecao) e de quem cria filmes nos Selecionados
+   Criam versão: editores do Acervo (projecao) e de quem cria filmes na Base de Filmes
    (catalogo). A nova versão nasce com formato/legenda/duração escolhidos aqui; o resto
    do registro técnico é completado no Acervo. */
 function _podeCriarVersao(){if(window._olgaHasRestricao&&window._olgaHasRestricao('versoes.sem_criar'))return false;return !!(window._olgaCanEdit&&(window._olgaCanEdit('projecao')||window._olgaCanEdit('catalogo')||window._olgaCanEdit('printtraffic')));}
@@ -29496,11 +29496,11 @@ function _novaVersao(cod){
     row('VF (código)','<input class="pt-in" id="vn_vf" placeholder="ex.: ES-XX">')+
     row('Legenda de exibição','<select class="pt-in" id="vn_lex" style="min-width:0;">'+lex.map(function(o){return'<option>'+esc(o)+'</option>';}).join('')+'</select>')+
     row('Duração (H:MM:SS)','<input class="pt-in" id="vn_dur" value="'+esc(p.duracao||'')+'">')+
-    // nomes da versão: escolha de quem seleciona (Selecionados)
+    // nomes da versão: escolha de quem seleciona (Base de Filmes)
     (window._olgaCanEdit&&window._olgaCanEdit('catalogo')?
       '<div class="pt-full">'+row('Nome da versão (interno, opcional)','<input class="pt-in" id="vn_nome" placeholder="em branco = sem nome">')+'</div>'+
       '<div class="pt-full">'+row('Nome na Revista (opcional)','<input class="pt-in" id="vn_pub" placeholder="automático: ex. cópia em 35mm, legendas em inglês">')+'</div>':
-      '<div class="pt-full traf-muted" style="margin-top:8px;">O nome da versão é dado nos Selecionados.</div>')+
+      '<div class="pt-full traf-muted" style="margin-top:8px;">O nome da versão é dado na Base de Filmes.</div>')+
     '</div></div><div class="pt-modal-f"><button class="print-btn" onclick="document.getElementById(\'verNovaModal\').remove()">Cancelar</button><span style="flex:1"></span>'+
     '<button class="print-btn" onclick="_novaVersaoSalvar(\''+_trafSafe(cod)+'\')">Criar versão</button></div></div>';
 }
@@ -29538,7 +29538,7 @@ async function _acervoExcluirVersao(){
     if(currentMode==='busca')renderBuscaResults();
   }catch(e){alert('Erro ao excluir: '+e.message);}
 }
-// nome da versão (interno / Revista): definido por quem seleciona, nos Selecionados
+// nome da versão (interno / Revista): definido por quem seleciona, na Base de Filmes
 async function _catSetVersaoNome(id,campo,valor){
   var f=_copiaPorId(id);if(!f||!window._olgaCopias)return;
   valor=(valor||'').trim();
@@ -30214,7 +30214,7 @@ window.addEventListener('popstate',function(e){
 <div id="catExpModal">
   <div class="cxp-box">
     <div class="cxp-head">
-      <span>Exportar especial · Selecionados</span>
+      <span>Exportar especial · Base de Filmes</span>
       <button class="cxp-close" onclick="closeCatExportModal()">×</button>
     </div>
     <div class="cxp-body">
@@ -30271,10 +30271,10 @@ var IU_RULES_HTML='<details style="margin-top:8px;padding:10px;background:var(--
 +'<p><strong>2. Campos com múltiplos valores</strong> (diretores, países, gêneros, palavras-chave, responsáveis, avaliadores, etc.) — separar com <code>;</code> ponto-e-vírgula. Ex: <code>João Silva; Maria Souza</code></p>'
 +'<p><strong>3. Datas:</strong> formato <code>AAAA-MM-DD</code> ou <code>DD/MM/AAAA</code>. Excel formatado como data também aceita.</p>'
 +'<p><strong>4. Horários:</strong> formato <code>HH:MM</code> (14:30).</p>'
-+'<p><strong>4b. Durações:</strong> em <strong>Selecionados</strong> e <strong>Curadoria/Seleção</strong> o campo Duração é em <strong>minutos</strong> (aceita também <code>HH:MM:SS</code> e converte). No <strong>Acervo Técnico</strong> (Cópias), a Duração DCP é <strong>H:MM:SS</strong>, mas aceita também número de minutos (1-3 dígitos · ex: <code>21</code> vira <code>0:21:00</code>; <code>120</code> vira <code>2:00:00</code>). <strong>NÃO são aceitos</strong>: <code>MM:SS</code>, <code>1h30m</code>, <code>1h30</code> ou similares — vão dar valor vazio.</p>'
++'<p><strong>4b. Durações:</strong> na <strong>Base de Filmes</strong> e <strong>Curadoria/Seleção</strong> o campo Duração é em <strong>minutos</strong> (aceita também <code>HH:MM:SS</code> e converte). No <strong>Acervo Técnico</strong> (Cópias), a Duração DCP é <strong>H:MM:SS</strong>, mas aceita também número de minutos (1-3 dígitos · ex: <code>21</code> vira <code>0:21:00</code>; <code>120</code> vira <code>2:00:00</code>). <strong>NÃO são aceitos</strong>: <code>MM:SS</code>, <code>1h30m</code>, <code>1h30</code> ou similares — vão dar valor vazio.</p>'
 +'<p><strong>5. Sim/Não:</strong> use <code>sim</code> / <code>não</code> (ou <code>yes</code>/<code>no</code>/<code>true</code>/<code>false</code>).</p>'
 +'<p><strong>6. Conflitos (ID já existe):</strong> operação é <strong>MERGE</strong>. Campos vazios na planilha NÃO sobrescrevem o que já existe; campos preenchidos sobrescrevem. Você verá no preview quantas linhas serão criadas vs. mescladas.</p>'
-+'<p><strong>7. Campos obrigatórios:</strong> cada módulo tem campos obrigatórios (ex: Selecionados precisa de Código e Evento). Se a planilha não tiver, você pode definir um valor padrão na etapa de mapeamento.</p>'
++'<p><strong>7. Campos obrigatórios:</strong> cada módulo tem campos obrigatórios (ex: Base de Filmes precisa de Código e Evento). Se a planilha não tiver, você pode definir um valor padrão na etapa de mapeamento.</p>'
 +'<p><strong>8. Caracteres proibidos no ID:</strong> NÃO use barra <code>/</code> em campos que servem como ID de documento (codigo do filme, ID da sessão, etc.) — causa erro de gravação no Firestore. Outros caracteres especiais funcionam.</p>'
 +'<p><strong>9. ID automático para sessões com nome:</strong> se você NÃO mapeia uma coluna pro ID da sessão MAS mapeia o nome, e várias linhas têm o mesmo nome, o sistema agrupa por nome e gera IDs sequenciais a partir do valor padrão (ex: <code>FEST24S001</code>, <code>FEST24S002</code>…).</p>'
 +'</div></details>';
@@ -30283,7 +30283,7 @@ var IU_RULES_HTML='<details style="margin-top:8px;padding:10px;background:var(--
 // f=nome do campo, l=label, t=tipo (s/a/n/b/d/t/e), req=obrigatório?, opts=opções (enum)
 var IU_SCHEMAS={
   catalogo:{
-    label:'Selecionados (filmes)', coll:'filmes', idField:'festival_code', api:'_olgaCatalogo', needsEv:true,
+    label:'Base de Filmes (filmes)', coll:'filmes', idField:'festival_code', api:'_olgaCatalogo', needsEv:true,
     fields:[
       {f:'festival_code',l:'Código',t:'s',req:true},
       {f:'evento',l:'Evento',t:'s',req:true},
@@ -30931,7 +30931,7 @@ function _iuTransform(row){
   }
   return out;
 }
-/* ── Anti-duplicação de filmes na Importação Universal (Selecionados, Seleção, Acervo) ──
+/* ── Anti-duplicação de filmes na Importação Universal (Base de Filmes, Seleção, Acervo) ──
    1) código "quase igual": compara sem hífen/espaço/acento/caixa e sem zeros à esquerda
       (PP2026-LON2 = PP2026LON02) com os filmes do evento; se só um casar, usa o código gravado.
    2) título: linha que seria filme NOVO e tem título igual/parecido a um filme do evento ganha
@@ -30944,8 +30944,8 @@ function _iuNormCod(s){
 function _iuNormTit(s){
   return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 }
-// filmes de referência do evento: o que já está na coleção de destino + os Selecionados
-// (importar no Acervo um filme que já existe nos Selecionados não é duplicar)
+// filmes de referência do evento: o que já está na coleção de destino + a Base de Filmes
+// (importar no Acervo um filme que já existe na Base de Filmes não é duplicar)
 function _iuFilmRefs(sch){
   var ev=_iuState.event||'',out={};
   function add(map,evK){
@@ -31274,7 +31274,7 @@ function _iuRenderStep3(){
       var s='',aj=_iuState.codAjustado||{},ak=Object.keys(aj);
       if(sch.coll!=='filmes'){
         var jaSel=grouped.filter(function(t){var id=t[sch.idField];return id&&!(existingMap&&existingMap[id])&&window.catalogoFilmesMap&&catalogoFilmesMap[id];}).length;
-        if(jaSel)s+='<div style="margin-top:6px;color:var(--ok);">✓ '+jaSel+' dos novos já existem nos Selecionados com o mesmo código (não é duplicação)</div>';
+        if(jaSel)s+='<div style="margin-top:6px;color:var(--ok);">✓ '+jaSel+' dos novos já existem na Base de Filmes com o mesmo código (não é duplicação)</div>';
       }
       if(ak.length)s+='<div style="margin-top:6px;color:var(--accent);">⚭ '+ak.length+' código(s) da planilha ajustados para o código já gravado: '+ak.slice(0,6).map(function(k){return esc(aj[k])+' → '+esc(k);}).join(' · ')+(ak.length>6?' …':'')+'</div>';
       return s;
@@ -31287,9 +31287,9 @@ function _iuRenderStep3(){
     if(_iuState.createMissing===undefined)_iuState.createMissing=true;
     var sample=missing.slice(0,15);
     missingHtml='<div style="margin-top:12px;padding:10px;background:rgba(220,180,80,0.10);border:1px solid var(--warn);font-family:var(--mono);font-size:11px;">'
-      +'<div style="color:var(--warn);font-weight:600;margin-bottom:6px;">⚠ '+missing.length+' filme(s) referenciados não estão nos Selecionados</div>'
+      +'<div style="color:var(--warn);font-weight:600;margin-bottom:6px;">⚠ '+missing.length+' filme(s) referenciados não estão na Base de Filmes</div>'
       +'<div style="font-size:10px;color:var(--text-dim);margin-bottom:8px;max-height:80px;overflow:auto;line-height:1.6;">'+sample.map(function(n){return esc(n);}).join(' · ')+(missing.length>sample.length?(' · …e mais '+(missing.length-sample.length)):'')+'</div>'
-      +'<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:10px;color:var(--text);"><input type="checkbox" id="iuCreateMissing"'+(_iuState.createMissing?' checked':'')+' onchange="_iuState.createMissing=this.checked"> Criar automaticamente nos Selecionados (com nome + código sequencial, evento <strong>'+esc(_iuState.event||'—')+'</strong>)</label>'
+      +'<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:10px;color:var(--text);"><input type="checkbox" id="iuCreateMissing"'+(_iuState.createMissing?' checked':'')+' onchange="_iuState.createMissing=this.checked"> Criar automaticamente na Base de Filmes (com nome + código sequencial, evento <strong>'+esc(_iuState.event||'—')+'</strong>)</label>'
     +'</div>';
   }
   var _idMappedNow=sch.idField&&!!_iuState.map[sch.idField];
@@ -31320,7 +31320,7 @@ async function _iuExecute(){
   if(_iuState.module==='sessoes'&&_iuState.createMissing&&_iuState.event){
     var missing=_iuFindMissingFilms(grouped);
     if(missing.length){
-      document.getElementById('iuProg').textContent='Criando '+missing.length+' filme(s) nos Selecionados…';
+      document.getElementById('iuProg').textContent='Criando '+missing.length+' filme(s) na Base de Filmes…';
       var nameMap={};
       for(var mi=0;mi<missing.length;mi++){
         var nm=missing[mi];
@@ -31462,7 +31462,7 @@ var _IU_NOTA_CAMPO={
   __docid__:'Identifica o registro: se já existir, atualiza. Não use barra /.',
   evento:'Pode deixar em branco: vale o evento escolhido na importação.',event_name:'Pode deixar em branco: vale o evento escolhido na importação.',
   event_id:'Pode deixar em branco: vale o evento escolhido na importação.',
-  films:'Escolha na lista: "Título (código)" — a importação usa o código entre parênteses. Também aceita só o código ou o título exato dos Selecionados. Filme que não existir pode ser criado na pré-visualização.',
+  films:'Escolha na lista: "Título (código)" — a importação usa o código entre parênteses. Também aceita só o código ou o título exato da Base de Filmes. Filme que não existir pode ser criado na pré-visualização.',
   bumpers:'Escolha na lista: "Nome (código)". Também aceita só o código ou o nome da vinheta.',
   venue_name:'Escreva o nome da sala exatamente como no cadastro de Cinemas (veja a aba Referência).',
   program_id:'Escolha na lista: "Nome (ID)" — a importação usa o ID entre parênteses. Também aceita só o ID.',subprogram_id:'Escolha na lista: "Nome (ID)" — a importação usa o ID entre parênteses. Também aceita só o ID.',
@@ -31588,7 +31588,7 @@ function _iuModeloListas(mod,ev){
     L.subprogram_id=comId(subs.map(function(s){return[s.id,s.data.name||''];}));
   }
   if(mod==='subprograms')L.program_id=comId(progPares);
-  if(mod==='copias')L.festival_code=comId(filmesPares); // cópia de um filme dos Selecionados usa o código dele
+  if(mod==='copias')L.festival_code=comId(filmesPares); // cópia de um filme da Base de Filmes usa o código dele
   if(mod==='guests'){
     L.mostras=comId(progPares);
     L.submostras=ordena(subs.map(function(s){return s.data.name||'';}).filter(Boolean));
@@ -32846,7 +32846,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 26/11/2026 às 19:50</span></div>
+<div id="page-footer"><span>última atualização · 03/12/2026 às 13:04</span></div>
 
 </div>
 
@@ -33464,7 +33464,7 @@ function olgaMobileModulos(noStack){
     {mod:'bilheteria',icon:'ticket',          label:'Bilheteria',  sub:'Ingressos e acesso',   fn:'olgaMobileBilheteria()'},
     {mod:'vinhetas', icon:'film',             label:'vinhetas',    sub:'Por sessão',          fn:'olgaMobileVinhetas()'},
     {mod:'busca',    icon:'file-text',        label:'Acervo',      sub:'Busca por título',    fn:'olgaMobileAcervo()'},
-    {mod:'catalogo', icon:'library',          label:'Selecionados',    sub:'Ficha curatorial',    fn:'olgaMobileCatalogo()'},
+    {mod:'catalogo', icon:'library',          label:'Base de Filmes',    sub:'Ficha curatorial',    fn:'olgaMobileCatalogo()'},
     {mod:'grade',    icon:'layout-dashboard', label:'Grade',       sub:'Programação do dia',  fn:'olgaMobileGrade()'},
     {mod:'programacao',icon:'layout-list',   label:'Programação', sub:'Mostras e sessões',    fn:'olgaMobileProgramacao()'},
     {mod:'cinemas',    icon:'clapperboard',  label:'Cinemas',     sub:'Salas e complexos',    fn:'olgaMobileCinemas()'},
@@ -34426,7 +34426,7 @@ window._mobVinhetasSelDia=function(t){var cur=_mobStack[_mobStack.length-1];if(c
 
 /* ── CATÁLOGO ───────────────────────────────────────────────────── */
 function olgaMobileCatalogo(){
-  _mobPush({view:'catalogo',params:{},title:'Selecionados'});
+  _mobPush({view:'catalogo',params:{},title:'Base de Filmes'});
   _mobRenderCatalogo({});
 }
 
@@ -34493,7 +34493,7 @@ function _mobRenderCatalogoDetail(params){
   );
 }
 
-// versões do filme no mobile dos Selecionados: o nome é escolha de quem seleciona (editável aqui)
+// versões do filme no mobile da Base de Filmes: o nome é escolha de quem seleciona (editável aqui)
 function _mobCatVersoesHtml(cod){
   var vers=_versoesDoFilme(cod);if(!vers.length)return'';
   var can=!!(window._olgaCanEdit&&window._olgaCanEdit('catalogo')&&window._olgaCopias);
@@ -35331,7 +35331,7 @@ async function executeTriagemBatchSave(){
     prog.textContent='Processando '+(i+1)+'/'+codes.length+': '+cod;
     try{
       var existing=triagemFilmesMap[cod]||{};
-      if(existing.importado_catalogo){errors.push(cod+': já importado para Selecionados (não editável)');continue;}
+      if(existing.importado_catalogo){errors.push(cod+': já importado para a Base de Filmes (não editável)');continue;}
       var patch={};
       simples.forEach(function(f){var v=_trbfVal(f);if(!v)return;patch[f]=f==='year'?(parseInt(v)||null):v;});
       arrays.forEach(function(f){
@@ -35586,7 +35586,7 @@ function renderTriagem(){
   html+='<div class="cat-sf-cell narrow"><div class="cat-sf-lbl">Metragem</div><div class="cat-sf-wrap">'+_trPillGroup('ftype','Metragem',['curta','média','longa'])+'</div></div>';
   html+='<div class="cat-sf-cell"><div class="cat-sf-lbl">Idioma</div><div class="cat-sf-wrap"><input class="cat-sf-inp" id="trsf_idioma" type="text" list="trdl_idioma" placeholder="selecione ou digite" value="'+(s.idioma||'')+'" onkeydown="if(event.key===\'Enter\')runTriagemSearch()"><datalist id="trdl_idioma">'+idiomaVals.map(function(o){return'<option value="'+esc(o)+'"></option>';}).join('')+'</datalist>'+_trNeg('idioma')+'</div></div>';
   html+='<div class="cat-sf-cell narrow"><div class="cat-sf-lbl">Origem</div><div class="cat-sf-wrap">'+_trPillGroup('source','Origem',['Curta Cinema','Kinoforum','manual'])+'</div></div>';
-  html+='<div class="cat-sf-cell narrow"><div class="cat-sf-lbl">Nos Selecionados</div><div class="cat-sf-wrap">'+_trBinaryGroup('importado')+'</div></div>';
+  html+='<div class="cat-sf-cell narrow"><div class="cat-sf-lbl">Na Base de Filmes</div><div class="cat-sf-wrap">'+_trBinaryGroup('importado')+'</div></div>';
   html+='</div>';
   html+='<div class="cat-sf-row">';
   html+='<div class="cat-sf-cell"><div class="cat-sf-lbl">Gênero</div><div class="cat-sf-wrap">'+_trInp('genre','ex: drama · vários: drama;comédia',s.genre)+_trNeg('genre')+'</div></div>';
@@ -35719,7 +35719,7 @@ function _trBuildCards(codes){
     var importadoBadge=meta.importado_catalogo?'<span style="font-family:var(--mono);font-size:8px;color:var(--ok);border:1px solid var(--ok);border-radius:2px;padding:1px 5px;">✓ cat.</span>':'';
     var cbEnabled=canEdit&&!meta.importado_catalogo;
     html+=(canEdit?'<div class="cat-item-wrap">':'')
-      +(cbEnabled?'<label class="batch-cb-wrap" onclick="event.stopPropagation()"><input type="checkbox" class="batch-cb" data-codigo="'+cod.replace(/"/g,'&quot;')+'" onclick="event.stopPropagation();_trToggleSel(this,event)"'+(_triagemBatchSel.has(cod)?' checked':'')+'/></label>':(canEdit?'<span class="batch-cb-wrap" style="opacity:0.2;"><input type="checkbox" disabled title="Importado para os Selecionados"></span>':''))
+      +(cbEnabled?'<label class="batch-cb-wrap" onclick="event.stopPropagation()"><input type="checkbox" class="batch-cb" data-codigo="'+cod.replace(/"/g,'&quot;')+'" onclick="event.stopPropagation();_trToggleSel(this,event)"'+(_triagemBatchSel.has(cod)?' checked':'')+'/></label>':(canEdit?'<span class="batch-cb-wrap" style="opacity:0.2;"><input type="checkbox" disabled title="Importado para a Base de Filmes"></span>':''))
       +'<button class="cat-item has-meta" style="'+itemGrid+'" data-cod="'+cod.replace(/"/g,'&quot;')+'" onclick="openTriagemDetail(this.dataset.cod)">'
       +'<span class="cat-item-code">'+esc(cod)+'</span>'
       +'<span class="cat-item-title">'+esc(title)+_flagsHtml(meta.countries,false,meta.uf)+'</span>'
@@ -35761,7 +35761,7 @@ function renderTriagemDetail(){
     ?'<span class="cat-status-badge '+(selCls[meta.selecao]||'')+'" style="font-size:10px;padding:3px 14px;font-weight:700;letter-spacing:0.08em;'+(meta.selecao==='FEST'||meta.selecao==='CONVIDADO'?'background:var(--ok);color:#fff;border-color:var(--ok);':'background:rgba(220,60,50,0.18);color:var(--warn);border-color:rgba(220,60,50,0.45);')+'">'+meta.selecao+'</span>'
     :'';
   var importadoBadge=meta.importado_catalogo
-    ?'<span title="Importado para os Selecionados" style="font-family:var(--mono);font-size:9px;color:var(--ok);border:1px solid var(--ok);border-radius:2px;padding:2px 8px;margin-left:8px;white-space:nowrap;">✓ nos selecionados</span>'
+    ?'<span title="Importado para a Base de Filmes" style="font-family:var(--mono);font-size:9px;color:var(--ok);border:1px solid var(--ok);border-radius:2px;padding:2px 8px;margin-left:8px;white-space:nowrap;">✓ nos selecionados</span>'
     :'';
   // duração: prefere `runtime` (min), cai para `ff_duration` (string como "5:32")
   var durDisplay='';
@@ -35774,7 +35774,7 @@ function renderTriagemDetail(){
   }else if(_triagemEditing){
     html+='<div class="cat-actions"><span class="cat-msg" id="trSaveMsg"></span><button class="cat-cancel-btn" onclick="cancelTriagemEdit()">Cancelar</button><button class="cat-save-btn" onclick="doSaveTriagemFilm()">Salvar</button></div>';
   }else if(meta.importado_catalogo){
-    html+='<div class="cat-actions"><span style="font-family:var(--mono);font-size:10px;color:var(--text-muted);">Edição bloqueada · já importado para os Selecionados</span></div>';
+    html+='<div class="cat-actions"><span style="font-family:var(--mono);font-size:10px;color:var(--text-muted);">Edição bloqueada · já importado para a Base de Filmes</span></div>';
   }
   // ── HEADER ──────────────────────────────────────
   html+='<div class="cat-header">';
@@ -36238,7 +36238,7 @@ async function doCreateTriagemFilm(){
 /* ── importar da Triagem para o Catálogo ── */
 async function importarDaTriagem(){
   if(!window._olgaTriagem){alert('API de Curadoria/Seleção não disponível.');return;}
-  if(!window._olgaCatalogo){alert('API dos Selecionados não disponível.');return;}
+  if(!window._olgaCatalogo){alert('API da Base de Filmes não disponível.');return;}
   var candidatos=Object.values(triagemFilmesMap).filter(function(m){
     if((m.selecao||'')!=='FEST')return false;
     if(m.importado_catalogo)return false;
@@ -36246,8 +36246,8 @@ async function importarDaTriagem(){
     if(m.evento&&!activeEventsCatalogo.has(m.evento))return false;
     return true;
   });
-  if(!candidatos.length){alert('Nenhum filme novo com seleção FEST para importar.\n\n(Filmes já existentes nos Selecionados são ignorados automaticamente.)');return;}
-  if(!confirm('Importar '+candidatos.length+' filme'+(candidatos.length!==1?'s':'')+' com FEST para os Selecionados?\n\nFilmes já existentes serão ignorados.'))return;
+  if(!candidatos.length){alert('Nenhum filme novo com seleção FEST para importar.\n\n(Filmes já existentes na Base de Filmes são ignorados automaticamente.)');return;}
+  if(!confirm('Importar '+candidatos.length+' filme'+(candidatos.length!==1?'s':'')+' com FEST para a Base de Filmes?\n\nFilmes já existentes serão ignorados.'))return;
   var ok=0,erros=[];
   for(var i=0;i<candidatos.length;i++){
     var m=candidatos[i];
@@ -36282,7 +36282,7 @@ async function importarDaTriagem(){
       ok++;
     }catch(e){erros.push(cod+': '+e.message);}
   }
-  alert(ok+' filme'+(ok!==1?'s':'')+' importado'+(ok!==1?'s':'')+' para os Selecionados.'+(erros.length?'\n\nErros:\n'+erros.slice(0,5).join('\n'):''));
+  alert(ok+' filme'+(ok!==1?'s':'')+' importado'+(ok!==1?'s':'')+' para a Base de Filmes.'+(erros.length?'\n\nErros:\n'+erros.slice(0,5).join('\n'):''));
   // recarregar para popular filmesArr e refletir a inclusão na listagem
   if(typeof window._olgaLoadFirestore==='function'){try{await window._olgaLoadFirestore();}catch(e){}}
   if(currentMode==='catalogo')renderCatalogo();
@@ -36310,8 +36310,8 @@ async function ressincronizarPlataformasDaTriagem(){
     });
     if(precisa)candidatos.push(cod);
   });
-  if(!candidatos.length){alert('Nenhum filme precisa de ressincronização.\n\nTodos os filmes dos Selecionados que vieram da Curadoria/Seleção já têm os dados de plataforma atualizados.');return;}
-  if(!confirm('Ressincronizar '+candidatos.length+' filme'+(candidatos.length!==1?'s':'')+' dos Selecionados com os dados de plataforma da Curadoria/Seleção?\n\nIsso só atualiza os campos do painel Curta Cinema/Kinoforum; demais campos permanecem como estão.'))return;
+  if(!candidatos.length){alert('Nenhum filme precisa de ressincronização.\n\nTodos os filmes da Base de Filmes que vieram da Curadoria/Seleção já têm os dados de plataforma atualizados.');return;}
+  if(!confirm('Ressincronizar '+candidatos.length+' filme'+(candidatos.length!==1?'s':'')+' da Base de Filmes com os dados de plataforma da Curadoria/Seleção?\n\nIsso só atualiza os campos do painel Curta Cinema/Kinoforum; demais campos permanecem como estão.'))return;
   var ok=0,erros=[];
   for(var i=0;i<candidatos.length;i++){
     var cod=candidatos[i];
@@ -36332,7 +36332,7 @@ async function ressincronizarPlataformasDaTriagem(){
 
 /* ── ressincronizar durações entre catalogo.runtime e copias.dcp_duration ── */
 async function ressincronizarDuracoes(){
-  if(!window._olgaCatalogo){alert('API dos Selecionados não disponível.');return;}
+  if(!window._olgaCatalogo){alert('API da Base de Filmes não disponível.');return;}
   if(!window._olgaCopias){alert('API de cópias não disponível.');return;}
   // Reúne pares (codigo, runtime, dcp_duration) cruzando catalogo + copias
   var paresCopiarParaCopias=[]; // têm runtime mas dcp_duration vazio
@@ -36440,7 +36440,7 @@ async function ressincronizarDuracoes(){
 /* Versões de cópia: seletor da versão na sessão (Programação) */
 select.prog-ver-sel{min-width:0!important;max-width:240px;font-size:10px!important;padding:2px 6px!important;}
 select.prog-ver-sel.prog-ver-indef{border-color:var(--accent)!important;color:var(--accent);}
-/* versões na ficha dos Selecionados (nome definido por quem seleciona) */
+/* versões na ficha da Base de Filmes (nome definido por quem seleciona) */
 .cat-versoes{border:1px solid var(--border);background:var(--surface);padding:8px 12px 10px;margin:6px 0 12px;}
 .cat-versoes-h{font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin-bottom:4px;}
 .cat-versao-row{display:grid;grid-template-columns:150px minmax(0,1fr) minmax(0,1.4fr);gap:4px 12px;align-items:end;padding:6px 0;border-top:1px dashed var(--border);}
@@ -37014,18 +37014,18 @@ function _ptSourcesBox(c,d,can){
       (can?'<button class="pt-ico pt-ico-rm" title="tirar deste filme" onclick="_ptSrcDesvincular(\''+sc+'\',\''+id+'\')">×</button>':'')+'</td></tr>';
   });
   h+='</tbody></table>';
-  // "Fonte da cópia" dos Selecionados (filmes.print_source) ainda não vinculada: sugerir
+  // "Fonte da cópia" da Base de Filmes (filmes.print_source) ainda não vinculada: sugerir
   var _cm=(typeof catalogoFilmesMap!=='undefined'&&catalogoFilmesMap[c])||{};
   var _ligados=ids.map(function(id){return _ptChaveNome((_ptSources[id]||{}).nome);});
   var _sug=(Array.isArray(_cm.print_source)?_cm.print_source:(_cm.print_source?[_cm.print_source]:[])).map(function(n){return String(n||'').trim();})
     .filter(function(n){return n&&!/^(-+|x)$/i.test(n)&&_ligados.indexOf(_ptChaveNome(n))<0;});
-  if(can&&_sug.length)h+='<div class="traf-muted" style="margin-top:8px;">Nos Selecionados: '+_sug.map(function(n){return'<button class="pt-ico" title="vincular a este filme" onclick="_ptSrcDoCatalogo(\''+sc+'\',\''+_trafSafe(n)+'\')">+ '+esc(n)+'</button>';}).join(' ')+'</div>';
+  if(can&&_sug.length)h+='<div class="traf-muted" style="margin-top:8px;">Na Base de Filmes: '+_sug.map(function(n){return'<button class="pt-ico" title="vincular a este filme" onclick="_ptSrcDoCatalogo(\''+sc+'\',\''+_trafSafe(n)+'\')">+ '+esc(n)+'</button>';}).join(' ')+'</div>';
   if(can)h+='<div style="text-align:right;margin-top:8px;"><button class="print-btn" onclick="_ptSrcModal(\'\',\'novo\',\''+sc+'\')">Cadastrar novo</button></div>';
   return h+'</div>';
 }
 // nome comparável (sem maiúsculas, acentos, espaços e pontuação), igual ao da importação
 function _ptChaveNome(n){return String(n||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');}
-// vincula a fonte que está nos Selecionados; cadastra a empresa se ainda não existir
+// vincula a fonte que está na Base de Filmes; cadastra a empresa se ainda não existir
 window._ptSrcDoCatalogo=function(c,nome){
   var k=_ptChaveNome(nome);
   var id=Object.keys(_ptSources).find(function(x){return _ptChaveNome(_ptSources[x].nome)===k;});
@@ -37102,7 +37102,7 @@ function _mobRenderPTFilme(p){
   var html='<div class="mob-ficha-block">'+
     '<div class="mob-ficha-titulo">'+esc(filmDisplayTitle(c))+'</div>'+
     '<div class="mob-ficha-subtitulo">'+esc(stripEvPrefix(c,f.evento))+' · '+esc(_trafEvNome(f.evento))+'</div>';
-  // fonte da cópia (+ sugestões dos Selecionados)
+  // fonte da cópia (+ sugestões da Base de Filmes)
   var ids=(d.sources||[]).filter(Boolean);
   html+='<div style="'+_PT_MOB_H+'">Fonte da cópia</div>'+
     (ids.length?ids.map(function(id){var s=_ptSources[id];return'<div style="font-size:13px;color:var(--text);padding:3px 0;">'+(id===d.source_principal?'★ ':'')+esc(s?s.nome||'':'(excluída do cadastro)')+(s&&s.email?' <a href="mailto:'+esc(s.email)+'" class="traf-muted">'+esc(s.email)+'</a>':'')+'</div>';}).join(''):'<div class="traf-muted">Nenhuma fonte.</div>');

@@ -19127,7 +19127,7 @@ function toggleExpand(idx){
       expandDiv.innerHTML=_imgExp
         ?'<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;">'+_imgExp+'<div class="expand-grid" style="flex:1;min-width:260px;">'+expandContent+'</div></div>'
         :'<div class="expand-grid">'+expandContent+'</div>';
-      var _footerBtns=(!window._olgaHasRestricao('acervo.sem_catalogo')?'<button class="cat-card-btn" style="margin-left:0;" data-cod="'+f.codigo.replace(/"/g,'&quot;')+'" onclick="event.stopPropagation();switchMode(\'catalogo\');openCatDetail(this.dataset.cod)">Ver nos Selecionados</button>':'');
+      var _footerBtns=_fichaLinksHtml(f.codigo,'acervo','cat-card-btn');
       if(window._olgaUser&&window._olgaCanEdit('projecao')&&window._olgaCopias){
         _footerBtns+='<button class="cat-card-btn" style="margin-left:0;" onclick="event.stopPropagation();openAcervoEdit('+idx+')">✎ Editar registro técnico</button>';
       }
@@ -21794,7 +21794,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 06/12/2026 às 00:53';
+  var sysUpdate='última atualização do sistema · 06/12/2026 às 00:59';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -26995,7 +26995,7 @@ function renderCatDetail(){
   var kdmBadge=(copia.kdm&&copia.kdm.toUpperCase()==='SIM')?'<span class="cat-status-badge warn">⚠ KDM</span>':'';
   var html='<div class="cat-detail">';
   html+='<button class="cat-back" onclick="'+(_catEditing?'_catConfirmLeave(cancelCatEdit)':'renderCatalogo()')+'">← Selecionados</button>';
-  var acervoBtn='<button class="cat-card-btn" style="margin-left:0;" onclick="goToBuscaCod(\''+_catCode.replace(/'/g,"\\'")+'\')">Ver no Acervo Técnico</button>';
+  var acervoBtn='<button class="cat-card-btn" style="margin-left:0;" onclick="goToBuscaCod(\''+_catCode.replace(/'/g,"\\'")+'\')">Ver no Acervo Técnico</button>'+((_mobHasModuleSafe('printtraffic')&&filmesMap[_catCode])?'<button class="cat-card-btn" style="margin-left:0;" data-cod="'+esc(_catCode)+'" onclick="_ptIrPara(this.dataset.cod)">Ver no Print Traffic</button>':'');
   if(canEdit&&!_catEditing){
     var _tmdbDetailBtn=(!window._olgaHasRestricao||!window._olgaHasRestricao('catalogo.tmdb'))?'<button class="cat-edit-btn" onclick="importFromTMDB(\''+_catCode.replace(/'/g,"\\'")+'\',this)">↓ TMDB</button>':'';
     var _cinDetailBtn=(!window._olgaHasRestricao||!window._olgaHasRestricao('catalogo.cinemateca'))?'<button class="cat-edit-btn" onclick="importFromCinemateca(\''+_catCode.replace(/'/g,"\\'")+'\',this)">↓ Filmografia Brasileira</button>':'';
@@ -32953,7 +32953,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 06/12/2026 às 00:53</span></div>
+<div id="page-footer"><span>última atualização · 06/12/2026 às 00:59</span></div>
 
 </div>
 
@@ -36588,6 +36588,11 @@ select.prog-ver-sel.prog-ver-indef{border-color:var(--accent)!important;color:va
 .pt-in.pt-w2{width:230px;}
 textarea.pt-in{resize:vertical;}
 .pt-fs{display:flex;flex-wrap:wrap;gap:0 12px;}
+.pt-res{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin-top:8px;font-size:12px;}
+.pt-res .k{font-family:var(--mono);font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);padding-top:2px;}
+.pt-res .v{word-break:break-word;}
+.pt-res a{color:var(--accent);word-break:break-all;}
+.ficha-links{display:flex;gap:6px;flex-wrap:wrap;}
 /* o select global do Flux tem min-width:280px (e os temas trocam a borda): anular aqui dentro */
 #printtraffic-container select.pt-in{min-width:0;padding:5px 8px;}
 #printtraffic-container select.pt-in.pt-w{width:120px;}
@@ -36968,6 +36973,40 @@ function renderPrintTraffic(){
   if(_ptChatFoco){_ptChatFoco=false;var i=document.getElementById('ptChatIn');if(i)i.focus();}
 }
 window._ptAbrir=function(c){_ptSel=c;renderPrintTraffic();window.scrollTo(0,0);};
+// Navegação entre as fichas do mesmo filme: Print Traffic ↔ Acervo Técnico ↔ Selecionados.
+// Cada botão só aparece para quem tem acesso ao módulo de destino. Versão extra → ficha do filme.
+function _fichaFilme(cod){var cp=_copiaPorId(cod);return(cp&&cp.film_code)||cod;}
+window._ptIrPara=function(cod){
+  var film=_fichaFilme(cod),f=filmesMap[film];if(!f)return;
+  if(_trafEventosAtivos().indexOf(f.evento)<0){alert('O evento deste filme não está marcado no seletor de eventos. Marque-o para abrir o filme no Print Traffic.');return;}
+  _ptView='filmes';_ptEv=f.evento;_ptSel=film;switchMode('printtraffic');window.scrollTo(0,0);
+};
+window._catIrPara=function(cod){switchMode('catalogo');openCatDetail(_fichaFilme(cod));};
+function _fichaLinksHtml(cod,de,cls){
+  var film=_fichaFilme(cod),dc=' style="margin-left:0;" data-cod="'+esc(film)+'"',b='';
+  if(de!=='acervo'&&_mobHasModuleSafe('projecao'))b+='<button class="'+cls+'"'+dc+' onclick="event.stopPropagation();goToBuscaCod(this.dataset.cod)">Ver no Acervo Técnico</button>';
+  if(de!=='cat'&&_mobHasModuleSafe('catalogo')&&!(de==='acervo'&&window._olgaHasRestricao&&window._olgaHasRestricao('acervo.sem_catalogo')))b+='<button class="'+cls+'"'+dc+' onclick="event.stopPropagation();_catIrPara(this.dataset.cod)">Ver nos Selecionados</button>';
+  if(de!=='pt'&&_mobHasModuleSafe('printtraffic')&&filmesMap[film])b+='<button class="'+cls+'"'+dc+' onclick="event.stopPropagation();_ptIrPara(this.dataset.cod)">Ver no Print Traffic</button>';
+  return b;
+}
+// Resumo (só leitura) do que está preenchido no Acervo Técnico, por versão
+var _PT_ACERVO_CAMPOS=[['HD','hd'],['Idioma','idioma'],['Legenda DCP','legenda'],['VF','vf'],['Lente','lente'],['Som','som'],['Resolução','resolucao'],['FPS','fps'],['Duração','duracao'],['Tamanho (GB)','gb'],['KDM','kdm'],['DCP Creator','col_k'],['Acessibilidade','acessibilidade'],['CPL','cpl'],['CPL OV','cplOV'],['DCP UUID','dcp_uuid'],['Link DCP','dcp_link'],['Link do arquivo','file_link'],['Observações','obs']];
+function _ptAcervoResumoHtml(c){
+  var vers=_versoesDoFilme(c),multi=vers.length>1;
+  var h='<div class="pt-box"><div class="pt-box-h">Acervo Técnico · resumo</div>';
+  vers.forEach(function(v){
+    var linhas=_PT_ACERVO_CAMPOS.map(function(x){
+      var val=v[x[1]];val=val==null?'':String(val).trim();
+      if(!val||val==='-'||val==='0')return'';
+      var cel=_ptUrl(val)?'<a href="'+esc(val)+'" target="_blank" rel="noopener">'+esc(val)+'</a>':esc(val);
+      return'<div class="k">'+esc(x[0])+'</div><div class="v">'+cel+'</div>';
+    }).join('');
+    h+=(multi?'<div class="pt-ver-h">'+esc(_versaoRotulo(v))+'</div>':'')+
+      (linhas?'<div class="pt-res">'+linhas+'</div>':'<div class="traf-muted" style="margin-top:8px;">Nada preenchido no Acervo Técnico ainda.</div>');
+  });
+  h+='<div class="traf-muted" style="margin-top:10px;">só leitura · para alterar, use o Acervo Técnico</div></div>';
+  return h;
+}
 window._ptFiltrar=function(k,v){_ptFiltro[k]=v;renderPrintTraffic();};
 window._ptBusca=function(v){
   v=(v||'').toLowerCase().trim();
@@ -37043,7 +37082,8 @@ function _ptDetalheHtml(c){
   }
   var mat=d.materiais||{},vers=_versoesDoFilme(c),multi=vers.length>1;
   var h='<div class="pt-head"><button class="print-btn" onclick="_ptSel=null;renderPrintTraffic()">← filmes</button>'+
-    '<div><div class="pt-tit">'+esc(filmDisplayTitle(c))+'</div><div class="traf-muted">'+esc(stripEvPrefix(c,f.evento))+' · '+esc(_trafEvNome(f.evento))+'</div></div></div>';
+    '<div><div class="pt-tit">'+esc(filmDisplayTitle(c))+'</div><div class="traf-muted">'+esc(stripEvPrefix(c,f.evento))+' · '+esc(_trafEvNome(f.evento))+'</div></div>'+
+    '<span style="flex:1"></span><div class="ficha-links">'+_fichaLinksHtml(c,'pt','print-btn')+'</div></div>';
   h+='<div class="pt-grid"><div class="pt-blocos">';
   // cópias: uma linha por versão (formato = campo do Acervo Técnico)
   h+='<div class="pt-box"><div class="pt-box-h">'+(multi?'Cópias':'Cópia')+'</div>';
@@ -37059,6 +37099,7 @@ function _ptDetalheHtml(c){
   });
   h+='<div style="display:flex;align-items:center;gap:8px;margin-top:10px;"><span class="traf-muted">o formato é o mesmo do Acervo Técnico</span>'+
     (_podeCriarVersao()?'<span style="flex:1"></span><button class="print-btn" onclick="_novaVersao(\''+sc+'\')" title="Outro material de exibição deste filme">+ Nova versão</button>':'')+'</div></div>';
+  h+=_ptAcervoResumoHtml(c);
   // despesas
   function desp(lbl,km,kv){return'<div class="pt-d-lbl">'+lbl+'</div>'+_ptMoedaSel(c,km,d[km],can)+inp(kv,'num');}
   h+='<div class="pt-box"><div class="pt-box-h">Despesas</div><div class="pt-desp">'+

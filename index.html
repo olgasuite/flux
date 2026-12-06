@@ -2257,7 +2257,7 @@ mark{background:rgba(255,186,32,0.28);color:var(--accent);border-radius:2px;padd
 .rev-opening-text{font-family:'IBM Plex Serif','Georgia',serif;font-size:13.5px;line-height:1.65;color:#222;max-width:640px;}
 .rev-opening-text p{margin:0 0 14px;text-align:justify;}
 .rev-opening-text p:last-child{margin-bottom:0;}
-@media print{@page{size:A5 landscape;margin:0;}.rev-page{page-break-after:always;border:none!important;}#revista-container{background:#fff;padding:0;}.rev-page{box-shadow:none;margin-bottom:0;}}
+@media print{@page{size:A5 landscape;margin:0;}.rev-page{page-break-after:always;border:none!important;}#revista-container{background:#fff;padding:0;}.rev-page{box-shadow:none;margin-bottom:0;}.rev-print-skip{display:none!important;}}
 .rev-sinopses-list{display:flex;gap:18px;align-items:flex-start;}
 .rev-sinopse-col{flex:1;min-width:0;}
 .rev-sinopse-entry{padding:13px 0;border-bottom:1px solid #e0dcd5;}
@@ -7333,7 +7333,7 @@ window.addEventListener('DOMContentLoaded',function(){
   <select id="revistaEventSelect" style="min-width:260px;margin-left:8px;" onchange="revistaSelectedEvent=this.value;renderRevista();">
     <option value="" disabled selected>— selecionar evento —</option>
   </select>
-  <button class="print-btn" style="margin-left:auto;" onclick="window.print()">⎙ Imprimir</button>
+  <button class="print-btn" style="margin-left:auto;" onclick="_revImprimir()" title="Escolher os capítulos e imprimir">⎙ Imprimir</button>
 </div>
 <div class="mode-bar hidden" id="barPrinttraffic"></div>
 <div class="mode-bar hidden" id="barTrafego">
@@ -17392,11 +17392,15 @@ function renderRevista(){
   msr.style.cssText='position:fixed;left:-9999px;top:0;width:1060px;visibility:hidden;pointer-events:none;';
   document.body.appendChild(msr);
   var allPages=[],pageNum=1;
+  // capítulo de cada página (data-rev-cap), para a impressão por capítulos (_revImprimir)
+  var _capIni=0;
+  function _capMark(cap){for(var i=_capIni;i<allPages.length;i++){if(!allPages[i].dataset.revCap)allPages[i].dataset.revCap=cap;}_capIni=allPages.length;}
 
   // Folha de rosto
   var coverPg=_revMakeCoverPage(evName,evBg,evText,mostras,salaParaComplexo,pageNum);
   coverPg.dataset.isCover='1';
   msr.appendChild(coverPg);_revFitCover(coverPg);allPages.push(coverPg);pageNum++;
+  _capMark('capa');
 
   // Índice (preenchido após renderização completa)
   var indexPg=document.createElement('div');indexPg.className='rev-page';indexPg.dataset.isIndex='1';
@@ -17404,6 +17408,7 @@ function renderRevista(){
   var indexBody=document.createElement('div');indexBody.className='rev-index-body';
   indexPg.appendChild(indexBody);
   msr.appendChild(indexPg);allPages.push(indexPg);pageNum++;
+  _capMark('indice');
 
   // Página de abertura curatorial (texto vinculado ao evento)
   var _evRecord=(window._olgaEventosCache||[]).find(function(e){return e.nome===evName;});
@@ -17419,6 +17424,7 @@ function renderRevista(){
       +'</div>';
     msr.appendChild(aberturaPg);allPages.push(aberturaPg);pageNum++;
   }
+  _capMark('abertura');
 
   function _editShell(label,pNum){
     var contentEl=document.createElement('div');contentEl.className='rev-curadorial-text';
@@ -17600,6 +17606,7 @@ function renderRevista(){
     sr.pages.forEach(function(pg){allPages.push(pg);});
     pageNum=sr.nextNum;
   }
+  _capMark('mostras');
 
   // Sinopses
   var sinopseItems=_revGetSinopseItems(evName);
@@ -17618,15 +17625,19 @@ function renderRevista(){
     snr.pages.forEach(function(pg){allPages.push(pg);});
     pageNum=snr.nextNum;
   }
+  _capMark('sinopses');
 
   // Grade por cinema
   pageNum=_revRenderGradePages(evName,evBg,evText,msr,allPages,pageNum);
+  _capMark('grade');
 
   // Tabela de programação por cinema
   pageNum=_revRenderTabelaPages(evName,evBg,evText,mostras,msr,allPages,pageNum);
+  _capMark('tabelaCinema');
 
   // Tabela de programação por dia
   pageNum=_revRenderTabelaDiaPages(evName,evBg,evText,mostras,msr,allPages,pageNum);
+  _capMark('tabelaDia');
 
   // Guia de salas (só informação pública), em 3 colunas como as sinopses
   var salasItems=_revGetSalasItems(evName,salaParaComplexo);
@@ -17645,6 +17656,7 @@ function renderRevista(){
     sgr.pages.forEach(function(pg){allPages.push(pg);});
     pageNum=sgr.nextNum;
   }
+  _capMark('salas');
 
   // Preencher índice com números de página corretos
   var _idxSections=[
@@ -17676,6 +17688,67 @@ function renderRevista(){
     container.appendChild(el);
   });
   _revWireLinks(container);
+}
+
+// ── Impressão por capítulos (05/12/2026) ─────────────────────────
+// A revista inteira continua sendo montada; na impressão, as páginas dos capítulos
+// desmarcados ganham .rev-print-skip (oculta só no @media print). A numeração das páginas
+// é a da revista completa, para o índice continuar valendo. Escolha salva em olgaRevCaps.
+var _REV_CAPS=[
+  ['capa','Folha de rosto'],['indice','Índice'],['abertura','Texto de abertura'],
+  ['mostras','Mostras e filmes'],['sinopses','Sinopses'],['grade','Grade de programação'],
+  ['tabelaCinema','Tabela de programação (por cinemas)'],['tabelaDia','Tabela de programação (por dia)'],
+  ['salas','Guia de salas']
+];
+function _revImprimir(){
+  var cont=document.getElementById('revista-container');
+  var pags=cont?Array.from(cont.querySelectorAll('.rev-page')):[];
+  if(!pags.length){alert('Selecione um evento para gerar a revista antes de imprimir.');return;}
+  var cont0={};pags.forEach(function(p){var c=p.dataset.revCap||'mostras';cont0[c]=(cont0[c]||0)+1;});
+  var caps=_REV_CAPS.filter(function(c){return cont0[c[0]];});
+  var salvo=null;try{salvo=JSON.parse(localStorage.getItem('olgaRevCaps')||'null');}catch(e){}
+  var old=document.getElementById('revCapsModal');if(old)old.remove();
+  var d=document.createElement('div');d.id='revCapsModal';
+  d.style.cssText='position:fixed;inset:0;z-index:600;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;padding:20px;';
+  var lin=caps.map(function(c){
+    var on=!salvo||salvo.indexOf(c[0])>-1;
+    return '<label style="display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:11px;color:var(--text);cursor:pointer;">'
+      +'<input type="checkbox" class="rev-cap-cb" value="'+c[0]+'"'+(on?' checked':'')+'> '+_revEsc(c[1])
+      +' <span style="color:var(--text-muted);">· '+cont0[c[0]]+' pág.</span></label>';
+  }).join('');
+  d.innerHTML='<div style="background:var(--surface);border:1px solid var(--border);min-width:320px;max-width:92vw;">'
+    +'<div style="padding:14px 18px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:16px;">'
+      +'<span style="font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:var(--text);">Imprimir revista · capítulos</span>'
+      +'<button class="print-btn" onclick="document.getElementById(\'revCapsModal\').remove()">✕</button></div>'
+    +'<div style="padding:16px 18px;display:flex;flex-direction:column;gap:10px;">'+lin
+      +'<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);margin-top:4px;">As páginas mantêm a numeração da revista completa.</div>'
+      +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">'
+        +'<button class="print-btn" onclick="_revCapsTodos(true)">marcar todos</button>'
+        +'<button class="print-btn" onclick="_revCapsTodos(false)">desmarcar todos</button>'
+        +'<button class="print-btn" style="margin-left:auto;background:var(--accent);color:#000;border-color:var(--accent);" onclick="_revCapsImprimir()">⎙ Imprimir</button>'
+      +'</div></div></div>';
+  document.body.appendChild(d);
+  d.addEventListener('click',function(e){if(_cliqueNoFundo(e))d.remove();});
+}
+function _revCapsTodos(on){document.querySelectorAll('#revCapsModal .rev-cap-cb').forEach(function(cb){cb.checked=on;});}
+function _revCapsImprimir(){
+  var sel=Array.from(document.querySelectorAll('#revCapsModal .rev-cap-cb')).filter(function(cb){return cb.checked;}).map(function(cb){return cb.value;});
+  if(!sel.length){alert('Marque pelo menos um capítulo.');return;}
+  try{localStorage.setItem('olgaRevCaps',JSON.stringify(sel));}catch(e){}
+  var m=document.getElementById('revCapsModal');if(m)m.remove();
+  var cont=document.getElementById('revista-container');if(!cont)return;
+  var marcados=[];
+  Array.from(cont.children).forEach(function(el){
+    if(!el.classList.contains('rev-page'))return;
+    if(sel.indexOf(el.dataset.revCap||'mostras')<0){
+      el.classList.add('rev-print-skip');marcados.push(el);
+      var prev=el.previousElementSibling;if(prev&&prev.classList.contains('rev-page-divider')){prev.classList.add('rev-print-skip');marcados.push(prev);}
+    }
+  });
+  var limpo=false;
+  function limpar(){if(limpo)return;limpo=true;marcados.forEach(function(el){el.classList.remove('rev-print-skip');});window.removeEventListener('afterprint',limpar);}
+  window.addEventListener('afterprint',limpar);
+  setTimeout(function(){window.print();setTimeout(limpar,1000);},50);
 }
 
 function _revWireLinks(container){
@@ -21751,7 +21824,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 05/12/2026 às 22:50';
+  var sysUpdate='última atualização do sistema · 05/12/2026 às 22:54';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -32912,7 +32985,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 05/12/2026 às 22:50</span></div>
+<div id="page-footer"><span>última atualização · 05/12/2026 às 22:54</span></div>
 
 </div>
 

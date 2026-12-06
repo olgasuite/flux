@@ -5415,7 +5415,9 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       triagem:'modCardTriagem', programacao:'modCardProgramacao', revista:'modCardRevista', legendagem:'modCardLegendagem', trafego:'modCardTrafego', printtraffic:'modCardPrinttraffic'
     };
 
-    var groupMap = { projecao: 'navGroupProjecao', receptivo: 'navGroupReceptivo', trafego: 'navGroupTrafego' };
+    // Festival, Programação, Cópias e Exibição são grupos mistos (vários módulos): a visibilidade
+    // de cada grupo sai dos itens visíveis dentro dele (window._navGroupsVis, no fim desta função).
+    var groupMap = { receptivo: 'navGroupReceptivo' };
     ALL.forEach(function(m) {
       var visible = !allowed || allowed.has(m);
       var tabEl   = document.getElementById(tabMap[m]);
@@ -5427,6 +5429,10 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     });
     var subProjOp = document.getElementById('navSubProjOperacao');
     if (subProjOp) subProjOp.style.display = (!allowed || allowed.has('trafego')) ? '' : 'none';
+    // Ficha, Grade de Projeção e Acervo Técnico seguem a permissão 'projecao' (antes vinha do grupo Projeção)
+    ['navSubFicha','navSubGrade2','navSubAcervo'].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display=(!allowed||allowed.has('projecao'))?'':'none';});
+    var subEv = document.getElementById('navSubEventos');
+    if (subEv) subEv.style.display = (window._olgaUser && window._olgaUser.role === 'admin') ? '' : 'none';
     var gBF = document.getElementById('navGroupBaseFilmes');
     if (gBF) gBF.style.display = (!allowed || allowed.has('catalogo') || allowed.has('triagem')) ? '' : 'none';
     // Atividades Paralelas: segue a permissão da Programação (mesmas sessões, mesmas regras)
@@ -5449,16 +5455,16 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     // Tráfego: submódulos ocultáveis individualmente (trafego.ocultar_interno/_operacao)
     var trafSubMap = { interno:'navSubTrafInterno', operacao:'navSubTrafOperacao' }, trafAlgum = false;
     Object.keys(trafSubMap).forEach(function(v){
-      var vis = !(window._olgaHasRestricao && window._olgaHasRestricao('trafego.ocultar_'+v));
+      var vis = (!allowed || allowed.has('trafego')) && !(window._olgaHasRestricao && window._olgaHasRestricao('trafego.ocultar_'+v));
       if (vis) trafAlgum = true;
       var el = document.getElementById(trafSubMap[v]); if (el) el.style.display = vis ? '' : 'none';
     });
     var opProj = document.getElementById('navSubProjOperacao');
     if (opProj && window._olgaHasRestricao && window._olgaHasRestricao('trafego.ocultar_operacao')) opProj.style.display = 'none';
     if (!trafAlgum) {
-      var gT = document.getElementById('navGroupTrafego'); if (gT) gT.style.display = 'none';
       var cT = document.getElementById('modCardTrafego'); if (cT) cT.style.display = 'none';
     }
+    if (window._navGroupsVis) window._navGroupsVis();
   }
 
   // ── Restrições granulares ───────────────────────────────────────
@@ -6891,11 +6897,43 @@ function _toggleNavGroup(name){
   localStorage.setItem('navGroup_'+name.toLowerCase(),expanded?'1':'0');
 }
 function _navToRecepSection(sec){switchMode('receptivo');openRecepSection(sec);}
+// Grupos mistos do menu (Festival, Programação, Cópias, Exibição): o cabeçalho abre o
+// primeiro item visível e liberado; o grupo some quando nenhum item dentro dele está visível.
+var _NAV_GRUPOS_MISTOS=['Festival','Programacao','Copias','Trafego'];
+function _navItensVisiveis(name){
+  var g=document.getElementById('navGroup'+name);if(!g)return[];
+  return Array.prototype.filter.call(g.querySelectorAll('.nav-group-items > button'),function(b){return b.style.display!=='none';});
+}
+function _navGroupGo(name){
+  var g=document.getElementById('navGroup'+name);
+  if(g&&!g.classList.contains('expanded'))_toggleNavGroup(name);
+  var b=_navItensVisiveis(name).filter(function(x){return !x.disabled;})[0];
+  if(b)b.click();
+}
+window._navGroupsVis=function(){
+  _NAV_GRUPOS_MISTOS.forEach(function(n){
+    var g=document.getElementById('navGroup'+n);if(g)g.style.display=_navItensVisiveis(n).length?'':'none';
+  });
+};
+// cabeçalho aceso quando um item do grupo está ativo (os de Exibição só valem no modo trafego,
+// porque renderTrafego deixa Distribuição/Operação marcados ao sair do módulo)
+function _navGroupsActive(mode){
+  _NAV_GRUPOS_MISTOS.forEach(function(n){
+    var g=document.getElementById('navGroup'+n);if(!g)return;
+    var on=(n==='Trafego'&&mode==='trafego')||_navItensVisiveis(n).some(function(b){return b.classList.contains('active')&&(b.id.indexOf('navSubTraf')!==0||mode==='trafego');});
+    var h=g.querySelector('.nav-group-head .nav-tab');if(h)h.classList.toggle('active',on);
+  });
+}
+// Festival › Eventos: a lista de eventos fica na Administração
+function _navEventos(){window._equipeGoto='eventos';switchMode('equipe');}
 window.addEventListener('DOMContentLoaded',function(){
   _applyNavMargin();
   _updateNavToggleIcon();
-  ['Projecao','Receptivo','Trafego','BaseFilmes'].forEach(function(n){
-    if(localStorage.getItem('navGroup_'+n.toLowerCase())==='1'){
+  ['Receptivo','Trafego','BaseFilmes','Festival','Programacao','Copias'].forEach(function(n){
+    var st=localStorage.getItem('navGroup_'+n.toLowerCase());
+    // grupos novos (05/12/2026) começam abertos até o usuário fechar
+    var abre=st==='1'||(st===null&&['Festival','Programacao','Copias','Trafego'].indexOf(n)>-1);
+    if(abre){
       var g=document.getElementById('navGroup'+n);if(g)g.classList.add('expanded');
     }
   });
@@ -6971,6 +7009,18 @@ window.addEventListener('DOMContentLoaded',function(){
 
 <nav class="nav-tabs" id="navSidebar">
   <button class="nav-tab" id="tabDash" disabled onclick="switchMode('dash')" title="Dashboard"><span class="tab-icon"><i data-lucide="bar-chart-2"></i></span><span class="nav-label"> Dashboard</span></button>
+  <!-- Menu na ordem do trabalho do festival (05/12/2026): Festival → Base de Filmes → Programação → Vinhetas → Cópias → Exibição → Bilheteria → Receptivo → Revista.
+       Ids dos botões mantidos; o que saiu do menu fica em #navLegacy (oculto) porque o código ainda consulta esses elementos. -->
+  <div class="nav-group" id="navGroupFestival">
+    <div class="nav-group-head">
+      <button class="nav-tab nav-group-btn" id="navHeadFestival" onclick="_navGroupGo('Festival')" title="Festival"><span class="tab-icon"><i data-lucide="calendar-range"></i></span><span class="nav-label"> Festival</span></button>
+      <button class="nav-group-arrow" onclick="_toggleNavGroup('Festival')" title="Expandir">▸</button>
+    </div>
+    <div class="nav-group-items">
+      <button class="nav-sub-tab" id="navSubEventos" disabled onclick="_navEventos()" style="display:none">Eventos</button>
+      <button class="nav-sub-tab" id="tabCinemas" disabled onclick="switchMode('cinemas')" title="Cinemas">Cinemas</button>
+    </div>
+  </div>
   <div class="nav-group" id="navGroupBaseFilmes">
     <div class="nav-group-head">
       <button class="nav-tab nav-group-btn" id="tabBaseFilmes" disabled onclick="switchMode('catalogo')" title="Base de Filmes"><span class="tab-icon"><i data-lucide="library"></i></span><span class="nav-label"> Base de Filmes</span></button>
@@ -6981,44 +7031,56 @@ window.addEventListener('DOMContentLoaded',function(){
       <button class="nav-sub-tab" id="navSubSelecionados" data-mode="catalogo" disabled onclick="switchMode('catalogo')">Selecionados</button>
     </div>
   </div>
-  <button class="nav-tab" id="tabCatalogo" disabled onclick="switchMode('catalogo')" style="display:none"></button>
-  <button class="nav-tab" id="tabPrinttraffic" disabled onclick="switchMode('printtraffic')" title="Print Traffic"><span class="tab-icon"><i data-lucide="truck"></i></span><span class="nav-label"> Print Traffic</span></button>
-  <div class="nav-group" id="navGroupProjecao">
+  <div class="nav-group" id="navGroupProgramacao">
     <div class="nav-group-head">
-      <button class="nav-tab nav-group-btn" id="tabProjecao" disabled onclick="switchMode('projecao')" title="Projeção"><span class="tab-icon"><i data-lucide="projector"></i></span><span class="nav-label"> Projeção</span></button>
-      <button class="nav-group-arrow" onclick="_toggleNavGroup('Projecao')" title="Expandir">▸</button>
+      <button class="nav-tab nav-group-btn" id="navHeadProgramacao" onclick="_navGroupGo('Programacao')" title="Programação"><span class="tab-icon"><i data-lucide="layout-list"></i></span><span class="nav-label"> Programação</span></button>
+      <button class="nav-group-arrow" onclick="_toggleNavGroup('Programacao')" title="Expandir">▸</button>
     </div>
     <div class="nav-group-items">
-      <button class="nav-sub-tab" id="navSubFicha" data-mode="ficha" disabled onclick="switchMode('ficha')">Ficha</button>
-      <button class="nav-sub-tab" id="navSubIngest" data-mode="ingest" disabled onclick="switchMode('ingest')" style="display:none">Ingest</button>
-      <button class="nav-sub-tab" id="navSubGrade2" data-mode="grade2" disabled onclick="switchMode('grade2')">Grade de Projeção</button>
+      <button class="nav-sub-tab" id="tabProgramacao" disabled onclick="switchMode('programacao')" title="Mostras e sessões">Mostras e sessões</button>
+      <button class="nav-sub-tab" id="tabParalelas" disabled onclick="switchMode('paralelas')" title="Atividades Paralelas">Atividades Paralelas</button>
+      <button class="nav-sub-tab" id="tabGrade" disabled onclick="switchMode('grade')" title="Grade">Grade</button>
+      <button class="nav-sub-tab" id="tabSessoes" disabled onclick="switchMode('sessoes')" title="Lista de sessões">Lista de sessões</button>
+    </div>
+  </div>
+  <button class="nav-tab" id="tabVinhetas" disabled onclick="switchMode('vinhetas')" title="Vinhetas"><span class="tab-icon"><i data-lucide="film"></i></span><span class="nav-label"> Vinhetas</span></button>
+  <div class="nav-group" id="navGroupCopias">
+    <div class="nav-group-head">
+      <button class="nav-tab nav-group-btn" id="navHeadCopias" onclick="_navGroupGo('Copias')" title="Cópias"><span class="tab-icon"><i data-lucide="truck"></i></span><span class="nav-label"> Cópias</span></button>
+      <button class="nav-group-arrow" onclick="_toggleNavGroup('Copias')" title="Expandir">▸</button>
+    </div>
+    <div class="nav-group-items">
+      <button class="nav-sub-tab" id="tabPrinttraffic" disabled onclick="switchMode('printtraffic')" title="Print Traffic">Print Traffic</button>
       <button class="nav-sub-tab" id="navSubAcervo" data-mode="busca" disabled onclick="switchMode('busca')">Acervo Técnico</button>
-      <button class="nav-sub-tab" id="navSubProjOperacao" disabled onclick="_trafGo('operacao')">Operação</button>
+      <button class="nav-sub-tab" id="tabLegendagem" disabled onclick="switchMode('legendagem')" title="Legendagem">Legendagem</button>
     </div>
   </div>
   <div class="nav-group" id="navGroupTrafego">
     <div class="nav-group-head">
-      <button class="nav-tab nav-group-btn" id="tabTrafego" disabled onclick="_trafGo('interno')" title="Exibição"><span class="tab-icon"><i data-lucide="hard-drive"></i></span><span class="nav-label"> Exibição</span></button>
+      <button class="nav-tab nav-group-btn" id="navHeadExibicao" onclick="_navGroupGo('Trafego')" title="Exibição"><span class="tab-icon"><i data-lucide="hard-drive"></i></span><span class="nav-label"> Exibição</span></button>
       <button class="nav-group-arrow" onclick="_toggleNavGroup('Trafego')" title="Expandir">▸</button>
     </div>
     <div class="nav-group-items">
       <button class="nav-sub-tab" id="navSubTrafInterno" disabled onclick="_trafGo('interno')">Distribuição de cópias</button>
+      <button class="nav-sub-tab" id="tabKDM" disabled onclick="switchMode('kdm')" title="KDM">KDM</button>
       <button class="nav-sub-tab" id="navSubTrafOperacao" disabled onclick="_trafGo('operacao')">Operação</button>
+      <button class="nav-sub-tab" id="navSubFicha" data-mode="ficha" disabled onclick="switchMode('ficha')">Ficha</button>
+      <button class="nav-sub-tab" id="navSubGrade2" data-mode="grade2" disabled onclick="switchMode('grade2')">Grade de Projeção</button>
     </div>
   </div>
-  <button class="nav-tab" id="tabTriagem" disabled onclick="switchMode('triagem')" style="display:none"></button>
-  <button class="nav-tab" id="tabProgramacao" disabled onclick="switchMode('programacao')" title="Programação"><span class="tab-icon"><i data-lucide="layout-list"></i></span><span class="nav-label"> Programação</span></button>
-  <button class="nav-tab" id="tabParalelas" disabled onclick="switchMode('paralelas')" title="Atividades Paralelas"><span class="tab-icon"><i data-lucide="mic"></i></span><span class="nav-label"> Atividades Paralelas</span></button>
-  <button class="nav-tab" id="tabVinhetas" disabled onclick="switchMode('vinhetas')" title="Vinhetas"><span class="tab-icon"><i data-lucide="film"></i></span><span class="nav-label"> Vinhetas</span></button>
-  <button class="nav-tab" id="tabGrade" disabled onclick="switchMode('grade')" title="Grade"><span class="tab-icon"><i data-lucide="layout-dashboard"></i></span><span class="nav-label"> Grade</span></button>
-  <button class="nav-tab" id="tabGrade2" disabled onclick="switchMode('grade2')" style="display:none"></button>
-  <button class="nav-tab" id="tabSessoes" disabled onclick="switchMode('sessoes')" title="Sessões"><span class="tab-icon"><i data-lucide="calendar-clock"></i></span><span class="nav-label"> Sessões</span></button>
-  <button class="nav-tab" id="tabFicha" disabled onclick="switchMode('ficha')" style="display:none"></button>
-  <button class="nav-tab" id="tabIngest" disabled onclick="switchMode('ingest')" style="display:none"></button>
-  <button class="nav-tab" id="tabKDM" disabled onclick="switchMode('kdm')" title="KDM"><span class="tab-icon"><i data-lucide="key"></i></span><span class="nav-label"> KDM</span></button>
-  <button class="nav-tab" id="tabCinemas" disabled onclick="switchMode('cinemas')" title="Cinemas"><span class="tab-icon"><i data-lucide="clapperboard"></i></span><span class="nav-label"> Cinemas</span></button>
   <button class="nav-tab" id="tabBilheteria" disabled onclick="switchMode('bilheteria')" title="Bilheteria"><span class="tab-icon"><i data-lucide="ticket"></i></span><span class="nav-label"> Bilheteria</span></button>
-  <button class="nav-tab" id="tabBusca" onclick="switchMode('busca')" style="display:none"><span class="tab-icon"><i data-lucide="search"></i></span><span class="nav-label"> Acervo</span></button>
+  <div id="navLegacy" style="display:none">
+    <button class="nav-tab" id="tabCatalogo" disabled onclick="switchMode('catalogo')"></button>
+    <button class="nav-tab" id="tabTriagem" disabled onclick="switchMode('triagem')"></button>
+    <button class="nav-tab" id="tabProjecao" disabled onclick="switchMode('projecao')"></button>
+    <button class="nav-sub-tab" id="navSubProjOperacao" disabled onclick="_trafGo('operacao')"></button>
+    <button class="nav-sub-tab" id="navSubIngest" data-mode="ingest" disabled onclick="switchMode('ingest')"></button>
+    <button class="nav-tab" id="tabTrafego" disabled onclick="_trafGo('interno')"></button>
+    <button class="nav-tab" id="tabGrade2" disabled onclick="switchMode('grade2')"></button>
+    <button class="nav-tab" id="tabFicha" disabled onclick="switchMode('ficha')"></button>
+    <button class="nav-tab" id="tabIngest" disabled onclick="switchMode('ingest')"></button>
+    <button class="nav-tab" id="tabBusca" onclick="switchMode('busca')"></button>
+  </div>
   <div class="nav-group" id="navGroupReceptivo">
     <div class="nav-group-head">
       <button class="nav-tab nav-group-btn" id="tabReceptivo" disabled onclick="switchMode('receptivo')" title="Receptivo"><span class="tab-icon"><i data-lucide="users"></i></span><span class="nav-label"> Receptivo</span></button>
@@ -7033,7 +7095,6 @@ window.addEventListener('DOMContentLoaded',function(){
       <button class="nav-sub-tab" id="navSubTransporte" disabled onclick="_navToRecepSection('transporte')">Transfer</button>
     </div>
   </div>
-  <button class="nav-tab" id="tabLegendagem" disabled onclick="switchMode('legendagem')" title="Legendagem"><span class="tab-icon"><i data-lucide="subtitles"></i></span><span class="nav-label"> Legendagem</span></button>
   <button class="nav-tab" id="tabRevista" disabled onclick="switchMode('revista')" title="Revista"><span class="tab-icon"><i data-lucide="book-open"></i></span><span class="nav-label"> Revista</span></button>
   <button class="nav-tab" id="tabImportador" onclick="openImportadorUniversal()" style="display:none" title="Importador universal"><span class="tab-icon"><i data-lucide="upload"></i></span><span class="nav-label"> Importador</span></button>
   <button class="nav-tab" id="tabEquipe" disabled onclick="switchMode('equipe')" style="display:none" title="Administração"><span class="tab-icon"><i data-lucide="shield"></i></span><span class="nav-label"> Administração</span></button>
@@ -8137,7 +8198,7 @@ function applyParsedData(d,filename){
   }
   dataLoaded=true;
   ['tabProjecao','tabFicha','tabGrade','tabGrade2','tabSessoes','tabVinhetas','tabIngest','tabCinemas','tabKDM','tabDash','tabReceptivo','tabBilheteria','tabCatalogo','tabTriagem','tabProgramacao','tabParalelas','tabRevista','tabLegendagem','tabTrafego','tabPrinttraffic','tabBaseFilmes','navSubCuradoria','navSubSelecionados','navSubTrafInterno','navSubTrafOperacao','navSubProjOperacao','navSubFicha','navSubIngest','navSubGrade2','navSubAcervo','navSubConvidados','navSubCredenciamento','navSubHoteis','navSubVoos','navSubOnibus','navSubTransporte'].forEach(function(id){document.getElementById(id).disabled=false;});
-  if(window._olgaUser&&window._olgaUser.role==='admin'){document.getElementById('tabEquipe').disabled=false;}
+  if(window._olgaUser&&window._olgaUser.role==='admin'){document.getElementById('tabEquipe').disabled=false;var _nsEv=document.getElementById('navSubEventos');if(_nsEv)_nsEv.disabled=false;}
   ['modCardProjecao','modCardGrade','modCardSessoes','modCardVinhetas','modCardCinemas','modCardKDM','modCardDash','modCardReceptivo','modCardBilheteria','modCardCatalogo','modCardTriagem','modCardProgramacao','modCardParalelas','modCardRevista','modCardLegendagem','modCardTrafego','modCardPrinttraffic'].forEach(function(id){document.getElementById(id).classList.remove('disabled');});
   var _canImport=window._olgaUser&&(window._olgaUser.role==='admin'||window._olgaUser.role==='editor');
   var _tabIU=document.getElementById('tabImportador');if(_tabIU)_tabIU.style.display=_canImport?'':'none';
@@ -8483,7 +8544,10 @@ function switchMode(mode,noPush){
     document.getElementById(m+'-panel').classList.toggle('active',m===mode);
   });
   (function(){var _g=document.getElementById('navGroupBaseFilmes');if(_g){_g.querySelector('.nav-tab').classList.toggle('active',mode==='catalogo'||mode==='triagem');_g.querySelectorAll('[data-mode]').forEach(function(b){b.classList.toggle('active',b.dataset.mode===mode);});}})();
-  (function(){var _ps=['ficha','ingest','grade2','busca'],_g=document.getElementById('navGroupProjecao');if(_g){_g.querySelector('.nav-tab').classList.toggle('active',mode==='projecao'||_ps.indexOf(mode)>-1);_g.querySelectorAll('[data-mode]').forEach(function(b){b.classList.toggle('active',b.dataset.mode===mode);});}})();
+  // itens com data-mode (Ficha, Grade de Projeção, Acervo Técnico…) acendem onde estiverem no menu
+  document.querySelectorAll('#navSidebar .nav-sub-tab[data-mode]').forEach(function(b){b.classList.toggle('active',b.dataset.mode===mode);});
+  (function(){var _ne=document.getElementById('navSubEventos');if(_ne)_ne.classList.toggle('active',mode==='equipe'&&window._equipeGoto==='eventos');})();
+  _navGroupsActive(mode);
   rebuildPillsForMode(mode);
   if(window._olgaLoadFirestore&&!window._olgaLoading&&window._olgaCacheExpired){
     if((mode==='sessoes'||mode==='bilheteria')&&window._olgaCacheExpired('sessoes',180000))window._olgaLoadFirestore({silent:true});
@@ -21687,7 +21751,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 03/12/2026 às 13:09';
+  var sysUpdate='última atualização do sistema · 05/12/2026 às 22:50';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -25322,8 +25386,10 @@ function renderEquipeTable(){
     '<div style="margin-top:32px;">'+secHdr('Templates de papel')+
     '<div style="text-align:right;margin-bottom:8px;"><button onclick="openTemplateEdit(null)" style="'+btnStyle+'color:var(--accent);border-color:rgba(255,186,32,0.35);">+ Novo template</button></div>'+
     tplHtml+'</div>'+
-    '<div style="margin-top:32px;">'+secHdr('Eventos')+evHtml+'</div>'+
+    '<div id="equipeSecEventos" style="margin-top:32px;scroll-margin-top:60px;">'+secHdr('Eventos')+evHtml+'</div>'+
     logHtml;
+  // Festival › Eventos no menu: abre a Administração já na seção Eventos
+  if(window._equipeGoto==='eventos'){var _sEv=document.getElementById('equipeSecEventos');if(_sEv){window._equipeGoto=null;_sEv.scrollIntoView({block:'start'});}}
 }
 
 async function exportLogCSV(){
@@ -32846,7 +32912,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 03/12/2026 às 13:09</span></div>
+<div id="page-footer"><span>última atualização · 05/12/2026 às 22:50</span></div>
 
 </div>
 

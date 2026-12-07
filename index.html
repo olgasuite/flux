@@ -7488,7 +7488,7 @@ window.addEventListener('DOMContentLoaded',function(){
     <div class="module-card disabled" id="modCardDownloads" onclick="moduleCardClick('downloads')">
       <div class="module-icon"><i data-lucide="download"></i></div>
       <div class="module-name">Programas OLGA</div>
-      <div class="module-desc">DCP Hub e Valida HD para Windows, ligados ao Flux</div>
+      <div class="module-desc">DCP Hub, Valida HD, Barra OLGA e Playback para Windows</div>
     </div>
     <div class="module-card" id="modCardImportador" onclick="openImportadorUniversal()" style="display:none;">
       <div class="module-icon"><i data-lucide="upload"></i></div>
@@ -22065,7 +22065,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 07/12/2026 às 16:51';
+  var sysUpdate='última atualização do sistema · 07/12/2026 às 17:24';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -33257,7 +33257,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 07/12/2026 às 16:51</span></div>
+<div id="page-footer"><span>última atualização · 07/12/2026 às 17:24</span></div>
 
 </div>
 
@@ -38455,7 +38455,7 @@ function _trafLenteOp(op,f,herd){return op.lente||herd||clean(f.lente)||'';}
    Download: junta os pedaços do Firestore, confere o SHA-256 e entrega o .exe pelo navegador. */
 var _PROG_OLGA_INFO={
   'dcp-hub':{
-    icon:'clapperboard',
+    grupo:'flux',icon:'clapperboard',
     oque:'Confere o hash dos DCPs (PKL) e a leitura de todos os frames, mostra as informações do CPL, analisa os canais de áudio e mede o volume (LUFS), converte DCP em MP4 ou MOV e legendas em SRT.',
     flux:['A análise completa de áudio grava um <b>.olgaaudio.json</b> na pasta do DCP. No Flux, ele entra pelo <b>Acervo Técnico</b> (Importar DCP ou Subir análise de áudio) ou pela <b>Operação</b>, e o aviso de áudio fora do comum aparece nas observações da Operação.',
           'O relatório de cada tarefa fica também dentro da pasta do DCP; o <b>Valida HD</b> junta esses relatórios ao relatório do HD.'],
@@ -38463,14 +38463,30 @@ var _PROG_OLGA_INFO={
     req:'Windows 10 ou 11. A instalação pede permissão de administrador (instala em Arquivos de Programas, com o ffmpeg).'
   },
   'valida-hd':{
-    icon:'hard-drive',
+    grupo:'flux',icon:'hard-drive',
     oque:'Confere cada DCP de um HD contra o PKL e o ASSETMAP (arquivos presentes e tamanhos), procura erros em relatórios gravados no HD e gera um relatório HTML, com cópia na Área de Trabalho.',
     flux:['Em <b>Cópias › Distribuição de cópias</b>, no detalhe do HD, o botão <b>⇩ Lista p/ Valida HD</b> baixa a lista (.olgahd.json) com os CPLs que o HD deve levar. No <b>Acervo Técnico</b>, <b>⛁ HDs de armazenamento</b> faz o mesmo para os HDs de guarda.',
           'Com a lista na raiz do HD (ou carregada no programa), o relatório mostra o que falta, o que sobra e os DCPs incompletos.'],
     usar:'Botão direito num disco ou pasta › <b>OLGA Valida HD</b>.',
     req:'Windows 10 ou 11. Instala sem permissão de administrador.'
+  },
+  'barra-olga':{
+    grupo:'sala',icon:'monitor',
+    oque:'Prepara um PC comum para a exibição em cinema. Instala ícones ao lado do relógio e a Barra OLGA no topo da tela para operar a sala: modo sessão (o PC não suspende, sons do sistema mudos, mouse preso na tela principal), tela preta e padrões de teste no projetor, tom de teste por canal com VU, formato e saída de áudio, tela duplicada ou estendida, taxa da tela, scope ou flat, monitor de retorno, temperatura do PC e ejetar discos.',
+    usar:'Ao abrir o instalador, escolha na janela quais itens instalar: o que já está instalado vem marcado, e desmarcar desinstala. Para rever depois, use o botão <b>…</b> da Barra OLGA.',
+    req:'Windows 10 ou 11. Alguns itens pedem permissão de administrador ao instalar.'
+  },
+  'playback':{
+    grupo:'sala',icon:'play',
+    oque:'Projeta imagens, vídeos e janelas ao vivo em cerimônias (abertura, premiação), operado como uma mesa de corte: a lista do show fica na tela principal e o público vê só a saída no projetor. Monitores PRÓXIMA e NO AR, GO, BLACK, transições, legenda .srt, painel de áudio e modo sessão próprio. O show é salvo num arquivo .olgashow.',
+    usar:'Abra pelo atalho <b>OLGA Playback</b>. Se a Barra OLGA estiver instalada, o ícone aparece nela.',
+    req:'Windows 10 ou 11, com uma segunda tela (projetor). A instalação pede permissão de administrador.'
   }
 };
+var _PROG_OLGA_GRUPOS=[
+  {k:'flux',titulo:'Com o Flux',texto:'Conferem cópias e HDs e trocam arquivos com o Flux.'},
+  {k:'sala',titulo:'Para a sala de exibição',texto:'Programas independentes do Flux, para operar a projeção.'}
+];
 var _progOlgaLista=null,_progOlgaErro='',_progOlgaBaixando=false;
 function _progOlgaFmtMB(n){return (n/1048576).toLocaleString('pt-BR',{maximumFractionDigits:1})+' MB';}
 function _progOlgaData(t){try{var d=t&&t.toDate?t.toDate():(t?new Date(t):null);return d?d.toLocaleDateString('pt-BR'):'';}catch(e){return '';}}
@@ -38488,11 +38504,17 @@ function renderProgramasOlga(){
     return;
   }
   var h='<div style="font-family:var(--sans);font-size:20px;font-weight:700;color:var(--text);margin-bottom:6px;">Programas OLGA</div>'
-    +'<div style="font-family:var(--sans);font-size:12px;line-height:1.6;color:var(--text-dim);max-width:760px;margin-bottom:22px;">Programas para Windows que trabalham junto com o Flux na conferência das cópias e dos HDs. O download confere o arquivo (SHA-256) antes de salvar.</div>';
+    +'<div style="font-family:var(--sans);font-size:12px;line-height:1.6;color:var(--text-dim);max-width:760px;margin-bottom:22px;">Programas para Windows feitos pela OLGA. O download confere o arquivo (SHA-256) antes de salvar.</div>';
   if(_progOlgaErro){c.innerHTML=h+'<div class="mob-empty" style="font-family:var(--mono);font-size:11px;color:var(--text-muted);">'+_progOlgaErro+'</div>';return;}
   if(!_progOlgaLista.length){c.innerHTML=h+'<div style="font-family:var(--mono);font-size:11px;color:var(--text-muted);">Nenhum programa publicado.</div>';return;}
-  h+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:16px;">';
-  _progOlgaLista.forEach(function(p){
+  var _grupoDe=function(p){return (_PROG_OLGA_INFO[p.id]||{}).grupo||'sala';};
+  _PROG_OLGA_GRUPOS.forEach(function(g){
+  var itens=_progOlgaLista.filter(function(p){return _grupoDe(p)===g.k;});
+  if(!itens.length)return;
+  h+='<div style="font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:8px 0 4px;">'+g.titulo+'</div>'
+    +'<div style="font-family:var(--sans);font-size:12px;color:var(--text-muted);margin-bottom:12px;">'+g.texto+'</div>';
+  h+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:16px;margin-bottom:28px;">';
+  itens.forEach(function(p){
     var inf=_PROG_OLGA_INFO[p.id]||{};
     h+='<div style="background:var(--surface);border:1px solid var(--border);padding:18px 20px;display:flex;flex-direction:column;gap:12px;">'
       +'<div style="display:flex;align-items:center;gap:12px;">'
@@ -38511,6 +38533,7 @@ function renderProgramasOlga(){
     +'</div>';
   });
   h+='</div>';
+  });
   c.innerHTML=h;
   if(window.lucide&&lucide.createIcons)lucide.createIcons();
 }

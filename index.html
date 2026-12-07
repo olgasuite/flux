@@ -22039,7 +22039,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 07/12/2026 às 14:55';
+  var sysUpdate='última atualização do sistema · 07/12/2026 às 15:13';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -33231,7 +33231,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 07/12/2026 às 14:55</span></div>
+<div id="page-footer"><span>última atualização · 07/12/2026 às 15:13</span></div>
 
 </div>
 
@@ -33754,32 +33754,42 @@ function olgaMobileHome(noStack,params){
   }
   html+='</div>';
 
-  // tiles (público total gated por dashboard.publico_total)
+  // Tela inicial: só dados públicos (o que está na programação divulgada), seja qual for o perfil.
+  // Público e receita ficam no módulo Bilheteria; dados internos, no seletor "Mais dados do dashboard".
   var tile=function(num,lbl,warn){
     return'<div class="mob-stat"><div class="mob-stat-num'+(warn?' warn':'')+'">'+num+'</div><div class="mob-stat-lbl">'+lbl+'</div></div>';
   };
-  var _hasR=window._olgaHasRestricao||function(){return false;};
-  var hasPub=sessoesFilt.some(function(s){return s.publico&&s.publico.toString().trim()!=='';});
-  var pubTotal=sessoesFilt.reduce(function(a,s){return a+_mobParsePub(s.publico);},0);
   var tiles=[tile(sessoesFilt.length,'sessões'),tile(filmesSet.size,'filmes'),tile(diasSet.size,'dias')];
-  if(!_hasR('dashboard.publico_total')&&hasPub)tiles.push(tile(pubTotal.toLocaleString('pt-BR'),'público'));
-  var cols=tiles.length===4?2:3;
+  var cols=3;
   html+='<div class="mob-stats" style="grid-template-columns:repeat('+cols+',1fr);">'+tiles.join('')+'</div>';
 
-  // painel Bilheteria (gated por dashboard.bilheteria)
-  if(!_hasR('dashboard.bilheteria')){
-    var b=_mobCalcBilh(sessoesFilt);
-    var bTile=function(val,lbl,sub){
-      return'<div class="mob-stat"><div class="mob-stat-num" style="font-size:18px;">'+val+'</div><div class="mob-stat-lbl">'+lbl+'</div>'+(sub?'<div class="mob-stat-sub2">'+sub+'</div>':'')+'</div>';
-    };
-    html+=_mobHHead('Bilheteria','bilheteria','olgaMobileBilheteria()','abrir módulo');
-    html+='<div class="mob-stats" style="grid-template-columns:1fr 1fr;">'+
-      bTile(b.hasPub?b.tPub.toLocaleString('pt-BR'):'—','público total',b.hasPub&&b.tBloq>0?b.tBloq.toLocaleString('pt-BR')+' não pagantes':'')+
-      bTile(b.hasRenda?_bilhFmtRenda(b.tRenda):'—','receita líquida','')+
-      bTile(b.pmi!==null?_bilhFmtPMI(b.pmi):'—','PMI geral','por pagante')+
-      bTile(b.ocup!==null?b.ocup+'%':'—','ocupação média','')+
-    '</div>';
-  }
+  // painel Programação (mesmos números do bloco Programação do Dashboard; atividades paralelas à parte)
+  var _mpSess=sessoesFilt.filter(function(s){return !_sessaoEParalela(s);});
+  var _mpPar=sessoesFilt.length-_mpSess.length;
+  var _mpMostras=new Set(),_mpSubs=new Set(),_mpProgs=new Set(),_mpSalas=new Set(),_mpAcess=0;
+  _mpSess.forEach(function(s){
+    if(s.program_id)_mpMostras.add(s.program_id);
+    if(s.subprogram_id)_mpSubs.add(s.subprogram_id);
+    if(s.show_id)_mpProgs.add(s.show_id);
+    if(s.cinema)_mpSalas.add(s.cinema);
+    var _av=(s.acessibilidades||'').toString().trim();if(_av!==''&&!/^n[ãa]o$/i.test(_av))_mpAcess++;
+  });
+  var _mpOrig=_dashOrigemFilmes(_mpSess);
+  var _mpGr=function(o){var n=Object.keys(o.mapa).length;return n?n+(o.rotuloGrupo==='estado'?(n===1?' estado':' estados'):(n===1?' país':' países')):'';};
+  var pTile=function(val,lbl,sub){
+    return'<div class="mob-stat"><div class="mob-stat-num" style="font-size:18px;">'+val+'</div><div class="mob-stat-lbl">'+lbl+'</div>'+(sub?'<div class="mob-stat-sub2">'+sub+'</div>':'')+'</div>';
+  };
+  var pTiles=[pTile(_mpMostras.size,'mostras',''),pTile(_mpSubs.size,'submostras','')];
+  if(_mpProgs.size)pTiles.push(pTile(_mpProgs.size,'programas',''));
+  pTiles.push(pTile(_mpSalas.size,'salas',''));
+  if(_mpAcess)pTiles.push(pTile(_mpAcess,'sessões acessíveis',''));
+  if(_mpPar)pTiles.push(pTile(_mpPar,'atividades paralelas',''));
+  pTiles.push(pTile(_mpOrig.br.codes.length,'filmes brasileiros',_mpGr(_mpOrig.br)));
+  pTiles.push(pTile(_mpOrig.cop.codes.length,'coproduções',_mpGr(_mpOrig.cop)));
+  pTiles.push(pTile(_mpOrig.est.codes.length,'filmes estrangeiros',_mpGr(_mpOrig.est)));
+  if(_mpOrig.sem.codes.length)pTiles.push(pTile(_mpOrig.sem.codes.length,'sem país informado',''));
+  html+=_mobHHead('Programação','programacao','olgaMobileProgramacao()','abrir módulo');
+  html+='<div class="mob-stats" style="grid-template-columns:1fr 1fr;">'+pTiles.join('')+'</div>';
 
   // alerta de erros
   if(filmesComErro.length){

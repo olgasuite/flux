@@ -5417,17 +5417,18 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       projecao:'tabProjecao', grade:'tabGrade', sessoes:'tabSessoes',
       vinhetas:'tabVinhetas', cinemas:'tabCinemas', kdm:'tabKDM',
       dash:'tabDash', receptivo:'tabReceptivo', bilheteria:'tabBilheteria', catalogo:'navSubSelecionados',
-      triagem:'navSubCuradoria', programacao:'tabProgramacao', revista:'tabRevista', legendagem:'tabLegendagem', trafego:'tabTrafego', printtraffic:'tabPrinttraffic'
+      triagem:'navSubCuradoria', programacao:'tabProgramacao', revista:'tabRevista', legendagem:'tabLegendagem', printtraffic:'tabPrinttraffic'
     };
+    // projecao e trafego não têm botão próprio: vivem no grupo Cópias (tratado depois do laço)
     // Module cards na landing
     var cardMap = {
-      projecao:'modCardProjecao', grade:'modCardGrade', sessoes:'modCardSessoes',
+      grade:'modCardGrade', sessoes:'modCardSessoes',
       vinhetas:'modCardVinhetas', cinemas:'modCardCinemas', kdm:'modCardKDM',
       dash:'modCardDash', receptivo:'modCardReceptivo', bilheteria:'modCardBilheteria', catalogo:'modCardCatalogo',
-      triagem:'modCardTriagem', programacao:'modCardProgramacao', revista:'modCardRevista', legendagem:'modCardLegendagem', trafego:'modCardTrafego', printtraffic:'modCardPrinttraffic'
+      triagem:'modCardTriagem', programacao:'modCardProgramacao', revista:'modCardRevista', legendagem:'modCardLegendagem'
     };
 
-    var groupMap = { projecao: 'navGroupProjecao', receptivo: 'navGroupReceptivo', trafego: 'navGroupTrafego' };
+    var groupMap = { receptivo: 'navGroupReceptivo' };
     ALL.forEach(function(m) {
       var visible = !allowed || allowed.has(m);
       var tabEl   = document.getElementById(tabMap[m]);
@@ -5437,8 +5438,6 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       else if (tabEl) tabEl.style.display = visible ? '' : 'none';
       if (cardEl) cardEl.style.display = visible ? '' : 'none';
     });
-    var subProjOp = document.getElementById('navSubProjOperacao');
-    if (subProjOp) subProjOp.style.display = (!allowed || allowed.has('trafego')) ? '' : 'none';
     var gBF = document.getElementById('navGroupBaseFilmes');
     if (gBF) gBF.style.display = (!allowed || allowed.has('catalogo') || allowed.has('triagem')) ? '' : 'none';
     // Atividades Paralelas: segue a permissão da Programação (mesmas sessões, mesmas regras)
@@ -5458,19 +5457,20 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       var el = document.getElementById(recepSubMap[sec]);
       if (el) el.style.display = (window._olgaHasRestricao && window._olgaHasRestricao('receptivo.'+sec)) ? 'none' : '';
     });
-    // Tráfego: submódulos ocultáveis individualmente (trafego.ocultar_interno/_operacao)
+    // Grupo Cópias = Print Traffic (printtraffic) + Distribuição de cópias e Operação (trafego, ocultáveis
+    // por trafego.ocultar_interno/_operacao) + Ficha de projeção, Grade de Projeção e Acervo Técnico (projecao).
+    // O grupo (e o card da tela inicial) aparece se qualquer um dos itens aparecer.
+    var podeProj = !allowed || allowed.has('projecao'), podeTraf = !allowed || allowed.has('trafego'), podePT = !allowed || allowed.has('printtraffic');
+    ['navSubFicha','navSubGrade2','navSubAcervo'].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display=podeProj?'':'none';});
     var trafSubMap = { interno:'navSubTrafInterno', operacao:'navSubTrafOperacao' }, trafAlgum = false;
     Object.keys(trafSubMap).forEach(function(v){
-      var vis = !(window._olgaHasRestricao && window._olgaHasRestricao('trafego.ocultar_'+v));
+      var vis = podeTraf && !(window._olgaHasRestricao && window._olgaHasRestricao('trafego.ocultar_'+v));
       if (vis) trafAlgum = true;
       var el = document.getElementById(trafSubMap[v]); if (el) el.style.display = vis ? '' : 'none';
     });
-    var opProj = document.getElementById('navSubProjOperacao');
-    if (opProj && window._olgaHasRestricao && window._olgaHasRestricao('trafego.ocultar_operacao')) opProj.style.display = 'none';
-    if (!trafAlgum) {
-      var gT = document.getElementById('navGroupTrafego'); if (gT) gT.style.display = 'none';
-      var cT = document.getElementById('modCardTrafego'); if (cT) cT.style.display = 'none';
-    }
+    var copiasVis = podeProj || podePT || trafAlgum;
+    var gCop = document.getElementById('navGroupProjecao'); if (gCop) gCop.style.display = copiasVis ? '' : 'none';
+    var cCop = document.getElementById('modCardProjecao'); if (cCop) cCop.style.display = copiasVis ? '' : 'none';
   }
 
   // ── Restrições granulares ───────────────────────────────────────
@@ -7006,29 +7006,20 @@ window.addEventListener('DOMContentLoaded',function(){
   <button class="nav-tab" id="tabParalelas" disabled onclick="switchMode('paralelas')" title="Atividades Paralelas"><span class="tab-icon"><i data-lucide="mic"></i></span><span class="nav-label"> Atividades Paralelas</span></button>
   <button class="nav-tab" id="tabGrade" disabled onclick="switchMode('grade')" title="Grade"><span class="tab-icon"><i data-lucide="layout-dashboard"></i></span><span class="nav-label"> Grade</span></button>
   <button class="nav-tab" id="tabSessoes" disabled onclick="switchMode('sessoes')" title="Sessões"><span class="tab-icon"><i data-lucide="calendar-clock"></i></span><span class="nav-label"> Sessões</span></button>
-  <button class="nav-tab" id="tabPrinttraffic" disabled onclick="switchMode('printtraffic')" title="Print Traffic"><span class="tab-icon"><i data-lucide="truck"></i></span><span class="nav-label"> Print Traffic</span></button>
   <button class="nav-tab" id="tabLegendagem" disabled onclick="switchMode('legendagem')" title="Legendagem"><span class="tab-icon"><i data-lucide="subtitles"></i></span><span class="nav-label"> Legendagem</span></button>
   <div class="nav-group" id="navGroupProjecao">
     <div class="nav-group-head">
-      <button class="nav-tab nav-group-btn" id="tabProjecao" disabled onclick="switchMode('projecao')" title="Projeção"><span class="tab-icon"><i data-lucide="projector"></i></span><span class="nav-label"> Projeção</span></button>
+      <button class="nav-tab nav-group-btn" id="tabProjecao" disabled onclick="switchMode('projecao')" title="Cópias"><span class="tab-icon"><i data-lucide="package"></i></span><span class="nav-label"> Cópias</span></button>
       <button class="nav-group-arrow" onclick="_toggleNavGroup('Projecao')" title="Expandir">▸</button>
     </div>
     <div class="nav-group-items">
-      <button class="nav-sub-tab" id="navSubFicha" data-mode="ficha" disabled onclick="switchMode('ficha')">Ficha</button>
+      <button class="nav-sub-tab" id="tabPrinttraffic" data-mode="printtraffic" disabled onclick="switchMode('printtraffic')">Print Traffic</button>
+      <button class="nav-sub-tab" id="navSubTrafInterno" disabled onclick="_trafGo('interno')">Distribuição de cópias</button>
+      <button class="nav-sub-tab" id="navSubTrafOperacao" disabled onclick="_trafGo('operacao')">Operação</button>
+      <button class="nav-sub-tab" id="navSubFicha" data-mode="ficha" disabled onclick="switchMode('ficha')">Ficha de projeção</button>
       <button class="nav-sub-tab" id="navSubIngest" data-mode="ingest" disabled onclick="switchMode('ingest')" style="display:none">Ingest</button>
       <button class="nav-sub-tab" id="navSubGrade2" data-mode="grade2" disabled onclick="switchMode('grade2')">Grade de Projeção</button>
       <button class="nav-sub-tab" id="navSubAcervo" data-mode="busca" disabled onclick="switchMode('busca')">Acervo Técnico</button>
-      <button class="nav-sub-tab" id="navSubProjOperacao" disabled onclick="_trafGo('operacao')">Operação</button>
-    </div>
-  </div>
-  <div class="nav-group" id="navGroupTrafego">
-    <div class="nav-group-head">
-      <button class="nav-tab nav-group-btn" id="tabTrafego" disabled onclick="_trafGo('interno')" title="Exibição"><span class="tab-icon"><i data-lucide="hard-drive"></i></span><span class="nav-label"> Exibição</span></button>
-      <button class="nav-group-arrow" onclick="_toggleNavGroup('Trafego')" title="Expandir">▸</button>
-    </div>
-    <div class="nav-group-items">
-      <button class="nav-sub-tab" id="navSubTrafInterno" disabled onclick="_trafGo('interno')">Distribuição de cópias</button>
-      <button class="nav-sub-tab" id="navSubTrafOperacao" disabled onclick="_trafGo('operacao')">Operação</button>
     </div>
   </div>
   <button class="nav-tab" id="tabKDM" disabled onclick="switchMode('kdm')" title="KDM"><span class="tab-icon"><i data-lucide="key"></i></span><span class="nav-label"> KDM</span></button>
@@ -7052,6 +7043,7 @@ window.addEventListener('DOMContentLoaded',function(){
   <button class="nav-tab" id="tabCatalogo" disabled onclick="switchMode('catalogo')" style="display:none"></button>
   <button class="nav-tab" id="tabTriagem" disabled onclick="switchMode('triagem')" style="display:none"></button>
   <button class="nav-tab" id="tabGrade2" disabled onclick="switchMode('grade2')" style="display:none"></button>
+  <button class="nav-tab" id="tabTrafego" disabled onclick="_trafGo('interno')" style="display:none"></button>
   <button class="nav-tab" id="tabFicha" disabled onclick="switchMode('ficha')" style="display:none"></button>
   <button class="nav-tab" id="tabIngest" disabled onclick="switchMode('ingest')" style="display:none"></button>
   <button class="nav-tab" id="tabBusca" onclick="switchMode('busca')" style="display:none"><span class="tab-icon"><i data-lucide="search"></i></span><span class="nav-label"> Acervo</span></button>
@@ -7072,7 +7064,7 @@ window.addEventListener('DOMContentLoaded',function(){
   <div class="event-filters" id="projecaoEventFilters"></div>
 </div>
 <div class="mode-bar hidden" id="barFicha">
-  <button class="recep-back-btn" onclick="switchMode('projecao')">← Projeção</button>
+  <button class="recep-back-btn" onclick="switchMode('projecao')">← Cópias</button>
   <select id="fichaComplexoSelect" style="min-width:150px;" onchange="_fichaComplexo=this.value;fichaCinemaFilter='';rebuildFichaCinemaSelect();rebuildSessionSelect();">
     <option value="">Todos os complexos</option>
   </select>
@@ -7108,7 +7100,7 @@ window.addEventListener('DOMContentLoaded',function(){
 </div>
 <div class="mode-bar hidden" id="barGrade2" style="flex-direction:column;align-items:stretch;gap:4px;padding-bottom:6px;">
   <div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px;">
-    <button class="recep-back-btn" onclick="switchMode('projecao')">← Projeção</button>
+    <button class="recep-back-btn" onclick="switchMode('projecao')">← Cópias</button>
     <div class="day-tabs" id="grade2DayTabs"></div>
   </div>
   <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
@@ -7156,7 +7148,7 @@ window.addEventListener('DOMContentLoaded',function(){
   <button class="print-btn" id="btnSessoesExportCinemas" onclick="openSessoesExportCinemas()" style="margin-left:6px;">⤓ Exportar para cinemas</button>
 </div>
 <div class="mode-bar hidden" id="barBusca">
-  <button class="recep-back-btn" onclick="switchMode('projecao')">← Projeção</button>
+  <button class="recep-back-btn" onclick="switchMode('projecao')">← Cópias</button>
   <div class="search-wrap">
     <input type="text" id="searchInput" placeholder="título, código, CPL, idioma…" disabled>
     <button class="search-clear" id="searchClear">×</button>
@@ -7229,7 +7221,7 @@ window.addEventListener('DOMContentLoaded',function(){
 </div>
 <div class="mode-bar hidden" id="barIngest" style="flex-direction:column;align-items:stretch;gap:4px;padding-bottom:6px;">
   <div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px;">
-    <button class="recep-back-btn" onclick="switchMode('projecao')">← Projeção</button>
+    <button class="recep-back-btn" onclick="switchMode('projecao')">← Cópias</button>
     <div class="day-tabs" id="ingestDayTabs"></div>
   </div>
   <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
@@ -7413,9 +7405,9 @@ window.addEventListener('DOMContentLoaded',function(){
       <div class="module-desc">Lista de sessões por dia com filtro por sala</div>
     </div>
     <div class="module-card disabled" id="modCardProjecao" onclick="moduleCardClick('projecao')">
-      <div class="module-icon"><i data-lucide="projector"></i></div>
-      <div class="module-name">Projeção</div>
-      <div class="module-desc">Ficha, Ingest, Grade de Projeção e Acervo</div>
+      <div class="module-icon"><i data-lucide="package"></i></div>
+      <div class="module-name">Cópias</div>
+      <div class="module-desc">Print Traffic, Distribuição de cópias, Operação, Ficha de projeção, Grade de Projeção e Acervo Técnico</div>
     </div>
     <div class="module-card disabled" id="modCardKDM" onclick="moduleCardClick('kdm')">
       <div class="module-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
@@ -7437,12 +7429,13 @@ window.addEventListener('DOMContentLoaded',function(){
       <div class="module-name">Receptivo</div>
       <div class="module-desc">Convidados, hotéis, vôos e transporte</div>
     </div>
-    <div class="module-card disabled" id="modCardPrinttraffic" onclick="moduleCardClick('printtraffic')">
+    <!-- Print Traffic e Exibição ficam dentro do card Cópias; estes dois seguem no HTML só por compatibilidade -->
+    <div class="module-card disabled" id="modCardPrinttraffic" onclick="moduleCardClick('printtraffic')" style="display:none">
       <div class="module-icon"><i data-lucide="truck"></i></div>
       <div class="module-name">Print Traffic</div>
       <div class="module-desc">Chegada das cópias enviadas pelas distribuidoras · em construção</div>
     </div>
-    <div class="module-card disabled" id="modCardTrafego" onclick="if(dataLoaded)_trafGo('interno')">
+    <div class="module-card disabled" id="modCardTrafego" onclick="if(dataLoaded)_trafGo('interno')" style="display:none">
       <div class="module-icon"><i data-lucide="hard-drive"></i></div>
       <div class="module-name">Exibição</div>
       <div class="module-desc">HDs de envio aos cinemas, relatórios de ingest e operação de cabine</div>
@@ -8258,7 +8251,7 @@ function applyParsedData(d,filename){
     Array.from(_userEvSel).forEach(function(ev){if(!evSet.has(ev))_userEvSel.delete(ev);});
   }
   dataLoaded=true;
-  ['tabProjecao','tabFicha','tabGrade','tabGrade2','tabSessoes','tabVinhetas','tabIngest','tabCinemas','tabKDM','tabDash','tabReceptivo','tabBilheteria','tabCatalogo','tabTriagem','tabProgramacao','tabParalelas','tabRevista','tabLegendagem','tabTrafego','tabPrinttraffic','tabBaseFilmes','navSubCuradoria','navSubSelecionados','navSubTrafInterno','navSubTrafOperacao','navSubProjOperacao','navSubFicha','navSubIngest','navSubGrade2','navSubAcervo','navSubConvidados','navSubCredenciamento','navSubHoteis','navSubVoos','navSubOnibus','navSubTransporte'].forEach(function(id){document.getElementById(id).disabled=false;});
+  ['tabProjecao','tabFicha','tabGrade','tabGrade2','tabSessoes','tabVinhetas','tabIngest','tabCinemas','tabKDM','tabDash','tabReceptivo','tabBilheteria','tabCatalogo','tabTriagem','tabProgramacao','tabParalelas','tabRevista','tabLegendagem','tabTrafego','tabPrinttraffic','tabBaseFilmes','navSubCuradoria','navSubSelecionados','navSubTrafInterno','navSubTrafOperacao','navSubFicha','navSubIngest','navSubGrade2','navSubAcervo','navSubConvidados','navSubCredenciamento','navSubHoteis','navSubVoos','navSubOnibus','navSubTransporte'].forEach(function(id){document.getElementById(id).disabled=false;});
   if(window._olgaUser&&window._olgaUser.role==='admin'){document.getElementById('tabEquipe').disabled=false;}
   ['modCardProjecao','modCardGrade','modCardSessoes','modCardVinhetas','modCardCinemas','modCardKDM','modCardDash','modCardReceptivo','modCardBilheteria','modCardCatalogo','modCardTriagem','modCardProgramacao','modCardParalelas','modCardRevista','modCardLegendagem','modCardTrafego','modCardPrinttraffic'].forEach(function(id){document.getElementById(id).classList.remove('disabled');});
   var _canImport=window._olgaUser&&(window._olgaUser.role==='admin'||window._olgaUser.role==='editor');
@@ -8636,7 +8629,8 @@ function switchMode(mode,noPush){
     document.getElementById(m+'-panel').classList.toggle('active',m===mode);
   });
   (function(){var _g=document.getElementById('navGroupBaseFilmes');if(_g){_g.querySelector('.nav-tab').classList.toggle('active',mode==='catalogo'||mode==='triagem');_g.querySelectorAll('[data-mode]').forEach(function(b){b.classList.toggle('active',b.dataset.mode===mode);});}})();
-  (function(){var _ps=['ficha','ingest','grade2','busca'],_g=document.getElementById('navGroupProjecao');if(_g){_g.querySelector('.nav-tab').classList.toggle('active',mode==='projecao'||_ps.indexOf(mode)>-1);_g.querySelectorAll('[data-mode]').forEach(function(b){b.classList.toggle('active',b.dataset.mode===mode);});}})();
+  // grupo Cópias: cabeça acesa em qualquer item dele; Distribuição/Operação acendem pelo renderTrafego
+  (function(){var _ps=['ficha','ingest','grade2','busca','trafego','printtraffic'],_g=document.getElementById('navGroupProjecao');if(_g){_g.querySelector('.nav-tab').classList.toggle('active',mode==='projecao'||_ps.indexOf(mode)>-1);_g.querySelectorAll('[data-mode]').forEach(function(b){b.classList.toggle('active',b.dataset.mode===mode);});if(mode!=='trafego')['navSubTrafInterno','navSubTrafOperacao'].forEach(function(id){var b=document.getElementById(id);if(b)b.classList.remove('active');});}})();
   rebuildPillsForMode(mode);
   if(window._olgaLoadFirestore&&!window._olgaLoading&&window._olgaCacheExpired){
     if((mode==='sessoes'||mode==='bilheteria')&&window._olgaCacheExpired('sessoes',180000))window._olgaLoadFirestore({silent:true});
@@ -9146,7 +9140,7 @@ function _fichaContentHTML(nome,s){
     var acessCell=acessF?'<div style="font-family:var(--mono);font-size:9px;color:#5ddc8a;line-height:1.4;max-width:140px;">'+acessF+'</div>':'<span style="color:var(--text-muted)">—</span>';
     var acessCell=acessF?'<div title="'+acessF+'" style="font-size:9px;line-height:1.4;color:var(--text-dim);max-width:90px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;cursor:default;">'+acessF+'</div>':'<span style="color:var(--text-muted)">—</span>';
     var _ingDoc=(typeof _trafOpMap!=='undefined'&&_trafOpMap[_trafOpId(s,f.codigo)])||{};
-    var _ingCell='<td class="center"><label style="display:inline-flex;align-items:center;gap:5px;cursor:'+(_ingOp?'pointer':'default')+';" title="Ingest (registrado também na Operação da Exibição)"><input type="checkbox" style="width:16px;height:16px;accent-color:var(--ok);"'+(_ingDoc.ingestado?' checked':'')+(_ingOp?'':' disabled')+' onchange="_trafOpSave(\''+_ingSn+'\',\''+String(f.codigo).replace(/'/g,"\\'")+'\',\'ingestado\',this.checked,this)"><span class="traf-badge traf-ok traf-ing" style="margin:0;'+(_ingDoc.ingestado?'':'display:none;')+'">OK</span></label></td>';
+    var _ingCell='<td class="center"><label style="display:inline-flex;align-items:center;gap:5px;cursor:'+(_ingOp?'pointer':'default')+';" title="Ingest (registrado também em Cópias › Operação)"><input type="checkbox" style="width:16px;height:16px;accent-color:var(--ok);"'+(_ingDoc.ingestado?' checked':'')+(_ingOp?'':' disabled')+' onchange="_trafOpSave(\''+_ingSn+'\',\''+String(f.codigo).replace(/'/g,"\\'")+'\',\'ingestado\',this.checked,this)"><span class="traf-badge traf-ok traf-ing" style="margin:0;'+(_ingDoc.ingestado?'':'display:none;')+'">OK</span></label></td>';
     // cópia que não é DCP: CPL vira o resumo do formato, KDM não se aplica e o cartão do formato vai embaixo
     var _fmtCard=_fmtFichaCard(f);
     // lente: DCP e arquivo usam a lente; película, fita e outros mostram o formato de tela
@@ -18020,57 +18014,33 @@ function buildProjecaoFilters(){
 }
 
 function renderProjecao(){
+  // Painel do grupo Cópias (mode 'projecao'): um card por item do grupo, na ordem do menu.
+  // Cada card só aparece se o item correspondente estiver visível no menu (permissões do perfil).
   var loaded=dataLoaded;
-  // counts scoped to activeEventsProjecao
   var filtSess=sessoesArr.filter(function(s){return!s.evento||activeEventsProjecao.has(s.evento);});
-  var fichaCount=filtSess.length;
-  var ingestCount=filtSess.length;// ingest shares the same session pool
-  var grade2Count=filtSess.length;
-  var cinemasCount=loaded?(function(){
-    var cs=new Set();filtSess.forEach(function(s){if(s.cinema)cs.add(s.cinema);});
-    // also include cinemas from sheet that match active events
-    cinemasArr.forEach(function(c){
-      var evs=c.evento?c.evento.split(';').map(function(e){return e.trim();}).filter(Boolean):[];
-      if(!evs.length||evs.some(function(e){return activeEventsProjecao.has(e);}))cs.add(c.sala);
-    });
-    return cs.size;
-  })():0;
-  function detail(count,singular,plural){return loaded?count+' '+(count===1?singular:plural):'Carregue uma planilha para começar';}
-  var _opNav=document.getElementById('navSubProjOperacao');
-  var opVisivel=!!_opNav&&_opNav.style.display!=='none';
+  var nFilmes=filmesArr.filter(function(f){return _isFest(f.codigo)&&(!f.evento||activeEventsProjecao.has(f.evento));}).length;
+  function detail(count,singular,plural){return loaded?count+' '+(count===1?singular:plural):'Carregue os dados para começar';}
+  function vis(id){var el=document.getElementById(id);return !!el&&el.style.display!=='none';}
+  function card(navId,onclick,icone,nome,desc,det,abrir){
+    if(!vis(navId))return'';
+    return'<button class="proj-card" onclick="'+onclick+'">'+icone+
+      '<div class="proj-card-name">'+nome+'</div>'+
+      '<div class="proj-card-desc">'+desc+'</div>'+
+      '<div class="proj-card-detail">'+det+'</div>'+
+      '<div class="proj-card-arrow">'+abrir+' →</div>'+
+    '</button>';
+  }
+  var cards=
+    card('tabPrinttraffic',"switchMode('printtraffic')","<div class=\"proj-card-icon\"><svg width=\"26\" height=\"26\" viewBox=\"0 0 24 24\" style=\"stroke:currentColor;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round;\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2\"/><path d=\"M15 18H9\"/><path d=\"M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14\"/><circle cx=\"17\" cy=\"18\" r=\"2\"/><circle cx=\"7\" cy=\"18\" r=\"2\"/></svg></div>",'Print Traffic','Chegada das cópias enviadas pelas distribuidoras',detail(nFilmes,'filme','filmes'),'Abrir Print Traffic')+
+    card('navSubTrafInterno',"_trafGo('interno')","<div class=\"proj-card-icon\"><svg width=\"26\" height=\"26\" viewBox=\"0 0 24 24\" style=\"stroke:currentColor;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round;\" xmlns=\"http://www.w3.org/2000/svg\"><line x1=\"22\" y1=\"12\" x2=\"2\" y2=\"12\"/><path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\"/><line x1=\"6\" y1=\"16\" x2=\"6.01\" y2=\"16\"/><line x1=\"10\" y1=\"16\" x2=\"10.01\" y2=\"16\"/></svg></div>",'Distribuição de cópias','HDs de envio aos cinemas, por sala e dia, e o quadro de HDs',detail(filtSess.length,'sessão','sessões'),'Abrir Distribuição')+
+    card('navSubTrafOperacao',"_trafGo('operacao')","<div class=\"proj-card-icon\"><svg width=\"26\" height=\"26\" viewBox=\"0 0 24 24\" style=\"stroke:currentColor;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round;\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"2\" y=\"7\" width=\"20\" height=\"10\" rx=\"2\"/><circle cx=\"8\" cy=\"12\" r=\"2\"/><path d=\"M14 12h4\"/></svg></div>",'Operação','Ingest e operação de cabine por filme e sessão',detail(filtSess.length,'sessão','sessões'),'Abrir Operação')+
+    card('navSubFicha',"switchMode('ficha')","<div class=\"proj-card-icon\"><svg width=\"26\" height=\"26\" viewBox=\"0 0 24 24\" style=\"stroke:currentColor;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round;\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z\"/><polyline points=\"14 2 14 8 20 8\"/><line x1=\"16\" y1=\"13\" x2=\"8\" y2=\"13\"/><line x1=\"16\" y1=\"17\" x2=\"8\" y2=\"17\"/><polyline points=\"10 9 9 9 8 9\"/></svg></div>",'Ficha de projeção','Ficha técnica de sessão para projeção e impressão',detail(filtSess.length,'sessão disponível','sessões disponíveis'),'Abrir Ficha de projeção')+
+    card('navSubGrade2',"switchMode('grade2')","<div class=\"proj-card-icon\"><svg width=\"26\" height=\"26\" viewBox=\"0 0 24 24\" style=\"stroke:currentColor;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round;\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"3\" y=\"3\" width=\"7\" height=\"7\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\"/><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\"/></svg></div>",'Grade de Projeção','Grade visual de programação, com atalhos para as fichas de cabine',detail(filtSess.length,'sessão disponível','sessões disponíveis'),'Abrir Grade de Projeção')+
+    card('navSubAcervo',"switchMode('busca')","<div class=\"proj-card-icon\"><svg width=\"26\" height=\"26\" viewBox=\"0 0 24 24\" style=\"stroke:currentColor;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round;\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"11\" cy=\"11\" r=\"8\"/><line x1=\"21\" y1=\"21\" x2=\"16.65\" y2=\"16.65\"/></svg></div>",'Acervo Técnico','Busca e filtragem de filmes na base de dados por qualquer campo técnico',detail(nFilmes,'filme no acervo','filmes no acervo'),'Abrir Acervo Técnico');
   document.getElementById('projecao-container').innerHTML=
     '<div class="proj-hub">'+
-    '<div class="proj-hub-title">Projeção · atalhos rápidos</div>'+
-    '<div class="proj-cards">'+
-      '<button class="proj-card" onclick="switchMode(\'ficha\')">'+
-        '<div class="proj-card-icon"><svg width="26" height="26" viewBox="0 0 24 24" style="stroke:currentColor;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round;" xmlns="http://www.w3.org/2000/svg"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg></div>'+
-        '<div class="proj-card-name">Ficha</div>'+
-        '<div class="proj-card-desc">Ficha técnica de sessão para projeção e impressão</div>'+
-        '<div class="proj-card-detail">'+detail(fichaCount,'sessão disponível','sessões disponíveis')+'</div>'+
-        '<div class="proj-card-arrow">Abrir Ficha →</div>'+
-      '</button>'+
-      '<button class="proj-card" onclick="_trafGo(\'operacao\')"'+(opVisivel?'':' disabled')+'>'+
-        '<div class="proj-card-icon"><svg width="26" height="26" viewBox="0 0 24 24" style="stroke:currentColor;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round;" xmlns="http://www.w3.org/2000/svg"><line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/></svg></div>'+
-        '<div class="proj-card-name">Operação</div>'+
-        '<div class="proj-card-desc">Ingest e operação de cabine por filme e sessão (Exibição)</div>'+
-        '<div class="proj-card-detail">'+detail(ingestCount,'sessão','sessões')+'</div>'+
-        '<div class="proj-card-arrow">Abrir Operação →</div>'+
-      '</button>'+
-      '<button class="proj-card" onclick="switchMode(\'grade2\')">'+
-        '<div class="proj-card-icon"><svg width="26" height="26" viewBox="0 0 24 24" style="stroke:currentColor;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round;" xmlns="http://www.w3.org/2000/svg"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></div>'+
-        '<div class="proj-card-name">Grade de Projeção</div>'+
-        '<div class="proj-card-desc">Grade visual de programação, com atalhos para as fichas de cabine</div>'+
-        '<div class="proj-card-detail">'+detail(grade2Count,'sessão disponível','sessões disponíveis')+'</div>'+
-        '<div class="proj-card-arrow">Abrir Grade de Projeção →</div>'+
-      '</button>'+
-      '<button class="proj-card" onclick="switchMode(\'busca\')">'+
-        '<div class="proj-card-icon"><svg width="26" height="26" viewBox="0 0 24 24" style="stroke:currentColor;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round;" xmlns="http://www.w3.org/2000/svg"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div>'+
-        '<div class="proj-card-name">Acervo Técnico</div>'+
-        '<div class="proj-card-desc">Busca e filtragem de filmes na base de dados por qualquer campo técnico</div>'+
-        '<div class="proj-card-detail">'+detail(filmesArr.filter(function(f){return _isFest(f.codigo)&&(!f.evento||activeEventsProjecao.has(f.evento));}).length,'filme no acervo','filmes no acervo')+'</div>'+
-        '<div class="proj-card-arrow">Abrir Acervo →</div>'+
-      '</button>'+
-    '</div>'+
+    '<div class="proj-hub-title">Cópias · atalhos rápidos</div>'+
+    '<div class="proj-cards">'+(cards||'<div class="traf-muted">Nenhum item de Cópias liberado para o seu perfil.</div>')+'</div>'+
     '</div>';
 }
 
@@ -21951,7 +21921,7 @@ function renderDash(){
       var q=_trafQuadroHtml(ev,_tqAs);if(!q)return;
       _tqBody+=(_tqEvs.length>1?'<div class="traf-h" style="margin-top:6px;">'+esc(_trafEvNome(ev))+'</div>':'')+q+'<div style="height:12px;"></div>';
     });
-    html+=colBlock('trafego','Exibição · HDs de envio',_tqBody||'<div class="dash-total-bar" style="margin-bottom:0;">Nenhum HD pronto nos eventos ativos.</div>');
+    html+=colBlock('trafego','Distribuição de cópias · HDs de envio',_tqBody||'<div class="dash-total-bar" style="margin-bottom:0;">Nenhum HD pronto nos eventos ativos.</div>');
   }
 
   // ── BLOCO: Legendagem ─────────────────────────────────────────────
@@ -22000,7 +21970,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 07/12/2026 às 14:12';
+  var sysUpdate='última atualização do sistema · 07/12/2026 às 14:27';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -25341,9 +25311,9 @@ var _EQUIPE_RESTRICOES=[
   {k:'sessoes.publico',label:'Sessões · Público'},
   {k:'sessoes.renda',label:'Sessões · Renda'},
   {k:'bilheteria.editar_bordero',label:'Bilheteria · PERMITIR editar Público, Renda e Ingressos (borderô)'},
-  {k:'trafego.operar',label:'Exibição · PERMITIR editar a Operação (ingest, volume, lente, KDM, obs) nos complexos do usuário'},
-  {k:'trafego.ocultar_interno',label:'Exibição · Ocultar Distribuição de cópias (inclui o quadro de HDs do Dashboard)'},
-  {k:'trafego.ocultar_operacao',label:'Exibição · Ocultar Operação'},
+  {k:'trafego.operar',label:'Cópias › Operação · PERMITIR editar a Operação (ingest, volume, lente, KDM, obs) nos complexos do usuário'},
+  {k:'trafego.ocultar_interno',label:'Cópias · Ocultar Distribuição de cópias (inclui o quadro de HDs do Dashboard)'},
+  {k:'trafego.ocultar_operacao',label:'Cópias · Ocultar Operação'},
   {k:'convidados.ocultar',label:'Convidados · Ocultar nomes de convidados (fichas, sessões e dashboard)'},
   {k:'dashboard.publico',label:'Dashboard · Público (borderô)'},
   {k:'dashboard.renda',label:'Dashboard · Renda (borderô)'},
@@ -25371,7 +25341,7 @@ var _EQUIPE_RESTRICOES=[
   {k:'triagem.ocultar_avaliacoes_outros',label:'Base de Filmes · Curadoria/Seleção · Ocultar média e avaliações dos outros (vê só a própria)'},
   {k:'triagem.somente_avaliar',label:'Base de Filmes · Curadoria/Seleção · Edição restrita à avaliação (não edita ficha do filme)'},
   {k:'sessoes.btn_projecao',label:'Sessões · Ocultar botão "Ficha de Projeção"'},
-  {k:'projecao.btn_programacao',label:'Projeção · Ocultar botão "Ficha de Programação"'},
+  {k:'projecao.btn_programacao',label:'Cópias › Ficha de projeção · Ocultar botão "Ficha de Programação"'},
   {k:'receptivo.convidados',label:'Receptivo · Ocultar área Convidados'},
   {k:'receptivo.credenciamento',label:'Receptivo · Ocultar área Credenciamento'},
   {k:'receptivo.etiquetas',label:'Receptivo · Ocultar área Etiquetas'},
@@ -33192,7 +33162,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 07/12/2026 às 14:12</span></div>
+<div id="page-footer"><span>última atualização · 07/12/2026 às 14:27</span></div>
 
 </div>
 
@@ -37861,7 +37831,7 @@ function renderTrafego(){
   ['Interno','Operacao'].forEach(function(k){
     var n=document.getElementById('navSubTraf'+k);if(n)n.classList.toggle('active',_trafView===k.toLowerCase());
   });
-  if(!_trafVisivel(_trafView)){_trafView=_trafPrimeiroVisivel('');_trafHdSel=null;if(!_trafView){cont.innerHTML='<div class="traf-muted">Sem acesso aos submódulos da Exibição.</div>';return;}}
+  if(!_trafVisivel(_trafView)){_trafView=_trafPrimeiroVisivel('');_trafHdSel=null;if(!_trafView){cont.innerHTML='<div class="traf-muted">Sem acesso à Distribuição de cópias nem à Operação.</div>';return;}}
   if(!_trafEv){cont.innerHTML='<div class="traf-muted">Nenhum evento ativo. Ative um evento na barra de eventos acima.</div>';return;}
   if(_trafView==='operacao'){_trafRenderOperacao(cont);return;}
   if(_trafHdSel){
@@ -38130,7 +38100,7 @@ function _trafRelatorio(id){
     var aviso='<div class="av"><b>Ingest imediato.</b> Este HD contém os filmes das sessões de <b>'+e(diasTxt)+'</b>. Inicie o ingest assim que recebê-lo, na ordem desta lista, que segue a ordem de exibição. '+
       'Ingeste <b>todas as CPLs indicadas</b> para cada filme; nos filmes marcados <span class="ov">OV + VF</span>, isso inclui a OV, sem a qual a VF não reproduz. '+
       'O HD é enviado com pelo menos 2 dias de antecedência para que a véspera da exibição fique livre para testar os filmes em tela e nos avisar de qualquer problema, a tempo de corrigirmos.'+
-      '<div style="margin-top:5px;font-size:10px;">Caso você esteja utilizando o OLGA Flux, pedimos que confirme o recebimento deste HD em <i>Exibição › Operação › recebi o HD</i>. Obrigado!</div></div>';
+      '<div style="margin-top:5px;font-size:10px;">Caso você esteja utilizando o OLGA Flux, pedimos que confirme o recebimento deste HD em <i>Cópias › Operação › recebi o HD</i>. Obrigado!</div></div>';
     return'<section><h1>'+e(x.nome||'HD')+' <span class="m">· '+e(_trafEvNome(x.event_id||''))+'</span></h1>'+
       aviso+
       '<div class="d">'+(dest||'sem destino')+'</div>'+
@@ -38141,7 +38111,7 @@ function _trafRelatorio(id){
       '<h2>Sessões</h2><table><thead><tr><th>Dia</th><th>Hora</th><th>Sala</th><th>Sessão</th><th>Filmes</th></tr></thead><tbody>'+(sessRows||'<tr><td colspan="5">—</td></tr>')+'</tbody></table>'+
       '<div class="m rod">OLGA Flux · '+e(new Date().toLocaleString('pt-BR'))+'</div></section>';
   }).join('');
-  w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Exibição · relatório de ingest</title><style>@page{size:A4 landscape;margin:9mm;}body{font-family:sans-serif;font-size:11px;margin:0;}section+section{page-break-before:always;}h1{font-size:22px;margin:0 0 6px;}h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;margin:14px 0 5px;}.d{margin:3px 0;font-size:12px;}.m{color:#555;font-family:monospace;font-size:10px;}.ov{background:#ffe7a8;border:1px solid #d9a400;font-size:9px;font-weight:bold;padding:0 4px;white-space:nowrap;}.aus{color:#b00;}.av{border:2px solid #000;padding:9px 12px;margin:8px 0 10px;font-size:13px;line-height:1.5;}table{border-collapse:collapse;width:100%;font-size:11.5px;}th,td{border:1px solid #999;padding:5px 7px;text-align:left;vertical-align:top;}th{background:#222;color:#fff;font-size:10px;text-transform:uppercase;}td.n{text-align:right;white-space:nowrap;}td .m{word-break:break-all;}td.cpl{font-weight:bold;color:#000;}.rod{margin-top:10px;}</style></head><body>'+body+'</body></html>');
+  w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Operação · relatório de ingest</title><style>@page{size:A4 landscape;margin:9mm;}body{font-family:sans-serif;font-size:11px;margin:0;}section+section{page-break-before:always;}h1{font-size:22px;margin:0 0 6px;}h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;margin:14px 0 5px;}.d{margin:3px 0;font-size:12px;}.m{color:#555;font-family:monospace;font-size:10px;}.ov{background:#ffe7a8;border:1px solid #d9a400;font-size:9px;font-weight:bold;padding:0 4px;white-space:nowrap;}.aus{color:#b00;}.av{border:2px solid #000;padding:9px 12px;margin:8px 0 10px;font-size:13px;line-height:1.5;}table{border-collapse:collapse;width:100%;font-size:11.5px;}th,td{border:1px solid #999;padding:5px 7px;text-align:left;vertical-align:top;}th{background:#222;color:#fff;font-size:10px;text-transform:uppercase;}td.n{text-align:right;white-space:nowrap;}td .m{word-break:break-all;}td.cpl{font-weight:bold;color:#000;}.rod{margin-top:10px;}</style></head><body>'+body+'</body></html>');
   w.document.close();
   setTimeout(function(){try{w.focus();w.print();}catch(_e){}},300);
 }

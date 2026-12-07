@@ -2229,6 +2229,12 @@ mark{background:rgba(255,186,32,0.28);color:var(--accent);border-radius:2px;padd
 .rev-cover-mostra-item{flex:1;min-width:135px;}
 .rev-cover-mostra-name{font-family:'IBM Plex Sans',sans-serif;font-size:10px;font-weight:600;color:#111;margin-bottom:4px;}
 .rev-cover-sub-item{font-family:'IBM Plex Mono',monospace;font-size:6.5px;color:#777;letter-spacing:0.06em;line-height:1.9;}
+.rev-cover-ast{font-family:'IBM Plex Mono',monospace;font-size:0.72em;font-weight:700;color:#777;margin-left:2px;}
+.rev-subpg-body{padding-top:14px;column-count:var(--sc,1);column-gap:28px;}
+.rev-subpg-item{break-inside:avoid;margin-bottom:14px;}
+.rev-subpg-mostra{font-size:11px;margin-bottom:5px;}
+.rev-subpg-mostra .rev-cover-ast{margin-left:0;margin-right:2px;font-size:9px;}
+.rev-subpg-sub{font-size:7.5px;line-height:1.8;}
 .rev-cv-venues .rev-cover-info-val{column-count:var(--vc,1);column-gap:14px;}
 .rev-cover-mostras.rev-cv-cols{display:block;column-count:var(--mc,3);column-gap:20px;}
 .rev-cv-cols .rev-cover-mostra-item{break-inside:avoid;min-width:0;margin-bottom:9px;}
@@ -17475,17 +17481,14 @@ function _revMakeCoverPage(evName,evBg,evText,mostras,salaParaComplexo,pageNum){
 
   if(mostras.length){
     var mDiv=document.createElement('div');mDiv.className='rev-cover-mostras';
-    var _nLin=mostras.length+(_progData.subprograms||[]).filter(function(s){return s.data&&mostras.some(function(m){return m.id===s.data.program_id;});}).length;
-    if(mostras.length>4||_nLin>14){mDiv.classList.add('rev-cv-cols');mDiv.style.setProperty('--mc',mostras.length>8?4:3);}
+    var _nAst=0;
+    if(mostras.length>4){mDiv.classList.add('rev-cv-cols');mDiv.style.setProperty('--mc',mostras.length>8?4:3);}
     mostras.forEach(function(prog){
       var mEl=document.createElement('div');mEl.className='rev-cover-mostra-item';
-      mEl.innerHTML='<div class="rev-cover-mostra-name" data-mostra-id="'+_revEsc(prog.id)+'">'+_revEsc(prog.data.name||prog.id)+'</div>';
-      var subs=(_progData.subprograms||[]).filter(function(s){return s.data&&s.data.program_id===prog.id;});
-      if(subs.length){
-        var sDiv=document.createElement('div');
-        subs.forEach(function(sub){var sEl=document.createElement('div');sEl.className='rev-cover-sub-item';sEl.dataset.submostraId=sub.id;sEl.textContent='· '+(sub.data.name||sub.id);sDiv.appendChild(sEl);});
-        mEl.appendChild(sDiv);
-      }
+      // submostras não vão na capa: a mostra ganha um asterisco numerado, repetido na página seguinte
+      var temSub=_revSubsDaMostra(prog.id).length>0;
+      mEl.innerHTML='<div class="rev-cover-mostra-name" data-mostra-id="'+_revEsc(prog.id)+'">'+_revEsc(prog.data.name||prog.id)
+        +(temSub?'<sup class="rev-cover-ast">*'+(++_nAst)+'</sup>':'')+'</div>';
       mDiv.appendChild(mEl);
     });
     body.appendChild(mDiv);
@@ -17493,6 +17496,37 @@ function _revMakeCoverPage(evName,evBg,evText,mostras,salaParaComplexo,pageNum){
 
   page.appendChild(body);
   return page;
+}
+function _revSubsDaMostra(progId){
+  return (_progData.subprograms||[]).filter(function(s){return s.data&&s.data.program_id===progId;});
+}
+// Página logo após a capa: cada mostra com asterisco (mesma numeração da capa) e suas submostras.
+function _revMakeSubmostrasPage(evName,evBg,evText,mostras,pageNum){
+  var comSub=mostras.filter(function(m){return _revSubsDaMostra(m.id).length>0;});
+  if(!comSub.length)return null;
+  var page=document.createElement('div');page.className='rev-page';page.dataset.isSubmostras='1';
+  page.innerHTML='<div class="rev-page-header"><div class="rev-evento-pill" style="background:'+evBg+';color:'+evText+'">'+_revEsc(_revEventoLabel(evName))+'</div><div class="rev-page-num">'+pageNum+'</div></div><div class="rev-mostra-label">submostras</div><hr class="rev-mostra-rule">';
+  var body=document.createElement('div');body.className='rev-subpg-body';
+  var nLin=0;
+  comSub.forEach(function(prog,i){
+    var subs=_revSubsDaMostra(prog.id);nLin+=subs.length+2;
+    var b=document.createElement('div');b.className='rev-subpg-item';
+    b.innerHTML='<div class="rev-subpg-mostra rev-cover-mostra-name" data-mostra-id="'+_revEsc(prog.id)+'"><span class="rev-cover-ast">*'+(i+1)+'</span> '+_revEsc(prog.data.name||prog.id)+'</div>'
+      +subs.map(function(sub){return '<div class="rev-cover-sub-item rev-subpg-sub" data-submostra-id="'+_revEsc(sub.id)+'">· '+_revEsc(sub.data.name||sub.id)+'</div>';}).join('');
+    body.appendChild(b);
+  });
+  body.style.setProperty('--sc',nLin>60?3:(nLin>24||comSub.length>3?2:1));
+  page.appendChild(body);
+  return page;
+}
+// Página de submostras no DOM de medição: se não couber, encolhe o conteúdo.
+function _revFitSubmostras(page){
+  var body=page.querySelector('.rev-subpg-body');if(!body)return;
+  var disp=page.clientHeight-body.offsetTop-32,o=body.scrollHeight-disp;
+  if(o>0){
+    var f=Math.max(0.35,disp/body.scrollHeight);
+    body.style.transformOrigin='top left';body.style.transform='scale('+f.toFixed(4)+')';body.style.width=(100/f).toFixed(2)+'%';
+  }
 }
 // Capa já no DOM de medição: reduz densidade em degraus até caber; último recurso encolhe as mostras.
 function _revFitCover(page){
@@ -17550,6 +17584,8 @@ function renderRevista(){
   var coverPg=_revMakeCoverPage(evName,evBg,evText,mostras,salaParaComplexo,pageNum);
   coverPg.dataset.isCover='1';
   msr.appendChild(coverPg);_revFitCover(coverPg);allPages.push(coverPg);pageNum++;
+  var subPg=_revMakeSubmostrasPage(evName,evBg,evText,mostras,pageNum);
+  if(subPg){msr.appendChild(subPg);_revFitSubmostras(subPg);allPages.push(subPg);pageNum++;}
   _capMark('capa');
 
   // Índice (preenchido após renderização completa)
@@ -22003,7 +22039,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 07/12/2026 às 14:49';
+  var sysUpdate='última atualização do sistema · 07/12/2026 às 14:55';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -33195,7 +33231,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 07/12/2026 às 14:49</span></div>
+<div id="page-footer"><span>última atualização · 07/12/2026 às 14:55</span></div>
 
 </div>
 
@@ -33805,46 +33841,54 @@ function olgaMobileModulos(noStack){
   }
   _mobUpdateTabbar();
 
-  var CARDS=[
-    {mod:'projecao', icon:'projector',        label:'Projeção',    sub:'Sessões e fichas',    fn:'olgaMobileProjecao()'},
-    {mod:'sessoes',  icon:'calendar-clock',   label:'Sessões',     sub:'Calendário do dia',   fn:'olgaMobileProjecao()'},
-    {mod:'receptivo',icon:'monitor',          label:'Receptivo',   sub:'Gestão de convidados',fn:'olgaMobileReceptivo()'},
-    {mod:'kdm',       icon:'lock',            label:'KDM',         sub:'Validação de chaves',  fn:'olgaMobileKDM()'},
-    {mod:'bilheteria',icon:'ticket',          label:'Bilheteria',  sub:'Ingressos e acesso',   fn:'olgaMobileBilheteria()'},
-    {mod:'vinhetas', icon:'film',             label:'vinhetas',    sub:'Por sessão',          fn:'olgaMobileVinhetas()'},
-    {mod:'busca',    icon:'file-text',        label:'Acervo',      sub:'Busca por título',    fn:'olgaMobileAcervo()'},
-    {mod:'catalogo', icon:'library',          label:'Selecionados',    sub:'Ficha curatorial',    fn:'olgaMobileCatalogo()'},
-    {mod:'grade',    icon:'layout-dashboard', label:'Grade',       sub:'Programação do dia',  fn:'olgaMobileGrade()'},
-    {mod:'programacao',icon:'layout-list',   label:'Programação', sub:'Mostras e sessões',    fn:'olgaMobileProgramacao()'},
-    {mod:'cinemas',    icon:'clapperboard',  label:'Cinemas',     sub:'Salas e complexos',    fn:'olgaMobileCinemas()'},
-    {mod:'catalogo',   icon:'book-open',     label:'Revista',     sub:'Leitura digital',      fn:'olgaMobileRevista()'},
-    {mod:'trafego',    icon:'hard-drive',    label:'Operação',    sub:'Ingest e cabine',      fn:"olgaMobileTrafego('operacao')", traf:'operacao'},
-    {mod:'trafego',    icon:'hard-drive',    label:'Distribuição de cópias', sub:'HDs de envio',     fn:"olgaMobileTrafego('interno')", traf:'interno'},
-    {mod:'printtraffic',icon:'truck',        label:'Print Traffic', sub:'Chegada das cópias',    fn:'olgaMobilePrintTraffic()'},
+  // Mesmos grupos do menu do computador: módulos gerais, depois Cópias e Exibição (cada item a um toque)
+  var SECOES=[
+    {titulo:'Módulos',cards:[
+      {mod:'cinemas',    icon:'clapperboard',  label:'Cinemas',     sub:'Salas e complexos',    fn:'olgaMobileCinemas()'},
+      {mod:'catalogo',   icon:'library',       label:'Selecionados',sub:'Ficha curatorial',     fn:'olgaMobileCatalogo()'},
+      {mod:'programacao',icon:'layout-list',   label:'Programação', sub:'Mostras e sessões',    fn:'olgaMobileProgramacao()'},
+      {mod:'grade',      icon:'layout-dashboard',label:'Grade',     sub:'Programação do dia',   fn:'olgaMobileGrade()'},
+      {mod:'sessoes',    icon:'calendar-clock',label:'Sessões',     sub:'Calendário do dia',    fn:'olgaMobileProjecao()',semMod:'projecao'},
+      {mod:'vinhetas',   icon:'film',          label:'Vinhetas',    sub:'Por sessão',           fn:'olgaMobileVinhetas()'}
+    ]},
+    {titulo:'Cópias',cards:[
+      {mod:'printtraffic',icon:'truck',        label:'Print Traffic',sub:'Chegada das cópias',  fn:'olgaMobilePrintTraffic()'},
+      {mod:'busca',      icon:'file-text',     label:'Acervo Técnico',sub:'Busca por título',   fn:'olgaMobileAcervo()'},
+      {mod:'trafego',    icon:'hard-drive',    label:'Distribuição de cópias',sub:'HDs de envio',fn:"olgaMobileTrafego('interno')",traf:'interno'}
+    ]},
+    {titulo:'Exibição',cards:[
+      {mod:'trafego',    icon:'hard-drive',    label:'Operação',    sub:'Ingest e cabine',      fn:"olgaMobileTrafego('operacao')",traf:'operacao'},
+      {mod:'projecao',   icon:'projector',     label:'Ficha de projeção',sub:'Sessões e fichas',fn:'olgaMobileProjecao()'},
+      {mod:'kdm',        icon:'lock',          label:'KDM',         sub:'Validação de chaves',  fn:'olgaMobileKDM()'}
+    ]},
+    {titulo:'Público e convidados',cards:[
+      {mod:'bilheteria', icon:'ticket',        label:'Bilheteria',  sub:'Ingressos e acesso',   fn:'olgaMobileBilheteria()'},
+      {mod:'receptivo',  icon:'monitor',       label:'Receptivo',   sub:'Gestão de convidados', fn:'olgaMobileReceptivo()'},
+      {mod:'catalogo',   icon:'book-open',     label:'Revista',     sub:'Leitura digital',      fn:'olgaMobileRevista()'}
+    ]}
   ];
-
-  // dedup por fn
-  var shownFns=new Set();
-  var cards=CARDS.filter(function(c){
+  function _mobCardOk(c){
     if(!_mobHasModule(c.mod))return false;
+    if(c.semMod&&_mobHasModule(c.semMod))return false;   // Sessões só aparece para quem não tem a Ficha de projeção (mesma tela)
     if(c.traf&&typeof _trafVisivel==='function'&&!_trafVisivel(c.traf))return false;
-    if(shownFns.has(c.fn))return false;
-    shownFns.add(c.fn);
     return true;
+  }
+  var html='',total=0;
+  SECOES.forEach(function(s){
+    var cards=s.cards.filter(_mobCardOk);if(!cards.length)return;
+    total+=cards.length;
+    html+='<div class="mob-h">'+_mobEsc(s.titulo)+'</div><div class="mob-grid">'+cards.map(function(c){
+      return'<div class="mob-card" onclick="'+c.fn+'"><span class="mob-card-iconwrap">'+_mobIcon(c.icon)+'</span><span class="mob-card-label">'+_mobEsc(c.label)+'</span><span class="mob-card-sub">'+_mobEsc(c.sub)+'</span></div>';
+    }).join('')+'</div>';
   });
-
-  var html='<div class="mob-h">Módulos</div><div class="mob-grid">';
-  html+=cards.map(function(c){
-    return'<div class="mob-card" onclick="'+c.fn+'"><span class="mob-card-iconwrap">'+_mobIcon(c.icon)+'</span><span class="mob-card-label">'+_mobEsc(c.label)+'</span><span class="mob-card-sub">'+_mobEsc(c.sub)+'</span></div>';
-  }).join('');
-  html+='</div><div style="height:16px;"></div>';
-  if(!cards.length)html+='<div class="mob-empty">Nenhum módulo disponível para o seu perfil.</div>';
+  html+='<div style="height:16px;"></div>';
+  if(!total)html+='<div class="mob-empty">Nenhum módulo disponível para o seu perfil.</div>';
   _mobSetContent(html);
 }
 
 /* ── PROJEÇÃO (sessões + ficha de sessão) ────────────────────────── */
 function olgaMobileProjecao(){
-  _mobPush({view:'projecao',params:{},title:'Projeção'});
+  _mobPush({view:'projecao',params:{},title:'Ficha de projeção'});
   _mobProjSelMode=false;_mobProjSel.clear();
   _mobRenderProjecao({});
 }
@@ -38901,7 +38945,7 @@ function _mobRenderTrafego(params){
   if(evs.indexOf(_trafEv)<0)_trafEv=evs[0]||'';
   if(!_trafEv){_mobSetContent(_mobEventFilterHtml(_userEvSel)+'<div class="mob-empty">Nenhum evento ativo. Ative um evento acima.</div>');return;}
   var tab=_trafPrimeiroVisivel(params.tab||'operacao');params.tab=tab;
-  if(!tab){_mobSetContent('<div class="mob-empty">Sem acesso a este submódulo da Exibição.</div>');return;}
+  if(!tab){_mobSetContent('<div class="mob-empty">Sem acesso a este submódulo.</div>');return;}
   var html=_mobEventFilterHtml(_userEvSel)+'<div class="mob-h" style="padding-bottom:0;">'+(tab==='interno'?'Distribuição de cópias':'Operação')+'</div>';
   if(evs.length>1)html+='<div style="padding:8px 12px 0;">'+_mobTrafSel('_mobTrafEv(this.value)',evs.map(function(e){return[e,_trafEvNome(e)];}),_trafEv)+'</div>';
   html+=tab==='interno'?_mobTrafInternoHtml():_mobTrafOperacaoHtml(params);

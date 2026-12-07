@@ -4809,6 +4809,20 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     }
   };
 
+  // Programas OLGA (instaladores): metadados em programas_olga, conteúdo binário em pedaços em
+  // programas_olga_partes ({prefixo}__{i}, campo d = Bytes). Publicados por programas_olga_publicar.py.
+  window._olgaProgramas = {
+    list: async function() {
+      var s = await getDocs(collection(db, 'programas_olga'));
+      var a = []; s.forEach(function(d){ a.push(Object.assign({ id: d.id }, d.data())); }); return a;
+    },
+    parte: async function(prefixo, i) {
+      var s = await getDoc(doc(db, 'programas_olga_partes', prefixo + '__' + i));
+      if (!s.exists()) throw new Error('pedaço ' + i + ' não encontrado');
+      return s.data().d.toUint8Array();
+    }
+  };
+
   // API idiomas padronizados (coleção isdclf_languages) — apenas leitura/cache
   window._olgaLanguages = {
     load: async function() {
@@ -5415,7 +5429,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   // ── Aplica visibilidade de abas/cards conforme perfil ───────────
   function applyModulePermissions(modulos) {
     // modulos: null = tudo liberado; [] ou lista = só esses
-    var ALL = ['projecao','grade','sessoes','vinhetas','cinemas','kdm','dash','receptivo','bilheteria','catalogo','triagem','programacao','revista','legendagem','trafego','printtraffic'];
+    var ALL = ['projecao','grade','sessoes','vinhetas','cinemas','kdm','dash','receptivo','bilheteria','catalogo','triagem','programacao','revista','legendagem','trafego','printtraffic','downloads'];
     var allowed = modulos && modulos.length ? new Set(modulos) : null;
 
     // Tabs do nav (tabProjecao, tabGrade, etc.)
@@ -5423,7 +5437,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       projecao:'tabProjecao', grade:'tabGrade', sessoes:'tabSessoes',
       vinhetas:'tabVinhetas', cinemas:'tabCinemas', kdm:'tabKDM',
       dash:'tabDash', receptivo:'tabReceptivo', bilheteria:'tabBilheteria', catalogo:'navSubSelecionados',
-      triagem:'navSubCuradoria', programacao:'tabProgramacao', revista:'tabRevista', legendagem:'tabLegendagem', printtraffic:'tabPrinttraffic'
+      triagem:'navSubCuradoria', programacao:'tabProgramacao', revista:'tabRevista', legendagem:'tabLegendagem', printtraffic:'tabPrinttraffic', downloads:'tabDownloads'
     };
     // projecao e trafego não têm botão próprio: vivem no grupo Cópias (tratado depois do laço)
     // Module cards na landing
@@ -5431,7 +5445,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       grade:'modCardGrade', sessoes:'modCardSessoes',
       vinhetas:'modCardVinhetas', cinemas:'modCardCinemas', kdm:'modCardKDM',
       dash:'modCardDash', receptivo:'modCardReceptivo', bilheteria:'modCardBilheteria', catalogo:'modCardCatalogo',
-      triagem:'modCardTriagem', programacao:'modCardProgramacao', revista:'modCardRevista', legendagem:'modCardLegendagem'
+      triagem:'modCardTriagem', programacao:'modCardProgramacao', revista:'modCardRevista', legendagem:'modCardLegendagem', downloads:'modCardDownloads'
     };
 
     var groupMap = { receptivo: 'navGroupReceptivo' };
@@ -6336,7 +6350,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       // Login autorizado — resetar estado de navegação da sessão anterior
       currentMode = null;
       dataLoaded = false;
-      ['projecao','ficha','grade','grade2','sessoes','busca','vinhetas','ingest','cinemas','kdm','dash','receptivo','bilheteria','equipe','catalogo','programacao','paralelas','revista','legendagem','trafego','printtraffic'].forEach(function(m){
+      ['projecao','ficha','grade','grade2','sessoes','busca','vinhetas','ingest','cinemas','kdm','dash','receptivo','bilheteria','equipe','catalogo','programacao','paralelas','revista','legendagem','trafego','printtraffic','downloads'].forEach(function(m){
         var cap=m==='grade2'?'Grade2':m==='projecao'?'Projecao':m==='sessoes'?'Sessoes':m==='vinhetas'?'Vinhetas':m==='programacao'?'Programacao':m==='kdm'?'KDM':m.charAt(0).toUpperCase()+m.slice(1);
         var panel=document.getElementById(m+'-panel');
         var tab=document.getElementById('tab'+cap);
@@ -7059,6 +7073,7 @@ window.addEventListener('DOMContentLoaded',function(){
     </div>
   </div>
   <button class="nav-tab" id="tabRevista" disabled onclick="switchMode('revista')" title="Revista"><span class="tab-icon"><i data-lucide="book-open"></i></span><span class="nav-label"> Revista</span></button>
+  <button class="nav-tab" id="tabDownloads" disabled onclick="switchMode('downloads')" title="Programas OLGA"><span class="tab-icon"><i data-lucide="download"></i></span><span class="nav-label"> Programas OLGA</span></button>
   <button class="nav-tab" id="tabCatalogo" disabled onclick="switchMode('catalogo')" style="display:none"></button>
   <button class="nav-tab" id="tabTriagem" disabled onclick="switchMode('triagem')" style="display:none"></button>
   <button class="nav-tab" id="tabGrade2" disabled onclick="switchMode('grade2')" style="display:none"></button>
@@ -7079,6 +7094,7 @@ window.addEventListener('DOMContentLoaded',function(){
   <div id="progBarDynamic" style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;flex-wrap:wrap;"></div>
 </div>
 <div class="mode-bar hidden" id="barParalelas"></div>
+<div class="mode-bar hidden" id="barDownloads"></div>
 <div class="mode-bar hidden" id="barProjecao">
   <div class="event-filters" id="projecaoEventFilters"></div>
 </div>
@@ -7469,6 +7485,11 @@ window.addEventListener('DOMContentLoaded',function(){
       <div class="module-name">Revista</div>
       <div class="module-desc">Publicação editorial com mostras e programação do evento</div>
     </div>
+    <div class="module-card disabled" id="modCardDownloads" onclick="moduleCardClick('downloads')">
+      <div class="module-icon"><i data-lucide="download"></i></div>
+      <div class="module-name">Programas OLGA</div>
+      <div class="module-desc">DCP Hub e Valida HD para Windows, ligados ao Flux</div>
+    </div>
     <div class="module-card" id="modCardImportador" onclick="openImportadorUniversal()" style="display:none;">
       <div class="module-icon"><i data-lucide="upload"></i></div>
       <div class="module-name">Importador</div>
@@ -7605,6 +7626,9 @@ window.addEventListener('DOMContentLoaded',function(){
         <p>Selecione um evento acima para gerar a revista.</p>
       </div>
     </div>
+  </div>
+  <div class="mode-panel" id="downloads-panel">
+    <div id="downloads-container" style="padding:24px 32px 60px;max-width:1100px;"></div>
   </div>
   <div class="mode-panel" id="printtraffic-panel">
     <div id="printtraffic-container" style="padding:24px 32px 60px;"></div>
@@ -8136,6 +8160,7 @@ function _olgaRerenderActive(){
       case 'legendagem': if(typeof renderLegendagem==='function')renderLegendagem(); break;
       case 'trafego': if(typeof renderTrafego==='function')renderTrafego(); break;
       case 'printtraffic': if(typeof renderPrintTraffic==='function')renderPrintTraffic(); break;
+      case 'downloads': if(typeof renderProgramasOlga==='function'&&!_progOlgaBaixando)renderProgramasOlga(); break;
       case 'busca': if(typeof renderBuscaResults==='function')renderBuscaResults(); break;
       case 'ingest': if(typeof renderIngest==='function')renderIngest(); break;
       case 'equipe': if(typeof renderEquipe==='function')renderEquipe(); break;
@@ -8270,9 +8295,9 @@ function applyParsedData(d,filename){
     Array.from(_userEvSel).forEach(function(ev){if(!evSet.has(ev))_userEvSel.delete(ev);});
   }
   dataLoaded=true;
-  ['tabProjecao','tabFicha','tabGrade','tabGrade2','tabSessoes','tabVinhetas','tabIngest','tabCinemas','tabKDM','tabDash','tabReceptivo','tabBilheteria','tabCatalogo','tabTriagem','tabProgramacao','tabParalelas','tabRevista','tabLegendagem','tabTrafego','tabPrinttraffic','tabBaseFilmes','navSubCuradoria','navSubSelecionados','navSubTrafInterno','navSubTrafOperacao','tabExibicao','navSubExibKDM','navSubFicha','navSubIngest','navSubGrade2','navSubAcervo','navSubConvidados','navSubCredenciamento','navSubHoteis','navSubVoos','navSubOnibus','navSubTransporte'].forEach(function(id){document.getElementById(id).disabled=false;});
+  ['tabProjecao','tabFicha','tabGrade','tabGrade2','tabSessoes','tabVinhetas','tabIngest','tabCinemas','tabKDM','tabDash','tabReceptivo','tabBilheteria','tabCatalogo','tabTriagem','tabProgramacao','tabParalelas','tabRevista','tabLegendagem','tabTrafego','tabPrinttraffic','tabDownloads','tabBaseFilmes','navSubCuradoria','navSubSelecionados','navSubTrafInterno','navSubTrafOperacao','tabExibicao','navSubExibKDM','navSubFicha','navSubIngest','navSubGrade2','navSubAcervo','navSubConvidados','navSubCredenciamento','navSubHoteis','navSubVoos','navSubOnibus','navSubTransporte'].forEach(function(id){document.getElementById(id).disabled=false;});
   if(window._olgaUser&&window._olgaUser.role==='admin'){document.getElementById('tabEquipe').disabled=false;}
-  ['modCardProjecao','modCardGrade','modCardSessoes','modCardVinhetas','modCardCinemas','modCardKDM','modCardDash','modCardReceptivo','modCardBilheteria','modCardCatalogo','modCardTriagem','modCardProgramacao','modCardParalelas','modCardRevista','modCardLegendagem','modCardTrafego','modCardPrinttraffic'].forEach(function(id){document.getElementById(id).classList.remove('disabled');});
+  ['modCardProjecao','modCardGrade','modCardSessoes','modCardVinhetas','modCardCinemas','modCardKDM','modCardDash','modCardReceptivo','modCardBilheteria','modCardCatalogo','modCardTriagem','modCardProgramacao','modCardParalelas','modCardRevista','modCardLegendagem','modCardTrafego','modCardDownloads','modCardPrinttraffic'].forEach(function(id){document.getElementById(id).classList.remove('disabled');});
   var _canImport=window._olgaUser&&(window._olgaUser.role==='admin'||window._olgaUser.role==='editor');
   var _tabIU=document.getElementById('tabImportador');if(_tabIU)_tabIU.style.display=_canImport?'':'none';
   var _cardIU=document.getElementById('modCardImportador');if(_cardIU)_cardIU.style.display=_canImport?'':'none';
@@ -8468,7 +8493,7 @@ var _MANUAL_SECAO={dash:'dashboard',cinemas:'cadastrar-cinemas-e-salas',triagem:
   programacao:'programacao',paralelas:'atividades-paralelas',grade:'telas-grade-e-sessoes',grade2:'grade-de-projecao-e-ficha-de-projecao',sessoes:'telas-grade-e-sessoes',
   printtraffic:'print-traffic',legendagem:'legendagem',busca:'acervo-tecnico',ingest:'operacao',
   projecao:'copias',ficha:'grade-de-projecao-e-ficha-de-projecao',trafego:'distribuicao-de-copias-hds-de-envio',
-  kdm:'kdm',vinhetas:'vinhetas',bilheteria:'bilheteria',receptivo:'receptivo',revista:'revista',equipe:'administracao'};
+  kdm:'kdm',vinhetas:'vinhetas',bilheteria:'bilheteria',receptivo:'receptivo',revista:'revista',equipe:'administracao',downloads:'programas-olga'};
 function _manualAbrir(secao,pagina){
   var a=secao||(pagina?'':(currentMode==='trafego'&&typeof _trafView!=='undefined'&&_trafView==='operacao'?'operacao':currentMode==='projecao'?_hubGrupo:_MANUAL_SECAO[currentMode]))||'';
   var pg=pagina==='buscas'?'buscas.html':'manual.html';
@@ -8588,7 +8613,7 @@ function goHome(){
     var _src=activeEventsForMode(currentMode);
     if(_src&&_src!==activeEventsLanding){activeEventsLanding.clear();_src.forEach(function(e){activeEventsLanding.add(e);});}
     currentMode=null;
-    ['projecao','ficha','grade','grade2','sessoes','busca','vinhetas','ingest','cinemas','kdm','dash','receptivo','bilheteria','equipe','catalogo','triagem','programacao','paralelas','revista','legendagem','trafego','printtraffic'].forEach(function(m){
+    ['projecao','ficha','grade','grade2','sessoes','busca','vinhetas','ingest','cinemas','kdm','dash','receptivo','bilheteria','equipe','catalogo','triagem','programacao','paralelas','revista','legendagem','trafego','printtraffic','downloads'].forEach(function(m){
       var cap=m==='grade2'?'Grade2':m==='projecao'?'Projecao':m==='sessoes'?'Sessoes':m==='vinhetas'?'Vinhetas':m==='programacao'?'Programacao':m==='kdm'?'KDM':m==='triagem'?'Triagem':m.charAt(0).toUpperCase()+m.slice(1);
       document.getElementById('tab'+cap).classList.remove('active');
       document.getElementById('bar'+cap).classList.add('hidden');
@@ -8641,7 +8666,7 @@ function switchMode(mode,noPush){
   if(mode==='programacao'&&currentMode!=='programacao'){_progFiltroTitulo='';_progFiltroComplexo='';_progFiltroCinema='';_progFiltroData='';_progBatchSelected.clear();_progBatchMode=false;_progBatchBumpers=[];}
   document.getElementById('landing').style.display='none';
   document.getElementById('app').style.display='block';
-  ['projecao','ficha','grade','grade2','sessoes','busca','vinhetas','ingest','cinemas','kdm','dash','receptivo','bilheteria','equipe','catalogo','triagem','programacao','paralelas','revista','legendagem','trafego','printtraffic'].forEach(function(m){
+  ['projecao','ficha','grade','grade2','sessoes','busca','vinhetas','ingest','cinemas','kdm','dash','receptivo','bilheteria','equipe','catalogo','triagem','programacao','paralelas','revista','legendagem','trafego','printtraffic','downloads'].forEach(function(m){
     var cap=m==='grade2'?'Grade2':m==='projecao'?'Projecao':m==='sessoes'?'Sessoes':m==='vinhetas'?'Vinhetas':m==='programacao'?'Programacao':m==='kdm'?'KDM':m==='triagem'?'Triagem':m.charAt(0).toUpperCase()+m.slice(1);
     document.getElementById('tab'+cap).classList.toggle('active',m===mode);
     document.getElementById('bar'+cap).classList.toggle('hidden',m!==mode);
@@ -8668,6 +8693,7 @@ function switchMode(mode,noPush){
   if(mode==='legendagem')renderLegendagem();
   if(mode==='trafego')renderTrafego();
   if(mode==='printtraffic')renderPrintTraffic();
+  if(mode==='downloads')renderProgramasOlga();
   if(mode==='bilheteria')renderBilheteria();
   if(mode==='equipe')renderEquipe();
   if(mode==='programacao')renderProgramacao();
@@ -22039,7 +22065,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 07/12/2026 às 15:13';
+  var sysUpdate='última atualização do sistema · 07/12/2026 às 16:51';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -25372,7 +25398,7 @@ var _equipeUsers=[], _equipeEditId=null, _equipeDeleteId=null, _adminEventos=[],
 var _equipeNeedsReload=true;
 var _equipeSolicitacoes=[], _solicitacaoToApprove=null;
 function _equipeInvalidateRender(){_equipeNeedsReload=true;renderEquipe();}
-var _EQUIPE_MODULOS=['projecao','grade','sessoes','busca','vinhetas','cinemas','kdm','dash','receptivo','bilheteria','catalogo','triagem','programacao','revista','legendagem','trafego','printtraffic'];
+var _EQUIPE_MODULOS=['projecao','grade','sessoes','busca','vinhetas','cinemas','kdm','dash','receptivo','bilheteria','catalogo','triagem','programacao','revista','legendagem','trafego','printtraffic','downloads'];
 var _EQUIPE_ROLES=['admin','editor','viewer'];
 var _EQUIPE_RESTRICOES=[
   {k:'cinemas.publico',label:'Cinemas · Público'},
@@ -33231,7 +33257,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 07/12/2026 às 15:13</span></div>
+<div id="page-footer"><span>última atualização · 07/12/2026 às 16:51</span></div>
 
 </div>
 
@@ -38423,6 +38449,101 @@ function _trafLangPrep(){if(typeof _langCache!=='undefined'&&!_langCache&&typeof
 function _trafLegExib(f){var x=clean(f.legenda_exibicao);return x&&x.toUpperCase()!=='ORIGINAL'?x:'';}
 // lente da cabine: o que o operador registrou; sem registro, a lente do Acervo Técnico
 function _trafLenteOp(op,f,herd){return op.lente||herd||clean(f.lente)||'';}
+
+/* ─── Programas OLGA (instaladores para Windows que conversam com o Flux) ─────────────
+   Lista vem de programas_olga (publicada por programas_olga_publicar.py); textos fixos aqui.
+   Download: junta os pedaços do Firestore, confere o SHA-256 e entrega o .exe pelo navegador. */
+var _PROG_OLGA_INFO={
+  'dcp-hub':{
+    icon:'clapperboard',
+    oque:'Confere o hash dos DCPs (PKL) e a leitura de todos os frames, mostra as informações do CPL, analisa os canais de áudio e mede o volume (LUFS), converte DCP em MP4 ou MOV e legendas em SRT.',
+    flux:['A análise completa de áudio grava um <b>.olgaaudio.json</b> na pasta do DCP. No Flux, ele entra pelo <b>Acervo Técnico</b> (Importar DCP ou Subir análise de áudio) ou pela <b>Operação</b>, e o aviso de áudio fora do comum aparece nas observações da Operação.',
+          'O relatório de cada tarefa fica também dentro da pasta do DCP; o <b>Valida HD</b> junta esses relatórios ao relatório do HD.'],
+    usar:'Botão direito numa pasta de DCP ou num disco › <b>OLGA DCP Hub</b>, ou pelo atalho do programa.',
+    req:'Windows 10 ou 11. A instalação pede permissão de administrador (instala em Arquivos de Programas, com o ffmpeg).'
+  },
+  'valida-hd':{
+    icon:'hard-drive',
+    oque:'Confere cada DCP de um HD contra o PKL e o ASSETMAP (arquivos presentes e tamanhos), procura erros em relatórios gravados no HD e gera um relatório HTML, com cópia na Área de Trabalho.',
+    flux:['Em <b>Cópias › Distribuição de cópias</b>, no detalhe do HD, o botão <b>⇩ Lista p/ Valida HD</b> baixa a lista (.olgahd.json) com os CPLs que o HD deve levar. No <b>Acervo Técnico</b>, <b>⛁ HDs de armazenamento</b> faz o mesmo para os HDs de guarda.',
+          'Com a lista na raiz do HD (ou carregada no programa), o relatório mostra o que falta, o que sobra e os DCPs incompletos.'],
+    usar:'Botão direito num disco ou pasta › <b>OLGA Valida HD</b>.',
+    req:'Windows 10 ou 11. Instala sem permissão de administrador.'
+  }
+};
+var _progOlgaLista=null,_progOlgaErro='',_progOlgaBaixando=false;
+function _progOlgaFmtMB(n){return (n/1048576).toLocaleString('pt-BR',{maximumFractionDigits:1})+' MB';}
+function _progOlgaData(t){try{var d=t&&t.toDate?t.toDate():(t?new Date(t):null);return d?d.toLocaleDateString('pt-BR'):'';}catch(e){return '';}}
+function renderProgramasOlga(){
+  var c=document.getElementById('downloads-container');if(!c)return;
+  if(_progOlgaLista===null&&!_progOlgaErro){
+    c.innerHTML='<div style="font-family:var(--mono);font-size:11px;color:var(--text-muted);">Carregando…</div>';
+    if(!window._olgaProgramas){setTimeout(renderProgramasOlga,400);return;}
+    window._olgaProgramas.list().then(function(a){
+      _progOlgaLista=a.sort(function(x,y){return (x.ordem||9)-(y.ordem||9);});renderProgramasOlga();
+    }).catch(function(e){
+      _progOlgaErro=(e&&e.code==='permission-denied')?'Seu perfil não tem acesso a este módulo.':'Não foi possível carregar a lista ('+esc(e&&e.message||e)+').';
+      renderProgramasOlga();
+    });
+    return;
+  }
+  var h='<div style="font-family:var(--sans);font-size:20px;font-weight:700;color:var(--text);margin-bottom:6px;">Programas OLGA</div>'
+    +'<div style="font-family:var(--sans);font-size:12px;line-height:1.6;color:var(--text-dim);max-width:760px;margin-bottom:22px;">Programas para Windows que trabalham junto com o Flux na conferência das cópias e dos HDs. O download confere o arquivo (SHA-256) antes de salvar.</div>';
+  if(_progOlgaErro){c.innerHTML=h+'<div class="mob-empty" style="font-family:var(--mono);font-size:11px;color:var(--text-muted);">'+_progOlgaErro+'</div>';return;}
+  if(!_progOlgaLista.length){c.innerHTML=h+'<div style="font-family:var(--mono);font-size:11px;color:var(--text-muted);">Nenhum programa publicado.</div>';return;}
+  h+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:16px;">';
+  _progOlgaLista.forEach(function(p){
+    var inf=_PROG_OLGA_INFO[p.id]||{};
+    h+='<div style="background:var(--surface);border:1px solid var(--border);padding:18px 20px;display:flex;flex-direction:column;gap:12px;">'
+      +'<div style="display:flex;align-items:center;gap:12px;">'
+        +'<span style="color:var(--accent);"><i data-lucide="'+(inf.icon||'package')+'"></i></span>'
+        +'<div style="flex:1;min-width:0;"><div style="font-family:var(--sans);font-size:15px;font-weight:700;color:var(--text);">'+esc(p.nome||p.id)+'</div>'
+        +'<div style="font-family:var(--mono);font-size:10px;color:var(--text-muted);">versão '+esc(p.versao||'?')+' · '+_progOlgaFmtMB(p.tamanho||0)+(p.data_instalador?' · '+_progOlgaData(p.data_instalador):'')+'</div></div>'
+        +'<button class="print-btn" id="progOlgaBtn_'+esc(p.id)+'" onclick="_progOlgaBaixar(\''+esc(p.id)+'\')">⇩ Baixar</button>'
+      +'</div>'
+      +'<div id="progOlgaSt_'+esc(p.id)+'" style="font-family:var(--mono);font-size:10px;color:var(--text-muted);display:none;"></div>'
+      +(inf.oque?'<div style="font-family:var(--sans);font-size:12px;line-height:1.6;color:var(--text-dim);">'+inf.oque+'</div>':'')
+      +(inf.flux&&inf.flux.length?'<div><div style="font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin-bottom:4px;">Com o Flux</div>'
+        +inf.flux.map(function(t){return '<div style="font-family:var(--sans);font-size:12px;line-height:1.6;color:var(--text-dim);margin-bottom:4px;">'+t+'</div>';}).join('')+'</div>':'')
+      +(inf.usar?'<div style="font-family:var(--sans);font-size:12px;line-height:1.6;color:var(--text-dim);"><span style="font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--text-muted);">Como usar · </span>'+inf.usar+'</div>':'')
+      +(inf.req?'<div style="font-family:var(--sans);font-size:11px;line-height:1.5;color:var(--text-muted);">'+inf.req+'</div>':'')
+      +'<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);word-break:break-all;" title="SHA-256 do instalador">SHA-256 '+esc(p.sha256||'')+'</div>'
+    +'</div>';
+  });
+  h+='</div>';
+  c.innerHTML=h;
+  if(window.lucide&&lucide.createIcons)lucide.createIcons();
+}
+async function _progOlgaBaixar(id){
+  if(_progOlgaBaixando)return;
+  var p=(_progOlgaLista||[]).find(function(x){return x.id===id;});if(!p)return;
+  var btn=document.getElementById('progOlgaBtn_'+id),st=document.getElementById('progOlgaSt_'+id);
+  function msg(t,cor){if(st){st.style.display='';st.style.color=cor||'var(--text-muted)';st.textContent=t;}}
+  _progOlgaBaixando=true;if(btn)btn.disabled=true;
+  try{
+    var n=p.partes||0,pedacos=[],tot=0;
+    for(var i=0;i<n;i++){
+      msg('Baixando… '+Math.round(i/n*100)+'%');
+      var u=await window._olgaProgramas.parte(p.prefixo,i);pedacos.push(u);tot+=u.length;
+    }
+    if(tot!==p.tamanho)throw new Error('tamanho diferente do publicado ('+tot+' de '+p.tamanho+' bytes)');
+    msg('Conferindo o arquivo…');
+    var blob=new Blob(pedacos,{type:'application/octet-stream'});
+    if(window.crypto&&crypto.subtle){
+      var dig=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+      var hex=Array.from(new Uint8Array(dig)).map(function(b){return b.toString(16).padStart(2,'0');}).join('');
+      if(hex!==p.sha256)throw new Error('o arquivo baixado não confere com o publicado (SHA-256)');
+    }
+    var url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download=p.arquivo||(id+'.exe');document.body.appendChild(a);a.click();a.remove();
+    setTimeout(function(){URL.revokeObjectURL(url);},60000);
+    msg('Pronto: '+(p.arquivo||'')+' salvo e conferido. Abra o arquivo para instalar.','var(--ok)');
+  }catch(e){
+    msg('Falha no download: '+(e&&e.message||e),'var(--danger, #e06060)');
+  }finally{
+    _progOlgaBaixando=false;if(btn)btn.disabled=false;
+  }
+}
 
 /* ─── Alerta de áudio (análise do OLGA DCP Hub, .olgaaudio.json) ───
    O Hub mede o áudio de cada CPL (LUFS dos canais frontais, pior minuto, pico, clipping) e

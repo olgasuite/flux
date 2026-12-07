@@ -5772,6 +5772,8 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
           file_link: fs(r['file_link']),
           film_code: fs(r['film_code']),
           versao_nome: fs(r['versao_nome']), versao_publico: fs(r['versao_publico']),
+          // eixos da cópia (Etapa 3): null = cópia antiga, deduzido do status
+          entrega: r['entrega']==null?null:fs(r['entrega']), tecnico: r['tecnico']==null?null:fs(r['tecnico']),
           audio: (r['audio'] && typeof r['audio'] === 'object') ? r['audio'] : null
         };
         // campos da ficha por formato (película, arquivo, HDCAM): fmt_* gravados planos
@@ -8603,7 +8605,8 @@ function _restCopiaDoc(f){
     translator:Array.isArray(f.tradutor)?f.tradutor:[],ov_cpl_id:f.cplOV||'',
     accessibility_features:f.acessibilidade||'',exhibition_format:f.exhibition_format||'',
     exhibition_format_notes:f.exhibition_format_notes||'',legenda_exibicao:f.legenda_exibicao||'',
-    dcp_uuid:f.dcp_uuid||'',dcp_link:f.dcp_link||'',file_link:f.file_link||'',audio:f.audio||null};
+    dcp_uuid:f.dcp_uuid||'',dcp_link:f.dcp_link||'',file_link:f.file_link||'',audio:f.audio||null,
+    entrega:f.entrega==null?null:f.entrega,tecnico:f.tecnico==null?null:f.tecnico};
 }
 function _restVinhetaDoc(v){
   return{event_name:v.evento||'',bumper_code:v.codigo||'',title:v.nome||'',
@@ -14439,6 +14442,60 @@ function _copiaStSelect(id,cls,cur,naoAlterar){
   return'<select class="'+cls+'" id="'+id+'">'+(naoAlterar?'<option value="__nao_alterar__">— não alterar</option>':'')+
     _copiaStOpts(cur).map(function(o){return'<option value="'+esc(o[0])+'"'+(!naoAlterar&&o[0]===(cur||'')?' selected':'')+'>'+esc(o[1])+'</option>';}).join('')+'</select>';
 }
+// ── Etapa 3 (07/12/2026): a cópia tem dois eixos ──────────────────────────────
+// ENTREGA (Print Traffic e Acervo Técnico) e TÉCNICO (Acervo Técnico). copias.status continua gravado:
+// é CALCULADO dos dois, e CAIU (do "Retirar do evento") prevalece. Cópia antiga sem os campos novos
+// (null) tem os dois deduzidos do status; nada é regravado em massa. Cópia nova nasce "Não pedida".
+var _COPIA_ENTREGA=[['','Não pedida'],['Pedida','Pedida'],['Em trânsito','Em trânsito'],['Recebida','Recebida'],['Devolvida','Devolvida']];
+var _COPIA_TECNICO=['Convertendo','AGUARDANDO LEGENDA','DCP OK','Arquivo OK','Revisão OK','REPROVADO'];
+var _ST2ENT={'Solicitado':'Pedida','Em trânsito':'Em trânsito','Recebido':'Recebida','Devolvido':'Devolvida'};
+var _ENT2ST={'Pedida':'Solicitado','Em trânsito':'Em trânsito','Recebida':'Recebido','Devolvida':'Devolvido'};
+function _copiaTecLabel(v){return !v?'Aguardando':v==='AGUARDANDO LEGENDA'?'Aguardando legenda':v==='REPROVADO'?'Reprovada':v;}
+function _copiaEntLabel(v){for(var i=0;i<_COPIA_ENTREGA.length;i++)if(_COPIA_ENTREGA[i][0]===(v||''))return _COPIA_ENTREGA[i][1];return v;}
+function _copiaEntrega(c){
+  if(!c)return'';if(c.entrega!=null)return c.entrega;
+  var st=(c.status||'').toString().trim();if(_ST2ENT[st])return _ST2ENT[st];
+  return(!st||st==='CAIU')?'':'Recebida';// estado técnico = a cópia chegou
+}
+function _copiaTecnico(c){
+  if(!c)return'';if(c.tecnico!=null)return c.tecnico;
+  var st=(c.status||'').toString().trim();
+  return(!st||st==='CAIU'||_ST2ENT[st])?'':st;// valor técnico (ou antigo fora da lista)
+}
+function _copiaStatusCalc(ent,tec,stAtual){
+  if(((stAtual||'')+'').trim()==='CAIU')return'CAIU';
+  if(ent==='Devolvida')return'Devolvido';
+  if(tec)return tec;
+  return _ENT2ST[ent]||'';
+}
+function _copiaEntOpts(cur){var l=_COPIA_ENTREGA.slice();if(cur&&!l.some(function(o){return o[0]===cur;}))l.push([cur,cur+' (antigo)']);return l;}
+function _copiaTecOpts(cur){var l=[['',_copiaTecLabel('')]].concat(_COPIA_TECNICO.map(function(v){return[v,_copiaTecLabel(v)];}));if(cur&&_COPIA_TECNICO.indexOf(cur)<0)l.push([cur,cur+' (antigo)']);return l;}
+function _copiaOptsSelect(id,cls,opts,cur){
+  return'<select class="'+cls+'" id="'+id+'">'+opts.map(function(o){return'<option value="'+esc(o[0])+'"'+(o[0]===(cur||'')?' selected':'')+'>'+esc(o[1])+'</option>';}).join('')+'</select>';
+}
+function _copiaEntSelect(id,cls,cur){return _copiaOptsSelect(id,cls,_copiaEntOpts(cur),cur);}
+function _copiaTecSelect(id,cls,cur){return _copiaOptsSelect(id,cls,_copiaTecOpts(cur),cur);}
+// opções dos formulários em lote: '' = não alterar, '__vazio__' = Não pedida / Aguardando
+function _copiaEixoLoteOpts(eixo){return(eixo==='ent'?_COPIA_ENTREGA:_copiaTecOpts('')).map(function(o){return[o[0]||'__vazio__',o[1]];});}
+function _copiaEixoLoteVal(v){return v==='__vazio__'?'':v;}
+// grava um eixo (ou os dois) e o status calculado. O eixo que não mudou só é gravado se ainda não
+// existe no doc e é deduzido não vazio (as regras do Print Traffic aceitam exatamente isso).
+async function _copiaSalvarEixos(id,mud,modulo,tipo){
+  var c=_copiaPorId(id);if(!c||!window._olgaCopias)throw new Error('cópia '+id+' não encontrada');
+  var ent='entrega' in mud?(mud.entrega||''):_copiaEntrega(c);
+  var tec='tecnico' in mud?(mud.tecnico||''):_copiaTecnico(c);
+  var st=_copiaStatusCalc(ent,tec,c.status);
+  var p={};
+  if('entrega' in mud||(c.entrega==null&&ent))p.entrega=ent;
+  if('tecnico' in mud||(c.tecnico==null&&tec))p.tecnico=tec;
+  if(st!==(c.status||''))p.status=st;
+  Object.keys(p).forEach(function(k){if(k!=='status'&&c[k]!=null&&String(c[k])===String(p[k]))delete p[k];});
+  if(!Object.keys(p).length)return false;
+  await window._olgaCopias.save(id,p);
+  Object.keys(p).forEach(function(k){c[k]=p[k];});
+  window._logFirestoreEdit&&window._logFirestoreEdit(tipo||'individual',id,p,modulo||'acervo','copias');
+  return true;
+}
 var _LEG_STATUS=['','OK','SRT traduzido','SRT para tradução','OK para legendagem eletrônica','em sincronização','em tradução','aguardando lista de diálogos','aguardando arquivo de vídeo'];
 var _LEG_STATUS_HIDE=['OK'];
 function buildLegendagemFilters(){
@@ -20120,7 +20177,8 @@ function _buildBatchForm(){
     +inp('film_type','Metragem','curta / média / longa')
     +sel('content_rating','Classificação etária',['L','10','12','14','16','18'])
     +sel('selecao','Situação',_SIT_CAT.filter(function(o){return o[0]!=='NÃO FEST';}))
-    +sel('status_dcp','Status da cópia',_COPIA_STATUS.filter(Boolean))
+    +sel('entrega_dcp','Entrega da cópia',_copiaEixoLoteOpts('ent'))
+    +sel('tecnico_dcp','Técnico da cópia',_copiaEixoLoteOpts('tec'))
     +ta('synopsis','Sinopse')
     +tagInp('production_company','Produtora',true)
     +tagInp('distribution_company','Distribuidora',true)
@@ -20156,7 +20214,10 @@ async function executeBatchSave(){
   var simples=['title_pt','original_title','english_title','year','film_type','content_rating','selecao','screener','contact_email','synopsis'];
   var arrays=['director','genre','countries','uf','production_company','distribution_company','awards','director_filmography','keywords','responsaveis'];
   // Status DCP é separado — vai pra `copias`, não `filmes`
-  var statusDcpVal=_bfVal('status_dcp');
+  var statusDcpVal=null;
+  (function(){var e=_bfVal('entrega_dcp'),t=_bfVal('tecnico_dcp');
+    if(e)(statusDcpVal=statusDcpVal||{}).entrega=_copiaEixoLoteVal(e);
+    if(t)(statusDcpVal=statusDcpVal||{}).tecnico=_copiaEixoLoteVal(t);})();
 
   for(var i=0;i<codes.length;i++){
     var cod=codes[i];
@@ -20196,16 +20257,8 @@ async function executeBatchSave(){
         if(window._logFirestoreEdit)window._logFirestoreEdit('lote',cod,logFields,'catalogo','filmes');
       }
       // Status DCP — salva em copias (acervo técnico)
-      if(statusDcpVal&&window._olgaCopias){
-        var copiaCurr=filmesMap[cod];
-        if(copiaCurr){
-          var prevStatus=copiaCurr.status||'';
-          if(prevStatus!==statusDcpVal){
-            await window._olgaCopias.save(cod,{status:statusDcpVal},{status:prevStatus});
-            copiaCurr.status=statusDcpVal;
-            if(window._logFirestoreEdit)window._logFirestoreEdit('lote',cod,{status:statusDcpVal},'catalogo','copias');
-          }
-        }
+      if(statusDcpVal&&window._olgaCopias&&filmesMap[cod]){
+        await _copiaSalvarEixos(cod,statusDcpVal,'catalogo','lote');
       }
       if(!hasCatalogChanges&&!statusDcpVal)continue;
     }catch(e){errors.push(cod+': '+e.message);}
@@ -20258,7 +20311,8 @@ function _buildBatchCopiasForm(){
   }
   function ta(id,label){return'<div class="batch-fld batch-full"><div class="batch-fld-label">'+label+'</div><textarea class="batch-fld-inp batch-fld-ta" id="bfc_'+id+'" placeholder="deixe vazio para não alterar"></textarea></div>';}
   function legExibSel(){var opts=['ORIGINAL','ELETRÔNICA EM PORTUGUÊS','ELETRÔNICA EM INGLÊS','ELETRÔNICA LSE','PRODUZIR VF'];return'<div class="batch-fld"><div class="batch-fld-label">Legenda de exibição</div><select class="batch-fld-inp" id="bfc_legenda_exibicao"><option value="">— não alterar</option>'+opts.map(function(o){return'<option value="'+esc(o)+'">'+esc(o)+'</option>';}).join('')+'</select></div>';}
-  return'<div class="batch-fld"><div class="batch-fld-label">Status</div><select class="batch-fld-inp" id="bfc_status"><option value="">— não alterar</option>'+_COPIA_STATUS.filter(Boolean).map(function(o){return'<option value="'+esc(o)+'">'+esc(o)+'</option>';}).join('')+'</select></div>'
+  function eixoSel(id,label,eixo){return'<div class="batch-fld"><div class="batch-fld-label">'+label+'</div><select class="batch-fld-inp" id="bfc_'+id+'"><option value="">— não alterar</option>'+_copiaEixoLoteOpts(eixo).map(function(o){return'<option value="'+esc(o[0])+'">'+esc(o[1])+'</option>';}).join('')+'</select></div>';}
+  return eixoSel('entrega','Entrega da cópia','ent')+eixoSel('tecnico','Técnico','tec')
     +kdmSel()
     +inpDl('lente','Lente',lentes)
     +inpDl('som','Som',sons)
@@ -20311,7 +20365,6 @@ async function executeBatchCopiasSave(){
   var errors=[];
   function bfcVal(id){var el=document.getElementById('bfc_'+id);return el?(el.value||'').trim():'';}
   var fieldMap=[
-    {form:'status',fs:'status',int:'status'},
     {form:'kdm',fs:'has_kdm',int:'kdm'},
     {form:'lente',fs:'projection_lens',int:'lente'},
     {form:'som',fs:'audio_format',int:'som'},
@@ -20325,6 +20378,7 @@ async function executeBatchCopiasSave(){
   ];
   var patch={};
   fieldMap.forEach(function(m){var v=bfcVal(m.form);if(v)patch[m.fs]=v;});
+  ['entrega','tecnico'].forEach(function(k){var v=bfcVal(k);if(v)patch[k]=_copiaEixoLoteVal(v);});
   var _bfcAcessMode=(document.querySelector('input[name="bfc_acess_mode"]:checked')||{value:'incluir'}).value;
   var _bfcHdMode=(document.querySelector('input[name="bfc_hd_mode"]:checked')||{value:'incluir'}).value;
   if(!Object.keys(patch).length&&!_bfcAcessTags.length&&!_bfcHdTags.length){prog.textContent='Nenhum campo preenchido.';btn.disabled=false;return;}
@@ -20340,7 +20394,9 @@ async function executeBatchCopiasSave(){
         vf_subtitle_code:'vf_subtitle_code' in patch?patch.vf_subtitle_code:(f.vf||''),
         projection_lens:'projection_lens' in patch?patch.projection_lens:(f.lente||''),
         audio_format:'audio_format' in patch?patch.audio_format:(f.som||''),
-        status:'status' in patch?patch.status:(f.status||''),
+        entrega:'entrega' in patch?patch.entrega:_copiaEntrega(f),
+        tecnico:'tecnico' in patch?patch.tecnico:_copiaTecnico(f),
+        status:_copiaStatusCalc('entrega' in patch?patch.entrega:_copiaEntrega(f),'tecnico' in patch?patch.tecnico:_copiaTecnico(f),f.status),
         notes:'notes' in patch?patch.notes:(f.obs||''),
         dcp_creator:f.col_k||'', has_kdm:'has_kdm' in patch?patch.has_kdm:(f.kdm||''),
         subtitle_status:'subtitle_status' in patch?patch.subtitle_status:(f.col_n||''),
@@ -20358,6 +20414,7 @@ async function executeBatchCopiasSave(){
       };
       await window._olgaCopias.save(cod,data);
       fieldMap.forEach(function(m){if(m.fs in patch&&filmesMap[cod])filmesMap[cod][m.int]=patch[m.fs];});
+      if(filmesMap[cod]){filmesMap[cod].entrega=data.entrega;filmesMap[cod].tecnico=data.tecnico;filmesMap[cod].status=data.status;}
       if(_bfcAcessTags.length&&filmesMap[cod])filmesMap[cod].acessibilidade=data.accessibility_features;
       if(window._logFirestoreEdit)window._logFirestoreEdit('lote',cod,patch,'acervo','copias');
     }catch(e){errors.push(cod+': '+e.message);}
@@ -21637,6 +21694,17 @@ function renderDash(){
     });
     ctrlBody+='</div></div>';
   }
+  // entrega das cópias (Etapa 3): quantas faltam chegar
+  (function(){
+    var ce={},n=0;
+    items.forEach(function(it){if(((it.f.status||'')+'').trim()==='CAIU')return;var e=_copiaEntrega(it.f);ce[e]=(ce[e]||0)+1;n++;});
+    if(!n)return;
+    var PL={'':['não pedida','não pedidas'],'Pedida':['pedida','pedidas'],'Em trânsito':['em trânsito','em trânsito'],'Recebida':['recebida','recebidas'],'Devolvida':['devolvida','devolvidas']};
+    var falta=(ce['']||0)+(ce['Pedida']||0)+(ce['Em trânsito']||0);
+    var partes=_COPIA_ENTREGA.filter(function(o){return ce[o[0]];}).map(function(o){var c=ce[o[0]];return c+' '+(PL[o[0]]?PL[o[0]][c===1?0:1]:o[1]);});
+    ctrlBody+='<div class="dash-entrega" style="font-family:var(--mono);font-size:11px;color:var(--text-muted);margin:8px 0 6px;">Entrega das cópias: '
+      +(falta?'<b style="color:var(--warn);">'+falta+' falta'+(falta===1?'':'m')+' chegar</b> · ':'<b style="color:var(--ok);">todas chegaram</b> · ')+partes.join(' · ')+'</div>';
+  })();
   // tiles
   ctrlBody+='<div class="dash-tiles">';
   statusOrder.forEach(function(st){
@@ -21820,7 +21888,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 06/12/2026 às 23:59';
+  var sysUpdate='última atualização do sistema · 07/12/2026 às 00:17';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -27669,7 +27737,7 @@ function renderCatCreate(){
     +'</div>'
     +'<div class="cat-grid">'
     +catFld('Duração','<input class="cat-input" id="catf_dcp_duration_min" type="number" min="0" placeholder="Em minutos ex: 95">')
-    +catFld('Status',_copiaStSelect('catf_status','cat-input',''))
+    +catFld('Entrega da cópia',_copiaEntSelect('catf_entrega','cat-input',''))
     +'</div>'
     +'<div class="cat-grid">'
     +catFld('HD / Storage','<input class="cat-input" id="catf_storage_location" placeholder="Ex: HD01">')
@@ -28022,7 +28090,7 @@ async function doCreateFilm(){
     dcp_subtitle_code:cldrToDcnc(gv('dcp_subtitle_code'))||gv('dcp_subtitle_code'),
     vf_subtitle_code:cldrToDcnc(gv('vf_subtitle_code'))||gv('vf_subtitle_code'),
     projection_lens:gv('projection_lens'),audio_format:gv('audio_format'),
-    status:gv('status'),dcp_duration:durHMMSS,
+    status:_copiaStatusCalc(gv('entrega'),'',''),dcp_duration:durHMMSS,
     storage_location:gv('storage_location'),
     has_kdm:(document.getElementById('catf_has_kdm')||{value:'Não'}).value,
     exhibition_format:gv('exhibition_format'),
@@ -28354,7 +28422,7 @@ async function _catBulkSaveAll(){
         title:catData.system_name||catData.title_pt||'',
         original_language:catData.original_language||'',
         dcp_subtitle_code:'',vf_subtitle_code:'',projection_lens:'',
-        audio_format:'',status:'Solicitado',notes:'',dcp_creator:'',
+        audio_format:'',status:'',notes:'',dcp_creator:'',
         has_kdm:'Não',subtitle_status:'',cpl_id:'',ov_cpl_id:'',
         dcp_resolution:'',dcp_duration:catData.runtime?_catMinToHMMSS(catData.runtime):'',
         dcp_size:'',dcp_fps:'',storage_location:'',
@@ -29467,7 +29535,8 @@ function _openAcervoEditCopia(f){
     +'</div>'
     +'<div id="ae_fmt_sec">'+(_aeFmtVals=Object.assign({},f.fmt||{}),_fmtEditHtml(f.exhibition_format||''))+'</div>'
     +'<div class="cat-grid">'
-    +aeRow('Status',_copiaStSelect('ae_status','cat-input',f.status||''))
+    +aeRow('Entrega',_copiaEntSelect('ae_entrega','cat-input',_copiaEntrega(f)))
+    +aeRow('Técnico',_copiaTecSelect('ae_tecnico','cat-input',_copiaTecnico(f))+((f.status||'')==='CAIU'?'<div style="font-family:var(--mono);font-size:9px;color:var(--warn);margin-top:3px;">Status CAIU: filme retirado do evento. Para desfazer, Selecionados › Voltar ao evento.</div>':''))
     +aeRow('KDM','<select class="cat-input" id="ae_kdm"><option value="Não"'+((!f.kdm||f.kdm.toLowerCase()!=='sim')?' selected':'')+'>Não</option><option value="Sim"'+((f.kdm&&f.kdm.toLowerCase()==='sim')?' selected':'')+'>Sim</option></select>')
     +'</div>'
     +'<div class="cat-grid">'
@@ -29518,6 +29587,7 @@ function _openAcervoEditCopia(f){
     dcp_subtitle_code:f.legenda||'',vf_subtitle_code:f.vf||'',
     projection_lens:f.lente||'',audio_format:f.som||'',
     status:f.status||'',notes:f.obs||'',
+    entrega:f.entrega==null?'':f.entrega,tecnico:f.tecnico==null?'':f.tecnico,
     dcp_creator:f.col_k||'',has_kdm:f.kdm||'',
     subtitle_status:f.col_n||'',cpl_id:f.cpl||'',
     ov_cpl_id:f.cplOV||'',dcp_resolution:f.resolucao||'',
@@ -29558,7 +29628,8 @@ async function doSaveAcervoEdit(){
     title:aeVal('titulo'),original_language:aeVal('idioma')||(catalogoFilmesMap[_ehExtra?f.film_code:f.codigo]&&catalogoFilmesMap[_ehExtra?f.film_code:f.codigo].original_language)||'',
     dcp_subtitle_code:aeVal('legenda'),vf_subtitle_code:aeVal('vf'),
     projection_lens:aeVal('lente'),audio_format:aeVal('som'),
-    status:aeVal('status'),notes:aeVal('obs'),
+    entrega:aeVal('entrega'),tecnico:aeVal('tecnico'),
+    status:_copiaStatusCalc(aeVal('entrega'),aeVal('tecnico'),f.status),notes:aeVal('obs'),
     dcp_creator:aeVal('creator'),has_kdm:aeVal('kdm'),
     subtitle_status:aeVal('col_n'),cpl_id:aeVal('cpl'),
     ov_cpl_id:aeVal('cplOV'),dcp_resolution:aeVal('resolucao'),
@@ -29598,6 +29669,7 @@ async function doSaveAcervoEdit(){
       m.titulo=data.title;m.idioma=data.original_language;m.legenda=data.dcp_subtitle_code;
       m.vf=data.vf_subtitle_code;m.lente=data.projection_lens;m.som=data.audio_format;
       m.status=data.status;m.obs=data.notes;m.col_k=data.dcp_creator;m.kdm=data.has_kdm;
+      if(data.entrega||m.entrega!=null)m.entrega=data.entrega;if(data.tecnico||m.tecnico!=null)m.tecnico=data.tecnico;
       m.col_n=data.subtitle_status;m.cpl=data.cpl_id;m.cplOV=data.ov_cpl_id;
       m.resolucao=data.dcp_resolution;m.duracao=data.dcp_duration;m.gb=data.dcp_size;
       m.bitrate=data.dcp_bitrate;
@@ -29651,7 +29723,7 @@ async function _novaVersaoSalvar(cod){
   var data={festival_code:id,film_code:cod,event_name:p.evento||'',title:p.titulo||'',original_language:p.idioma||'',
     exhibition_format:v('vn_fmt'),exhibition_format_notes:v('vn_fmt_notes'),
     dcp_subtitle_code:v('vn_leg'),vf_subtitle_code:v('vn_vf'),legenda_exibicao:v('vn_lex')||'ORIGINAL',
-    dcp_duration:v('vn_dur'),versao_nome:v('vn_nome'),versao_publico:v('vn_pub'),status:'Solicitado'};
+    dcp_duration:v('vn_dur'),versao_nome:v('vn_nome'),versao_publico:v('vn_pub'),status:''};
   try{
     await window._olgaCopias.save(id,data);
     window._logFirestoreEdit&&window._logFirestoreEdit('individual',id,data,'acervo','copias');
@@ -31467,7 +31539,7 @@ async function _iuExecute(){
           var suf=(typeof _catSuggestCode==='function')?_catSuggestCode(_iuState.event):String(mi+1).padStart(5,'0');
           var cod=_iuState.event+suf;
           var catData={festival_code:cod,evento:_iuState.event,system_name:nm,title:nm,title_pt:nm,selecao:'FEST',forma_selecao:'importador'};
-          var copData={festival_code:cod,event_name:_iuState.event,title:nm,status:'Solicitado'};
+          var copData={festival_code:cod,event_name:_iuState.event,title:nm,status:''};
           if(window._olgaCatalogo)await window._olgaCatalogo.save(cod,catData);
           if(window._olgaCopias)try{await window._olgaCopias.save(cod,copData);}catch(_){}
           if(window.catalogoFilmesMap)catalogoFilmesMap[cod]=catData;
@@ -31541,7 +31613,7 @@ async function _iuExecute(){
             title:finalData.system_name||finalData.title_pt||finalData.title||'',
             original_language:finalData.original_language||'',
             dcp_duration:finalData.ff_duration||(finalData.runtime?(Math.floor(finalData.runtime/60)+':'+String(finalData.runtime%60).padStart(2,'0')+':00'):''),
-            status:'Solicitado',
+            status:'',
             dcp_subtitle_code:'',vf_subtitle_code:'',projection_lens:'',audio_format:'',
             notes:'',dcp_creator:'',has_kdm:'',subtitle_status:'',cpl_id:'',ov_cpl_id:'',
             dcp_resolution:'',dcp_size:'',dcp_fps:'',storage_location:'',
@@ -32985,7 +33057,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 06/12/2026 às 23:59</span></div>
+<div id="page-footer"><span>última atualização · 07/12/2026 às 00:17</span></div>
 
 </div>
 
@@ -36439,8 +36511,11 @@ async function _catVoltarEvento(cod){
   _versoesDoFilme(cod).forEach(function(v){
     if(!v||!v.codigo)return;
     var atual=v.status||'';
-    if(atual==='CAIU')plano.push([v.codigo,(antes[v.codigo]&&antes[v.codigo]!=='CAIU')?antes[v.codigo]:'Recebido',!!antes[v.codigo]]);
-    else if(atual==='Devolvido')avisos.push(v.codigo+': a cópia já foi devolvida e precisa ser pedida de novo');
+    if(atual==='CAIU'){
+      var _eixo=(v.entrega!=null||v.tecnico!=null)?_copiaStatusCalc(_copiaEntrega(v),_copiaTecnico(v),''):'';
+      plano.push([v.codigo,_eixo||((antes[v.codigo]&&antes[v.codigo]!=='CAIU')?antes[v.codigo]:'Recebido'),!!(_eixo||antes[v.codigo])]);
+    }
+    if(atual==='Devolvido'||_copiaEntrega(v)==='Devolvida')avisos.push(v.codigo+': a cópia já foi devolvida e precisa ser pedida de novo');
   });
   var txt='Voltar "'+tit+'" ao evento?\n\nSituação: Retirado → Selecionado.'
     +(plano.length?'\n\nCópia:\n'+plano.map(function(p){return'  • '+p[0]+': CAIU → '+p[1]+(p[2]?'':' (status anterior não registrado: confira no Acervo Técnico)');}).join('\n'):'')
@@ -36518,7 +36593,7 @@ async function importarDaTriagem(){
             original_language:catData.original_language||'',
             dcp_duration:catData.ff_duration||'',
             dcp_subtitle_code:'',vf_subtitle_code:'',projection_lens:'',
-            audio_format:'',status:'Solicitado',notes:'',dcp_creator:'',
+            audio_format:'',status:'',notes:'',dcp_creator:'',
             has_kdm:'',subtitle_status:'',cpl_id:'',ov_cpl_id:'',
             dcp_resolution:'',dcp_size:'',dcp_fps:'',storage_location:'',
             dcp_uuid:'',accessibility_features:'',dcp_link:'',file_link:''
@@ -36944,9 +37019,23 @@ function _ptLegOpts(){return _LEG_STATUS.map(function(o){return[o,o||'—'];});}
 // status da cópia = copias.status da versão (o mesmo campo do Acervo Técnico; desde 06/11/2026
 // printtraffic.copia_status não é mais usado). v = objeto da cópia/versão.
 function _ptCopiaSt(v){return((v&&v.status)||'').toString().trim();}
+// badge da cópia no Print Traffic: entrega (+ técnico em cinza); CAIU prevalece
+function _ptBadgeCopia(v){
+  if(_ptCopiaSt(v)==='CAIU')return _ptBadge(_PT_COPIA,'CAIU','copia');
+  var t=_copiaTecnico(v);
+  return _ptBadge(_COPIA_ENTREGA,_copiaEntrega(v),'ent')+(t?' <span class="traf-muted" style="font-size:10px;">'+esc(_copiaTecLabel(t))+'</span>':'');
+}
+function _ptFiltroCopiaVal(v){return _ptCopiaSt(v)==='CAIU'?'CAIU':(_copiaEntrega(v)||'__nao__');}
+// Print Traffic marca só a ENTREGA; o técnico é do Acervo Técnico
+window._ptSetEntrega=function(c,k,v){
+  _copiaSalvarEixos(c,{entrega:v},'printtraffic')
+    .catch(function(e){alert('Erro ao salvar a entrega da cópia: '+e.message);})
+    .then(function(){renderPrintTraffic();_ptMobRerender();});
+};
 // nível do status para a cor (0 = não iniciado, 1 = em andamento, 2 = concluído)
 function _ptNivel(g,v){
   if(g==='leg')return !v?0:v==='OK'?2:1;
+  if(g==='ent')return !v?0:(v==='Pedida'||v==='Em trânsito')?1:2;
   if(g==='copia')return !v||v==='CAIU'?0:(v==='Solicitado'||v==='Em trânsito'||v==='REPROVADO')?1:2;
   if(!v||v==='nao_solicitado'||v==='pendente')return 0;
   return(g==='copia'&&(v==='recebido'||v==='devolvido'))||(g==='inv'&&v==='pago')||(g==='mat'&&v==='liberado')?2:1;
@@ -37163,8 +37252,8 @@ function _ptListaHtml(){
   films.forEach(function(f){
     var d=_ptDoc(f.codigo);
     _versoesDoFilme(f.codigo).forEach(function(v){
-      var cs=_ptCopiaSt(v);nCopTot++;
-      if(_ptNivel('copia',cs)===2)nCop++;
+      var cs=_ptCopiaSt(v),ce=_copiaEntrega(v);nCopTot++;
+      if(cs!=='CAIU'&&(ce==='Recebida'||ce==='Devolvida'))nCop++;
       if((v.col_n||'').trim()==='OK')nLeg++;
     });
     if(d.invoice_status==='pago')nPago++;
@@ -37172,19 +37261,19 @@ function _ptListaHtml(){
   });
   var shown=films.filter(function(f){
     var d=_ptDoc(f.codigo),vers=_versoesDoFilme(f.codigo);
-    if(_ptFiltro.copia&&!vers.some(function(v){return(_ptCopiaSt(v)||'__nao__')===_ptFiltro.copia;}))return false;
+    if(_ptFiltro.copia&&!vers.some(function(v){return _ptFiltroCopiaVal(v)===_ptFiltro.copia;}))return false;
     if(_ptFiltro.invoice&&(d.invoice_status||'nao_solicitado')!==_ptFiltro.invoice)return false;
     if(_ptFiltro.legenda&&!vers.some(function(v){return((v.col_n||'').trim()||'—')===_ptFiltro.legenda;}))return false;
     return true;
   });
   function sel(k,opts){
-    return'<select class="traf-input" onchange="this.blur();_ptFiltrar(\''+k+'\',this.value)"><option value="">'+({copia:'cópia',invoice:'invoice',legenda:'legenda'})[k]+': todas</option>'+
+    return'<select class="traf-input" onchange="this.blur();_ptFiltrar(\''+k+'\',this.value)"><option value="">'+({copia:'entrega',invoice:'invoice',legenda:'legenda'})[k]+': todas</option>'+
       opts.map(function(o){return'<option value="'+esc(o[0])+'"'+(_ptFiltro[k]===o[0]?' selected':'')+'>'+esc(o[1])+'</option>';}).join('')+'</select>';
   }
   var h='<div class="pt-resumo">'+films.length+' filme(s) · cópias recebidas '+nCop+'/'+nCopTot+' · invoices pagas '+nPago+' · legendas OK '+nLeg+' · despesas '+esc(_ptFmtTotal(tot))+'</div>'+
     '<div class="traf-muted" style="font-size:10px;margin:2px 0 6px;">Materiais: '+_PT_MATS.map(function(x){return'<b>'+x[2]+'</b> '+esc(x[1]);}).join(' · ')+'</div>'+
     '<div class="traf-filtros"><input class="traf-input" style="min-width:220px;" placeholder="buscar filme, código ou fonte" oninput="_ptBusca(this.value)">'+
-    sel('copia',_PT_COPIA.map(function(o){return[o[0]||'__nao__',o[1]];}))+sel('invoice',_PT_INV)+sel('legenda',_LEG_STATUS.map(function(o){return[o||'—',o||'—'];}))+'</div>';
+    sel('copia',_COPIA_ENTREGA.map(function(o){return[o[0]||'__nao__',o[1]];}).concat([['CAIU','CAIU']]))+sel('invoice',_PT_INV)+sel('legenda',_LEG_STATUS.map(function(o){return[o||'—',o||'—'];}))+'</div>';
   h+='<div style="overflow-x:auto;"><table class="traf-table pt-table"><thead><tr><th>Filme</th><th>Fonte da cópia</th><th>Cópia</th><th>Invoice</th><th>Materiais</th><th>Legenda</th><th style="text-align:right;">Despesas</th><th>Histórico</th></tr></thead><tbody>';
   shown.forEach(function(f){
     var c=f.codigo,d=_ptDoc(c),ids=(d.sources||[]).filter(Boolean);
@@ -37195,9 +37284,9 @@ function _ptListaHtml(){
       '<td><b>'+esc(filmDisplayTitle(c))+'</b>'+_ptExcessoSelo(c)+'<div class="traf-muted">'+esc(stripEvPrefix(c,f.evento))+'</div></td>'+
       '<td>'+(pr?esc(pr.nome||''):'<span class="traf-muted">—</span>')+(ids.length>1?' <span class="traf-muted">+'+(ids.length-1)+'</span>':'')+'</td>'+
       '<td>'+_versoesDoFilme(c).map(function(v){
-        var vd=_ptVD(c,v.codigo),cs=_ptCopiaSt(v);
-        return'<div class="pt-ver-linha">'+(v.exhibition_format?'<b style="font-family:var(--mono);font-size:10px;margin-right:5px;">'+esc(v.exhibition_format)+'</b>':'')+_ptBadge(_PT_COPIA,cs,'copia')+
-          (vd.copia_previsao&&_ptNivel('copia',cs)<2?'<div class="traf-muted">prev. '+esc(_trafBr(vd.copia_previsao))+'</div>':'')+(vd.copia_devolucao?'<div class="traf-muted">dev. '+esc(_trafBr(vd.copia_devolucao))+'</div>':'')+'</div>';
+        var vd=_ptVD(c,v.codigo);
+        return'<div class="pt-ver-linha">'+(v.exhibition_format?'<b style="font-family:var(--mono);font-size:10px;margin-right:5px;">'+esc(v.exhibition_format)+'</b>':'')+_ptBadgeCopia(v)+
+          (vd.copia_previsao&&_ptNivel('ent',_copiaEntrega(v))<2?'<div class="traf-muted">prev. '+esc(_trafBr(vd.copia_previsao))+'</div>':'')+(vd.copia_devolucao?'<div class="traf-muted">dev. '+esc(_trafBr(vd.copia_devolucao))+'</div>':'')+'</div>';
       }).join('')+'</td>'+
       '<td>'+_ptBadge(_PT_INV,d.invoice_status||'nao_solicitado','inv')+'</td>'+
       '<td style="white-space:nowrap;">'+_ptMatDots(d)+'</td>'+
@@ -37234,7 +37323,8 @@ function _ptDetalheHtml(c){
     h+=(multi?'<div class="pt-ver-h">'+esc(_versaoRotulo(v))+(k===c&&versaoNome(v)?' <span class="traf-muted">(principal)</span>':'')+'</div>':'')+
       '<div class="pt-fs">'+
       fld('Formato',_ptDrop(k,'exhibition_format',[['','—']].concat(_PT_FORMATOS),vfmt,can,'_ptSetCopia'))+
-      fld('Status',_ptDrop(k,'status',_copiaStOpts(_ptCopiaSt(v)),_ptCopiaSt(v),can,'_ptSetCopia','copia'))+
+      fld('Entrega',_ptDrop(k,'entrega',_copiaEntOpts(_copiaEntrega(v)),_copiaEntrega(v),can,'_ptSetEntrega','ent'))+
+      fld('Técnico','<div class="traf-muted" style="padding:6px 0;" title="Marcado no Acervo Técnico">'+esc(_copiaTecLabel(_copiaTecnico(v)))+(_ptCopiaSt(v)==='CAIU'?' · CAIU':'')+'</div>')+
       fld('Previsão de chegada',vinp(_ptVPath(c,k,'copia_previsao'),vd.copia_previsao,'date'))+
       fld('Data de devolução',vinp(_ptVPath(c,k,'copia_devolucao'),vd.copia_devolucao,'date'))+'</div>'+
       (vfmt==='Outro'||v.exhibition_format_notes?'<div class="pt-lbl">Obs. do formato</div><input class="pt-in" value="'+esc(v.exhibition_format_notes||'')+'"'+(can?' onchange="_ptSetCopia(\''+vsc+'\',\'exhibition_format_notes\',this.value.trim())"':dis)+'>':'');
@@ -37368,7 +37458,7 @@ function _ptMobLista(q){
   if(!films.length)return'<div class="mob-empty">Nenhum filme.</div>';
   return films.map(function(f){
     var c=f.codigo,d=_ptDoc(c),pr=_ptSources[d.source_principal]||null;
-    var cop=_versoesDoFilme(c).map(function(v){return _ptBadge(_PT_COPIA,_ptCopiaSt(v),'copia');}).join('');
+    var cop=_versoesDoFilme(c).map(function(v){return _ptBadgeCopia(v);}).join('');
     return'<div class="mob-sessao-card" style="padding:10px 14px;cursor:pointer;" onclick="_ptMobAbrir(\''+_trafSafe(c)+'\')">'+
       '<div style="font-size:14px;font-weight:600;color:var(--text);">'+esc(filmDisplayTitle(c))+'</div>'+
       '<div class="traf-muted">'+esc(stripEvPrefix(c,f.evento))+(pr?' · '+esc(pr.nome||''):'')+'</div>'+
@@ -37405,7 +37495,8 @@ function _mobRenderPTFilme(p){
     var k=v.codigo,vd=_ptVD(c,k);
     html+=(multi?'<div class="pt-ver-h">'+esc(_versaoRotulo(v))+'</div>':'')+
       lbl('Formato')+sel(k,'exhibition_format',[['','—']].concat(_PT_FORMATOS),(v.exhibition_format||'').trim(),'_ptSetCopia')+
-      lbl('Status')+sel(k,'status',_copiaStOpts(_ptCopiaSt(v)),_ptCopiaSt(v),'_ptSetCopia','copia')+
+      lbl('Entrega')+sel(k,'entrega',_copiaEntOpts(_copiaEntrega(v)),_copiaEntrega(v),'_ptSetEntrega','ent')+
+      lbl('Técnico')+'<div style="font-size:13px;color:var(--text);padding:3px 0;">'+esc(_copiaTecLabel(_copiaTecnico(v)))+(_ptCopiaSt(v)==='CAIU'?' · CAIU':'')+'</div>'+
       lbl('Previsão de chegada')+data(_ptVPath(c,k,'copia_previsao'),vd.copia_previsao)+
       lbl('Data de devolução')+data(_ptVPath(c,k,'copia_devolucao'),vd.copia_devolucao);
   });

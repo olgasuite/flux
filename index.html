@@ -7813,12 +7813,23 @@ function _dashSetPubMode(m){dashPubMode=m;renderDash();}
 // Expansão de linhas dentro do detalhe de mostra/submostra/programa no bloco Programação do
 // Dashboard (mostra sessões vinculadas ao clicar) — chave 'mostra_ID'/'sub_ID'/'show_ID'.
 var _dashProgRowExpand={};
-function _dashProgToggleRow(key){_dashProgRowExpand[key]=!_dashProgRowExpand[key];renderDash();}
+// Redesenha o Dashboard sem perder a rolagem: a página e as caixas de detalhe (que têm rolagem própria)
+// voltavam ao topo a cada clique, e o item aberto sumia de vista em listas longas (ex.: brasileiros por estado).
+function _dashRenderKeepScroll(){
+  var bodies=document.querySelectorAll('.dash-stat-detail-body'),tops=[];
+  for(var i=0;i<bodies.length;i++)tops.push(bodies[i].scrollTop);
+  var wy=window.scrollY;
+  renderDash();
+  var nb=document.querySelectorAll('.dash-stat-detail-body');
+  for(var j=0;j<nb.length&&j<tops.length;j++)nb[j].scrollTop=tops[j];
+  window.scrollTo(window.scrollX,wy);
+}
+function _dashProgToggleRow(key){_dashProgRowExpand[key]=!_dashProgRowExpand[key];_dashRenderKeepScroll();}
 // Filtro por valor de acessibilidade nos cards de sessões acessíveis. Os valores são os que estão
 // preenchidos nas cópias das sessões mostradas (accessibility_features), do jeito que foram escritos,
 // separados por vírgula, ponto e vírgula, barra ou quebra de linha; maiúscula/minúscula não separa valores.
 var _dashAcessFiltro='';
-function _dashSetAcessFiltro(v){_dashAcessFiltro=_dashAcessFiltro===v?'':v;renderDash();}
+function _dashSetAcessFiltro(v){_dashAcessFiltro=_dashAcessFiltro===v?'':v;_dashRenderKeepScroll();}
 var _acessGrafia={}; // valor em minúsculas → primeira grafia vista, para "LSE" e "lse" contarem juntos
 function _dashSessAcessTipos(s){
   var out=[];
@@ -21909,7 +21920,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 07/12/2026 às 01:21';
+  var sysUpdate='última atualização do sistema · 07/12/2026 às 11:25';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -33101,7 +33112,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 07/12/2026 às 01:21</span></div>
+<div id="page-footer"><span>última atualização · 07/12/2026 às 11:25</span></div>
 
 </div>
 

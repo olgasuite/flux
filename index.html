@@ -22003,7 +22003,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 07/12/2026 às 14:47';
+  var sysUpdate='última atualização do sistema · 07/12/2026 às 14:49';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -25361,10 +25361,10 @@ var _EQUIPE_RESTRICOES=[
   {k:'sessoes.somente_vinhetas',label:'Sessões · Edição restrita a vinhetas (sem criar, duplicar, deletar)'},
   {k:'acervo.sem_catalogo',label:'Acervo Técnico · Ocultar botão "Ver nos Selecionados"'},
   {k:'versoes.sem_criar',label:'Versões de cópia · BLOQUEAR "+ Nova versão" (Acervo Técnico, Projeção, Selecionados e Print Traffic)'},
-  {k:'catalogo.tmdb',label:'Base de Filmes · Selecionados · Ocultar importação do TMDB'},
+  {k:'catalogo.tmdb',label:'Base de Filmes · Curadoria e Selecionados · Ocultar importação do TMDB'},
   {k:'catalogo.batch_delete',label:'Base de Filmes · Selecionados · Ocultar botão "Excluir selecionados"'},
   {k:'catalogo.filmfreeway',label:'Base de Filmes · Selecionados · Ocultar bloco Curta Cinema'},
-  {k:'catalogo.cinemateca',label:'Base de Filmes · Selecionados · Ocultar botão "Filmografia Brasileira"'},
+  {k:'catalogo.cinemateca',label:'Base de Filmes · Curadoria e Selecionados · Ocultar importação da Filmografia Brasileira'},
   {k:'catalogo.triagem',label:'Base de Filmes · Selecionados · Ocultar botão "Importar da Curadoria/Seleção"'},
   {k:'catalogo.cadastro_lote',label:'Base de Filmes · Selecionados · Ocultar botão "+ Múltiplos filmes"'},
   {k:'catalogo.exportar_especial',label:'Base de Filmes · Selecionados · Ocultar botão "Exportar especial"'},
@@ -28034,7 +28034,7 @@ function _catCreateBusca(fonte){
   var val=function(i){return((document.getElementById(i)||{value:''}).value||'').trim();};
   var dir=catGetTags('director');
   _openFilmBusca(null,fonte,null,{
-    q:val('catf_title_pt')||val('catf_original_title')||val('catf_system_name'),
+    q:val('catf_title_pt')||val('catf_original_title')||val('catf_system_name')||val('catf_tr_system_name'),
     ano:val('catf_year'),
     dir:dir&&dir.length?dir.join(', '):'',
     onPick:function(f,idVal,c){
@@ -33195,7 +33195,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 07/12/2026 às 14:47</span></div>
+<div id="page-footer"><span>última atualização · 07/12/2026 às 14:49</span></div>
 
 </div>
 
@@ -36522,7 +36522,7 @@ function _trCreateEvChange(){
   if(inp&&!inp.dataset.userModified)inp.value=_trSuggestCode(ev);
 }
 
-/* ── campos completos da Curadoria (07/12/2026): mesmos campos dos Selecionados, exceto TMDB/Cinemateca ── */
+/* ── campos completos da Curadoria: mesmos campos dos Selecionados; na criação, também importa do TMDB/Filmografia Brasileira ── */
 var _TR_FORMATOS=['DCP','arquivo','35mm','16mm','Super 8mm','HDCAM','Outro'];
 function _trRatingSel(v){return'<select class="cat-input" id="catf_content_rating"><option value="">—</option>'+['L','10','12','14','16','18'].map(function(r){return'<option value="'+r+'"'+(v===r?' selected':'')+'>'+r+'</option>';}).join('')+'</select>';}
 function _trFormatoSel(v){
@@ -36621,6 +36621,9 @@ function openTriagemCreate(){
     +catFld('Código *','<div style="display:flex;gap:4px;align-items:center;"><span id="catf_tr_code_prefix" style="font-family:var(--mono);font-size:11px;color:var(--text-muted);white-space:nowrap;flex-shrink:0;">'+esc(_trEvPadrao)+'</span>'
       +'<input class="cat-input" id="catf_tr_code" value="'+esc(_trSuggestCode(_trEvPadrao))+'" oninput="this.dataset.userModified=\'1\'"></div>')
     +catFld('Nome no sistema *','<input class="cat-input" id="catf_tr_system_name" placeholder="Nome interno">')
+    // mesmos campos de importação da criação nos Selecionados: o ⌕ Buscar só preenche o ID; os dados entram ao criar
+    +(!window._olgaHasRestricao('catalogo.tmdb')?catFld('ID no TMDB <span style="font-weight:400;opacity:0.6;">(opcional)</span>',_catCreateIdFld('tmdb','catf_tmdb_id','Ex: 155 · preenche títulos, direção, sinopse, gênero e país automaticamente')):'')
+    +(!window._olgaHasRestricao('catalogo.cinemateca')?catFld('ID na Filmografia Brasileira <span style="font-weight:400;opacity:0.6;">(opcional)</span>',_catCreateIdFld('cin','catf_cinemateca_id','Ex: 036372 · preenche dados da Filmografia Brasileira automaticamente')):'')
   );
   html+=catBlock('Títulos',
     catFld('Título em português',catInp('title_pt',''))
@@ -36642,6 +36645,41 @@ function openTriagemCreate(){
   if(typeof lucide!=='undefined')lucide.createIcons();
 }
 
+// Criação na Curadoria: importa do TMDB e/ou da Filmografia Brasileira (IDs dos campos catf_tmdb_id /
+// catf_cinemateca_id) e preenche SÓ o que ficou vazio no formulário — o que o usuário digitou vale.
+// Mesma ordem e mesmos avisos da criação nos Selecionados. Devolve avisos de falha (texto curto).
+async function _criaPreencherDeFontes(d,msg){
+  var avisos=[];
+  function vazio(v){return v==null||v===''||v===0||(Array.isArray(v)&&!v.length);}
+  function junta(src){
+    Object.keys(src||{}).forEach(function(k){
+      var v=src[k];if(vazio(v))return;
+      if(k==='crew'&&typeof v==='object'&&!Array.isArray(v)){
+        d.crew=d.crew||{};
+        Object.keys(v).forEach(function(c){if(!vazio(v[c])&&vazio(d.crew[c]))d.crew[c]=c==='cast'?v[c].slice(0,5):v[c];});
+        return;
+      }
+      if(vazio(d[k]))d[k]=v;
+    });
+  }
+  function val(id){return((document.getElementById(id)||{value:''}).value||'').trim();}
+  var tm=val('catf_tmdb_id'),ci=val('catf_cinemateca_id');
+  if(tm&&!confirm(_TMDB_DISCLAIMER))tm='';
+  if(tm){
+    if(msg){msg.className='cat-msg';msg.textContent='Buscando dados no TMDB…';}
+    try{junta(await fetchTMDBMovie(tm));}catch(e){console.warn('TMDB:',e);avisos.push('TMDB não respondeu');}
+  }
+  if(ci&&!confirm(_CIN_DISCLAIMER))ci='';
+  if(ci){
+    if(msg){msg.className='cat-msg';msg.textContent='Buscando dados na Filmografia Brasileira…';}
+    try{
+      var r=await fetch(_CINEMATECA_FN+'?id='+encodeURIComponent(ci));var j=await r.json();
+      if(!r.ok)throw new Error(j&&j.error||('HTTP '+r.status));
+      junta(_cinToCatalog(j));d.cinemateca_raw=j;
+    }catch(e){console.warn('Cinemateca:',e);avisos.push('Filmografia Brasileira não respondeu');}
+  }
+  return avisos;
+}
 async function doCreateTriagemFilm(){
   var msg=document.getElementById('trSaveMsg');
   if(msg){msg.className='cat-msg';msg.textContent='Validando…';}
@@ -36659,11 +36697,13 @@ async function doCreateTriagemFilm(){
     festival_code:code,system_name:systemName,evento:ev,
     selecao:'',import_source:'manual',import_raw:null,importado_catalogo:false
   });
+  var _avisosFonte=await _criaPreencherDeFontes(data,msg);
+  if(msg){msg.className='cat-msg';msg.textContent='Salvando…';}
   try{
     await window._olgaTriagem.save(code,data);
     triagemFilmesMap[code]=data;
     _triagemCode=code;_triagemView='detail';_triagemEditing=false;
-    if(msg){msg.className='cat-msg ok';msg.textContent='Criado ✓';}
+    if(msg){msg.className='cat-msg ok';msg.textContent='Criado ✓'+(_avisosFonte.length?' · '+_avisosFonte.join(' · '):'');}
     setTimeout(function(){renderTriagemDetail();},500);
   }catch(e){if(msg){msg.className='cat-msg err';msg.textContent='Erro: '+e.message;}}
 }

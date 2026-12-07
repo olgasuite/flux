@@ -21897,7 +21897,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 07/12/2026 às 00:43';
+  var sysUpdate='última atualização do sistema · 07/12/2026 às 00:48';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -33068,7 +33068,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 07/12/2026 às 00:43</span></div>
+<div id="page-footer"><span>última atualização · 07/12/2026 às 00:48</span></div>
 
 </div>
 
@@ -36031,6 +36031,7 @@ function renderTriagemDetail(){
   if(_triagemEditing){
     html+=catBlock('Identificação',
       catFld('Código',esc(_triagemCode))
+      +catFld('Evento','<select class="cat-input" id="catf_tr_evento">'+_trEvOpts(meta.evento||'')+'</select>')
       +catFld('Nome no sistema','<input class="cat-input" id="catf_system_name" value="'+esc(meta.system_name||'')+'">')
       +catFld('Título em português',catInp('title_pt',meta.title_pt||''))
       +'<div class="cat-grid">'+catFld('Título original',catInp('original_title',meta.original_title||''))+catFld('Título em inglês',catInp('english_title',meta.english_title||''))+'</div>'
@@ -36334,6 +36335,7 @@ async function doSaveTriagemFilm(){
     var orig=_triagemOriginalData||{};
     var patch={
       festival_code:_triagemCode,
+      evento:(document.getElementById('catf_tr_evento')?document.getElementById('catf_tr_evento').value:(orig.evento||'')),
       system_name:gv('system_name'),
       title_pt:gv('title_pt'),original_title:gv('original_title'),english_title:gv('english_title'),
       film_type:gv('film_type'),original_language:gv('original_language'),
@@ -36403,17 +36405,44 @@ async function deleteTriagemFilm(codigo){
   }catch(e){alert('Erro ao excluir: '+e.message);}
 }
 
+/* ── evento do filme na Curadoria (07/12/2026): obrigatório para chegar aos Selecionados ── */
+function _trEvOpts(cur){
+  var evs=Object.keys(eventColors).filter(function(e){return activeEventsTriagem.has(e);});
+  if(cur&&evs.indexOf(cur)<0)evs.unshift(cur);
+  return'<option value="">— selecionar —</option>'+evs.map(function(e){return'<option value="'+esc(e)+'"'+(cur===e?' selected':'')+'>'+esc(e)+'</option>';}).join('');
+}
+// próximo código livre do evento, olhando Selecionados, cópias e Curadoria (sugestão: pode ser editado)
+function _trSuggestCode(ev){
+  if(!ev)return'';
+  var maxN=0;
+  function conta(cod){if(!cod||cod.indexOf(ev)!==0)return;var n=parseInt(cod.slice(ev.length),10);if(!isNaN(n)&&n>maxN)maxN=n;}
+  Object.keys(catalogoFilmesMap||{}).forEach(conta);Object.keys(filmesMap||{}).forEach(conta);Object.keys(triagemFilmesMap||{}).forEach(conta);
+  var n=maxN+1;
+  while(filmesMap[ev+String(n).padStart(5,'0')]||catalogoFilmesMap[ev+String(n).padStart(5,'0')]||triagemFilmesMap[ev+String(n).padStart(5,'0')]){n++;}
+  return String(n).padStart(5,'0');
+}
+function _trCreateEvChange(){
+  var ev=(document.getElementById('catf_tr_evento')||{value:''}).value||'';
+  var pfx=document.getElementById('catf_tr_code_prefix');if(pfx)pfx.textContent=ev;
+  var inp=document.getElementById('catf_tr_code');
+  if(inp&&!inp.dataset.userModified)inp.value=_trSuggestCode(ev);
+}
+
 /* ── criação ── */
 function openTriagemCreate(){
   _triagemView='create';_triagemCode=null;_triagemEditing=false;
   if(!_browserNav)history.pushState({olga:'triagem',trView:'create'},'');
   var cont=document.getElementById('triagem-container');if(!cont)return;
+  var _trEvAtivos=Object.keys(eventColors).filter(function(e){return activeEventsTriagem.has(e);});
+  var _trEvPadrao=(typeof _evPadrao==='function'?_evPadrao('',_trEvAtivos):'')||'';
   var html='<div class="cat-detail">';
   html+='<button class="cat-back" onclick="renderTriagem()">← Curadoria/Seleção</button>';
   html+='<div class="cat-actions"><span class="cat-msg" id="trSaveMsg"></span><button class="cat-cancel-btn" onclick="renderTriagem()">Cancelar</button><button class="cat-save-btn" onclick="doCreateTriagemFilm()">Criar</button></div>';
   html+='<div class="cat-header"><div class="cat-header-code">Novo filme (Triagem)</div></div>';
   html+=catBlock('Identificação',
-    catFld('Código *','<input class="cat-input" id="catf_tr_code" placeholder="Ex: TR00001">')
+    catFld('Evento *','<select class="cat-input" id="catf_tr_evento" onchange="_trCreateEvChange()">'+_trEvOpts(_trEvPadrao)+'</select>')
+    +catFld('Código *','<div style="display:flex;gap:4px;align-items:center;"><span id="catf_tr_code_prefix" style="font-family:var(--mono);font-size:11px;color:var(--text-muted);white-space:nowrap;flex-shrink:0;">'+esc(_trEvPadrao)+'</span>'
+      +'<input class="cat-input" id="catf_tr_code" value="'+esc(_trSuggestCode(_trEvPadrao))+'" oninput="this.dataset.userModified=\'1\'"></div>')
     +catFld('Nome no sistema *','<input class="cat-input" id="catf_tr_system_name" placeholder="Nome interno">')
   );
   html+=catBlock('Títulos',
@@ -36436,15 +36465,19 @@ function openTriagemCreate(){
 async function doCreateTriagemFilm(){
   var msg=document.getElementById('trSaveMsg');
   if(msg){msg.className='cat-msg';msg.textContent='Validando…';}
+  var ev=((document.getElementById('catf_tr_evento')||{value:''}).value||'').trim();
   var code=(document.getElementById('catf_tr_code')||{value:''}).value.trim();
   var systemName=(document.getElementById('catf_tr_system_name')||{value:''}).value.trim();
+  if(!ev){if(msg){msg.className='cat-msg err';msg.textContent='Evento obrigatório.';}return;}
   if(!code){if(msg){msg.className='cat-msg err';msg.textContent='Código obrigatório.';}return;}
+  if(code.indexOf(ev)!==0)code=ev+code;
+  if(catalogoFilmesMap[code]||filmesMap[code]){if(msg){msg.className='cat-msg err';msg.textContent='Código já utilizado nos Selecionados.';}return;}
   if(!systemName){if(msg){msg.className='cat-msg err';msg.textContent='Nome no sistema obrigatório.';}return;}
   if(triagemFilmesMap[code]){if(msg){msg.className='cat-msg err';msg.textContent='Código já utilizado.';}return;}
   if(msg){msg.className='cat-msg';msg.textContent='Salvando…';}
   function gv(id){var el=document.getElementById('catf_'+id);return el?(el.value||'').trim():'';}
   var data={
-    festival_code:code,system_name:systemName,
+    festival_code:code,system_name:systemName,evento:ev,
     title_pt:gv('title_pt'),original_title:gv('original_title'),english_title:gv('english_title'),
     film_type:gv('film_type'),original_language:gv('original_language'),
     contact_email:gv('contact_email'),year:parseInt(gv('year'))||null,
@@ -36574,15 +36607,18 @@ function _progRetiradosAviso(ev){
 async function importarDaTriagem(){
   if(!window._olgaTriagem){alert('API de Curadoria/Seleção não disponível.');return;}
   if(!window._olgaCatalogo){alert('API dos Selecionados não disponível.');return;}
+  var semEvento=[];
   var candidatos=Object.values(triagemFilmesMap).filter(function(m){
     if(!_selEhSelecionado(m.selecao))return false;
     if(m.importado_catalogo)return false;
     if(catalogoFilmesMap[m.festival_code])return false;
-    if(m.evento&&!activeEventsCatalogo.has(m.evento))return false;
+    if(!m.evento){semEvento.push(m);return false;}
+    if(!activeEventsCatalogo.has(m.evento))return false;
     return true;
   });
-  if(!candidatos.length){alert('Nenhum filme novo com situação Selecionado para importar.\n\n(Filmes já existentes nos Selecionados são ignorados automaticamente.)');return;}
-  if(!confirm('Importar '+candidatos.length+' filme'+(candidatos.length!==1?'s':'')+' com situação Selecionado para os Selecionados?\n\nFilmes já existentes serão ignorados.'))return;
+  var avisoSemEv=semEvento.length?'\n\nSem evento (não importados — escolha o evento na ficha da Curadoria/Seleção):\n'+semEvento.slice(0,10).map(function(m){return'  • '+(triagemDisplayTitle(m.festival_code)||m.festival_code);}).join('\n')+(semEvento.length>10?'\n  … e mais '+(semEvento.length-10):''):'';
+  if(!candidatos.length){alert('Nenhum filme novo com situação Selecionado para importar.\n\n(Filmes já existentes nos Selecionados são ignorados automaticamente.)'+avisoSemEv);return;}
+  if(!confirm('Importar '+candidatos.length+' filme'+(candidatos.length!==1?'s':'')+' com situação Selecionado para os Selecionados?\n\nFilmes já existentes serão ignorados.'+avisoSemEv))return;
   var ok=0,erros=[];
   for(var i=0;i<candidatos.length;i++){
     var m=candidatos[i];

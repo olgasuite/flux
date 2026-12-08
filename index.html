@@ -22149,7 +22149,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 08/12/2026 às 15:38';
+  var sysUpdate='última atualização do sistema · 08/12/2026 às 16:04';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -25640,27 +25640,83 @@ function _eqPeSync(d,t){
   });
   return mudou?novo:null;
 }
+// Linha de papel por evento: x = {ev, tpl: ''|'__viewer'|'__editor'|'__custom'|slug, custom, orig, aberto, vazio}
+var _PE_GEN={'__viewer':{role:'viewer',nome:'Viewer (só vê)'},'__editor':{role:'editor',nome:'Editor (edita tudo)'}};
+function _peLinhaDe(ev,e){
+  if(!e)return {ev:ev,tpl:'',custom:null,orig:null};
+  if(e.role_template==='personalizado')return {ev:ev,tpl:'__custom',custom:{role:e.role||'viewer',modulos:e.modulos||[],modulos_edicao:e.modulos_edicao||[],restricoes:e.restricoes||[]},orig:e};
+  return {ev:ev,tpl:e.role_template||'',custom:null,orig:e};
+}
+function _peBase(x){
+  if(x.tpl==='__custom'&&x.custom)return x.custom;
+  if(_PE_GEN[x.tpl])return {role:_PE_GEN[x.tpl].role,modulos:[],modulos_edicao:[],restricoes:[]};
+  var t=_equipeTemplates.find(function(t){return t.id===x.tpl;});
+  if(t)return {role:t.data.role||'editor',modulos:t.data.modulos||[],modulos_edicao:t.data.modulos_edicao||[],restricoes:t.data.restricoes||[]};
+  if(x.orig)return {role:x.orig.role||'viewer',modulos:x.orig.modulos||[],modulos_edicao:x.orig.modulos_edicao||[],restricoes:x.orig.restricoes||[]};
+  return {role:'viewer',modulos:[],modulos_edicao:[],restricoes:[]};
+}
+// guarda o que está marcado nos blocos "personalizar" abertos (antes de redesenhar)
+function _peCapturar(){
+  (window._equipePeArr||[]).forEach(function(x,i){
+    var rs=document.getElementById('pe'+i+'_role');
+    if(!x.aberto||!rs||!document.getElementById('pe'+i+'_perms'))return;
+    var pm=_eqPermsRead('pe'+i),role=rs.value;
+    x.custom={role:role,modulos:pm.modulos,modulos_edicao:role==='editor'?pm.modulos_edicao:[],restricoes:pm.restricoes,_pm:pm};
+  });
+}
+// devolve a entrada de por_evento, null (sem papel) ou {erro}
+function _peEntrada(x){
+  if(!x.tpl)return null;
+  if(x.tpl==='__custom'){
+    var c=x.custom||_peBase(x);
+    if(c._pm){var er=_eqPermsErro(c._pm,c.role);if(er)return {erro:er};}
+    return {role:c.role,modulos:c.modulos||[],modulos_edicao:c.role==='editor'?(c.modulos_edicao||[]):[],restricoes:c.restricoes||[],role_template:'personalizado',role_template_nome:'Personalizado ('+c.role+')'};
+  }
+  if(_PE_GEN[x.tpl]){var g=_PE_GEN[x.tpl];return {role:g.role,modulos:[],modulos_edicao:[],restricoes:[],role_template:x.tpl,role_template_nome:g.nome};}
+  var t=_equipeTemplates.find(function(t){return t.id===x.tpl;});
+  if(t)return _eqPeDoTemplate(t);
+  return x.orig||null;
+}
+function _pePapelNome(e){return e?(e.role_template_nome||e.role||'?'):'—';}
 function _eqPeRender(){
-  var el=document.getElementById('eq_pe_list');if(!el)return;
+  var c=window._peCtx||{cont:'eq_pe_list',o:{}},o=c.o||{};
+  var el=document.getElementById(c.cont);if(!el)return;
   var arr=window._equipePeArr||[];
   var evs=Object.keys(eventColors||{}).sort(function(a,b){return a.localeCompare(b,'pt-BR');});
   var sel='font-family:var(--mono);font-size:11px;background:var(--surface2);color:var(--text);border:1px solid var(--border2);padding:5px 8px;';
+  var btn='background:none;border:1px solid var(--border);color:var(--text-muted);cursor:pointer;font-family:var(--mono);font-size:9px;padding:5px 8px;white-space:nowrap;';
   el.innerHTML=arr.length?arr.map(function(x,i){
-    var evOpts='<option value="">— evento —</option>'+evs.concat(x.ev&&evs.indexOf(x.ev)===-1?[x.ev]:[]).map(function(e){return '<option value="'+esc(e)+'"'+(e===x.ev?' selected':'')+'>'+esc(e)+'</option>';}).join('');
-    var tOk=_equipeTemplates.some(function(t){return t.id===x.tpl;});
-    var tOpts='<option value="">— template —</option>'+_equipeTemplates.map(function(t){return '<option value="'+esc(t.id)+'"'+(t.id===x.tpl?' selected':'')+'>'+esc(t.data.nome||t.id)+' ('+esc(t.data.role||'editor')+')</option>';}).join('')+
-      (x.tpl&&!tOk?'<option value="'+esc(x.tpl)+'" selected>'+esc(x.tpl)+' (template removido: mantém o atual)</option>':'');
-    return '<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">'+
-      '<select onchange="_eqPeSet('+i+',\'ev\',this.value)" style="'+sel+'width:130px;">'+evOpts+'</select>'+
+    var evHtml=o.evFixo?'<span style="font-family:var(--mono);font-size:11px;color:var(--accent);width:110px;flex-shrink:0;">'+esc(x.ev)+'</span>':
+      '<select onchange="_eqPeSet('+i+',this.value)" style="'+sel+'width:130px;">'+'<option value="">— evento —</option>'+evs.concat(x.ev&&evs.indexOf(x.ev)===-1?[x.ev]:[]).map(function(e){return '<option value="'+esc(e)+'"'+(e===x.ev?' selected':'')+'>'+esc(e)+'</option>';}).join('')+'</select>';
+    var tpls=_equipeTemplates.filter(function(t){return !o.semAdmin||(t.data.role||'editor')!=='admin';});
+    var opts='<option value="">'+esc(x.vazio||'— escolha o papel —')+'</option>'+
+      '<optgroup label="Genéricos">'+Object.keys(_PE_GEN).map(function(k){return '<option value="'+k+'"'+(x.tpl===k?' selected':'')+'>'+_PE_GEN[k].nome+'</option>';}).join('')+'</optgroup>'+
+      '<optgroup label="Templates">'+tpls.map(function(t){return '<option value="'+esc(t.id)+'"'+(t.id===x.tpl?' selected':'')+'>'+esc(t.data.nome||t.id)+' ('+esc(t.data.role||'editor')+')</option>';}).join('')+'</optgroup>'+
+      (x.tpl==='__custom'?'<option value="__custom" selected>Personalizado</option>':'')+
+      (x.tpl&&x.tpl!=='__custom'&&!_PE_GEN[x.tpl]&&!tpls.some(function(t){return t.id===x.tpl;})?'<option value="'+esc(x.tpl)+'" selected>'+esc(_pePapelNome(x.orig))+' (mantém o atual)</option>':'');
+    var base=x.aberto?_peBase(x):null;
+    return '<div style="margin-bottom:6px;"><div style="display:flex;gap:6px;align-items:center;">'+evHtml+
       '<span style="font-family:var(--mono);font-size:10px;color:var(--text-muted);">→</span>'+
-      '<select onchange="_eqPeSet('+i+',\'tpl\',this.value)" style="'+sel+'flex:1;min-width:0;">'+tOpts+'</select>'+
-      '<button type="button" onclick="_eqPeDel('+i+')" title="Tirar este papel" style="background:none;border:1px solid var(--border);color:var(--text-muted);cursor:pointer;font-size:13px;line-height:1;padding:4px 8px;">×</button>'+
+      '<select onchange="_peEscolher('+i+',this.value)" style="'+sel+'flex:1;min-width:0;">'+opts+'</select>'+
+      (x.tpl?'<button type="button" onclick="_pePersonalizar('+i+')" style="'+btn+(x.aberto?'color:var(--accent);border-color:var(--accent);':'')+'" title="Ajustar as permissões só desta pessoa neste evento">'+(x.aberto?'fechar ▴':'personalizar ▾')+'</button>':'')+
+      (o.podeTirar!==false?'<button type="button" onclick="_eqPeDel('+i+')" title="Tirar este papel" style="'+btn+'font-size:13px;line-height:1;">×</button>':'')+
+    '</div>'+
+    (x.aberto?'<div style="margin:6px 0 12px 16px;padding:8px 10px;border-left:2px solid var(--accent);">'+
+      '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;font-family:var(--mono);font-size:10px;color:var(--text-dim);">Papel em '+esc(x.ev||'este evento')+':'+
+      '<select id="pe'+i+'_role" onchange="_eqpRole(\'pe'+i+'\',this.value)" style="'+sel+'">'+['viewer','editor'].map(function(r){return '<option value="'+r+'"'+(base.role===r?' selected':'')+'>'+r+'</option>';}).join('')+'</select></div>'+
+      _eqPermsHtml('pe'+i,base,base.role)+'</div>':'')+
     '</div>';
-  }).join(''):'<div style="font-family:var(--mono);font-size:10px;color:var(--text-muted);margin-bottom:6px;">Nenhum: o papel acima vale em todos os eventos da pessoa.</div>';
+  }).join(''):'<div style="font-family:var(--mono);font-size:10px;color:var(--text-muted);margin-bottom:6px;">'+esc(o.vazioLista||'Nenhum: o papel padrão vale em todos os eventos da pessoa.')+'</div>';
 }
-window._eqPeAdd=function(){(window._equipePeArr=window._equipePeArr||[]).push({ev:'',tpl:''});_eqPeRender();};
-window._eqPeSet=function(i,campo,v){window._equipePeArr[i][campo]=v;};
-window._eqPeDel=function(i){window._equipePeArr.splice(i,1);_eqPeRender();};
+window._peEscolher=function(i,v){_peCapturar();var x=window._equipePeArr[i];x.tpl=v;if(v!=='__custom'){x.custom=null;x.aberto=false;}_eqPeRender();};
+window._pePersonalizar=function(i){
+  _peCapturar();var x=window._equipePeArr[i];
+  if(!x.aberto){x.custom=_peBase(x);x.tpl='__custom';x.aberto=true;}else x.aberto=false;
+  _eqPeRender();
+};
+window._eqPeAdd=function(){_peCapturar();(window._equipePeArr=window._equipePeArr||[]).push({ev:'',tpl:'',custom:null,orig:null});_eqPeRender();};
+window._eqPeSet=function(i,v){window._equipePeArr[i].ev=v;};
+window._eqPeDel=function(i){_peCapturar();window._equipePeArr.splice(i,1);_eqPeRender();};
 // No formulário do usuário: escolher template preenche papel e permissões
 window._eqTplEscolher=function(slug){
   var t=_equipeTemplates.find(function(x){return x.id===slug;});
@@ -25753,35 +25809,43 @@ function _renderEquipeAdminEvento(el,countEl){
 // formulário restrito: nome + papel em cada evento que ele administra
 window._openEquipeFormEv=function(id){
   window._eqModoEv=true;
-  var u=id?_equipeUsers.find(function(x){return x.id===id;}):null;
-  var d=u?u.data:{};
-  _equipeEditId=id;
-  var meus=_eqMeusEventos(),pe=d.por_evento||{};
-  var tpls=_equipeTemplates.filter(function(t){return (t.data.role||'editor')!=='admin';});
-  var sel='font-family:var(--mono);font-size:11px;background:var(--surface2);color:var(--text);border:1px solid var(--border2);padding:5px 8px;';
-  var linhas=meus.map(function(ev){
-    var cur=pe[ev]?(pe[ev].role_template||''):'';
-    var padrao=!pe[ev]&&(d.eventos||[]).indexOf(ev)!==-1;
-    var semLista=u&&!(d.eventos&&d.eventos.length);
-    return '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">'+
-      '<span style="font-family:var(--mono);font-size:11px;color:var(--accent);width:110px;">'+esc(ev)+'</span>'+
-      '<select class="eqev-tpl" data-ev="'+esc(ev)+'" style="'+sel+'flex:1;min-width:0;">'+
-        '<option value="">'+(padrao?'— papel padrão da pessoa —':(semLista?'— papel padrão da pessoa (vale em todos os eventos) —':'— sem acesso a este evento —'))+'</option>'+
-        tpls.map(function(t){return '<option value="'+esc(t.id)+'"'+(t.id===cur?' selected':'')+'>'+esc(t.data.nome||t.id)+' ('+esc(t.data.role||'editor')+')</option>';}).join('')+
-        (cur&&!tpls.some(function(t){return t.id===cur;})?'<option value="'+esc(cur)+'" selected>'+esc(pe[ev].role_template_nome||cur)+' (mantém o atual)</option>':'')+
-      '</select></div>';
-  }).join('');
-  var outros=Object.keys(pe).filter(function(ev){return meus.indexOf(ev)===-1;});
+  _equipeEditIdDaLista=!!id;
+  _equipeEditId=id||null;
+  _eqEvMontar(id?_equipeUsers.find(function(x){return x.id===id;}):null,id||'');
   document.getElementById('equipeModalTitle').textContent=id?'Editar · '+id:'Adicionar pessoa';
   document.getElementById('equipeModalErr').style.display='none';
-  document.getElementById('equipeModalBody').innerHTML=
-    _eqField('Email','<input id="eq_email" type="email" value="'+esc(id||'')+'" placeholder="email@exemplo.com" '+(id?'readonly style="'+_eqInpStyle()+'opacity:0.5;cursor:not-allowed;"':'style="'+_eqInpStyle()+'"')+'>')+
-    _eqField('Nome de exibição','<input id="eq_name" value="'+esc(d.name||'')+'" placeholder="Nome completo" style="'+_eqInpStyle()+'">')+
-    _eqSep('Papel nos seus eventos')+
-    '<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);margin-bottom:8px;line-height:1.5;">Escolha um template para cada evento em que a pessoa trabalha. Deixe em branco para não mexer.</div>'+
-    linhas+
-    (outros.length?'<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);margin-top:10px;">Papéis em outros eventos (só o administrador principal muda): '+outros.map(function(ev){return esc(ev)+' → '+esc(pe[ev].role_template_nome||pe[ev].role||'?');}).join(' · ')+'</div>':'');
   document.getElementById('equipeModal').style.display='block';
+};
+// monta o formulário para a pessoa u (ou nova, com o e-mail digitado)
+function _eqEvMontar(u,email){
+  var d=u?u.data:{},meus=_eqMeusEventos(),pe=d.por_evento||{};
+  var semLista=u&&!(d.eventos&&d.eventos.length);
+  window._equipePeArr=meus.map(function(ev){
+    var x=_peLinhaDe(ev,pe[ev]);
+    x.vazio=!u?'— sem acesso a este evento —':((d.eventos||[]).indexOf(ev)!==-1||semLista?'— papel padrão da pessoa ('+(d.role_template_nome||d.role||'?')+') —':'— sem acesso a este evento —');
+    return x;
+  });
+  window._peCtx={cont:'eqev_list',o:{evFixo:true,semAdmin:true,podeTirar:false}};
+  var outros=Object.keys(pe).filter(function(ev){return meus.indexOf(ev)===-1;});
+  var existe=!!u&&!_equipeEditIdDaLista;
+  var ro='style="'+_eqInpStyle()+'opacity:0.6;cursor:not-allowed;"';
+  document.getElementById('equipeModalBody').innerHTML=
+    _eqField('Email','<input id="eq_email" type="email" value="'+esc(email||'')+'" placeholder="email@exemplo.com" '+(_equipeEditIdDaLista?'readonly '+ro:'onchange="_eqEvEmail()" style="'+_eqInpStyle()+'"')+'>'+
+      (u&&!_equipeEditIdDaLista?'<div style="font-family:var(--mono);font-size:9px;color:var(--ok);margin-top:4px;">Essa pessoa já tem cadastro no Flux. O papel escolhido abaixo vale só nos seus eventos; o resto do cadastro dela não muda.</div>':''))+
+    _eqField('Nome de exibição','<input id="eq_name" value="'+esc(d.name||'')+'" placeholder="Nome completo" '+(u?'readonly '+ro:'style="'+_eqInpStyle()+'"')+'>')+
+    (d.role==='admin'?'<div style="font-family:var(--mono);font-size:10px;color:var(--warn);margin-bottom:12px;">É administrador principal: já tem acesso a tudo.</div>':
+    _eqSep('Papel nos seus eventos')+
+    '<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);margin-bottom:8px;line-height:1.5;">Para cada evento: um papel genérico (viewer ou editor), um template ou "personalizar" para ajustar as permissões só desta pessoa.</div>'+
+    '<div id="eqev_list"></div>'+
+    (outros.length?'<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);margin-top:10px;">Papéis em outros eventos (só o administrador principal muda): '+outros.map(function(ev){return esc(ev)+' → '+esc(_pePapelNome(pe[ev]));}).join(' · ')+'</div>':''));
+  _eqPeRender();
+}
+var _equipeEditIdDaLista=false;
+window._eqEvEmail=function(){
+  var email=(document.getElementById('eq_email').value||'').trim().toLowerCase();
+  var u=_equipeUsers.find(function(x){return x.id===email;});
+  _equipeEditId=u?u.id:null;
+  _eqEvMontar(u||null,email);
 };
 async function saveEquipeUserEv(){
   var errEl=document.getElementById('equipeModalErr'),btn=document.getElementById('equipeModalSave');
@@ -25789,18 +25853,21 @@ async function saveEquipeUserEv(){
   errEl.style.display='none';
   var email=(document.getElementById('eq_email').value||'').trim().toLowerCase();
   if(!email||email.indexOf('@')===-1)return fail('Email inválido.');
-  var u=_equipeEditId?_equipeUsers.find(function(x){return x.id===_equipeEditId;}):_equipeUsers.find(function(x){return x.id===email;});
-  if(!_equipeEditId&&u)return fail('Essa pessoa já está cadastrada: use "editar" na lista (se ela não aparece, fale com o administrador principal).');
+  var u=_equipeUsers.find(function(x){return x.id===(_equipeEditId||email);});
   var d=u?u.data:{},meus=_eqMeusEventos();
-  var pe=Object.assign({},d.por_evento||{}),resumo=[];
-  var antes=function(ev){return d.por_evento&&d.por_evento[ev]?(d.por_evento[ev].role_template_nome||d.por_evento[ev].role):'';};
-  document.querySelectorAll('.eqev-tpl').forEach(function(sel){
-    var ev=sel.dataset.ev,slug=sel.value,t=_equipeTemplates.find(function(x){return x.id===slug;});
-    if(slug&&t)pe[ev]=_eqPeDoTemplate(t);
-    else if(!slug)delete pe[ev];
-    var depois=pe[ev]?(pe[ev].role_template_nome||pe[ev].role):'';
-    if(antes(ev)!==depois)resumo.push(ev+': '+(antes(ev)||'—')+' → '+(depois||'—'));
+  if(d.role==='admin')return fail('É administrador principal: não precisa de papel no evento.');
+  _peCapturar();
+  var pe=Object.assign({},d.por_evento||{}),resumo=[],erro='';
+  (window._equipePeArr||[]).forEach(function(x){
+    if(erro)return;
+    var e=_peEntrada(x);
+    if(e&&e.erro){erro=x.ev+': '+e.erro;return;}
+    var antes=_pePapelNome(d.por_evento&&d.por_evento[x.ev]);
+    if(e)pe[x.ev]=e;else delete pe[x.ev];
+    var depois=_pePapelNome(pe[x.ev]);
+    if(antes!==depois||(x.tpl==='__custom'&&JSON.stringify(e)!==JSON.stringify(d.por_evento&&d.por_evento[x.ev])))resumo.push(x.ev+': '+antes+' → '+depois);
   });
+  if(erro)return fail(erro);
   var nome=(document.getElementById('eq_name').value||'').trim();
   btn.disabled=true;btn.textContent='Salvando…';
   try{
@@ -25811,17 +25878,15 @@ async function saveEquipeUserEv(){
         role_template:'personalizado',role_template_nome:'',por_evento:pe,edita_algum:_eqEditaAlgum(pe),criado_por:window._olgaUser.email});
       await window._olgaAdminAvisos.add({acao:'cadastrou',usuario:email,eventos:evs,resumo:resumo});
     }else{
+      if(!resumo.length){btn.disabled=false;btn.textContent='Salvar';closeEquipeModal();return;}
       var novo=Object.assign({},d,{por_evento:pe,edita_algum:_eqEditaAlgum(pe)});
-      if(nome!==(d.name||''))novo.name=nome;
       // tirou o papel de um evento meu que estava na lista de eventos da pessoa → tira o acesso também
       if(d.eventos&&d.eventos.length){
         var evs2=d.eventos.filter(function(ev){return meus.indexOf(ev)===-1||pe[ev];});
         if(evs2.length!==d.eventos.length){novo.eventos=evs2.length?evs2:['_nenhum'];}
       }
-      if(!resumo.length&&nome===(d.name||'')){btn.disabled=false;btn.textContent='Salvar';closeEquipeModal();return;}
       await window._olgaUsuarios.save(u.id,novo);
-      if(nome!==(d.name||''))resumo.push('nome: '+(d.name||'—')+' → '+(nome||'—'));
-      await window._olgaAdminAvisos.add({acao:'alterou',usuario:u.id,eventos:meus,resumo:resumo});
+      await window._olgaAdminAvisos.add({acao:(_equipeEditIdDaLista?'alterou':'incluiu nos seus eventos'),usuario:u.id,eventos:meus,resumo:resumo});
     }
     window._logFirestoreEdit&&window._logFirestoreEdit('individual',email,{por_evento:pe},'equipe','usuarios');
     closeEquipeModal();
@@ -26538,7 +26603,8 @@ function _openEquipeForm(id,isDup){
 
   // armazena eventos em memória para manipulação
   window._equipeEvArr = eventos.slice();
-  window._equipePeArr = Object.keys(d.por_evento||{}).sort().map(function(ev){return {ev:ev,tpl:(d.por_evento[ev]||{}).role_template||''};});
+  window._equipePeArr = Object.keys(d.por_evento||{}).sort().map(function(ev){return _peLinhaDe(ev,d.por_evento[ev]);});
+  window._peCtx = {cont:'eq_pe_list', o:{}};
   window._equipePeOrig = d.por_evento||{};
   document.getElementById('equipeModal').style.display='block';
   _eqPeRender();
@@ -26758,14 +26824,15 @@ window.saveEquipeUser=async function(){
   var _pm=_eqPermsRead('eq'),_pmErr=_eqPermsErro(_pm,role);
   if(_pmErr){errEl.textContent=_pmErr;errEl.style.display='block';return;}
   // papéis por evento
+  _peCapturar();
   var _pe={},_peErr='';
   (window._equipePeArr||[]).forEach(function(x){
     if(_peErr)return;
-    if(!x.ev||!x.tpl){_peErr='Em "Papéis diferentes por evento", escolha o evento e o template em todas as linhas (ou tire a linha).';return;}
+    if(!x.ev||!x.tpl){_peErr='Em "Papéis diferentes por evento", escolha o evento e o papel em todas as linhas (ou tire a linha).';return;}
     if(_pe[x.ev]){_peErr='O evento '+x.ev+' aparece duas vezes em "Papéis diferentes por evento".';return;}
-    var _t=_equipeTemplates.find(function(t){return t.id===x.tpl;});
-    if(_t)_pe[x.ev]=_eqPeDoTemplate(_t);
-    else if(window._equipePeOrig&&window._equipePeOrig[x.ev])_pe[x.ev]=window._equipePeOrig[x.ev];
+    var _e=_peEntrada(x);
+    if(_e&&_e.erro){_peErr=x.ev+': '+_e.erro;return;}
+    if(_e)_pe[x.ev]=_e;
   });
   if(_peErr){errEl.textContent=_peErr;errEl.style.display='block';return;}
   var _tplG=_equipeTemplates.find(function(t){return t.id===((document.getElementById('eq_tpl')||{}).value||'');});
@@ -33605,7 +33672,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 08/12/2026 às 15:38</span></div>
+<div id="page-footer"><span>última atualização · 08/12/2026 às 16:04</span></div>
 
 </div>
 

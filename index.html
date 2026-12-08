@@ -4587,6 +4587,25 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     }
   };
 
+  // Avisos ao admin principal (mudanças feitas por administradores de evento)
+  window._olgaAdminAvisos = {
+    add: async function(data) {
+      data.por = (window._olgaUser && window._olgaUser.email) || '';
+      data.quando = serverTimestamp();
+      data.lido = false;
+      await addDoc(collection(db, 'admin_avisos'), data);
+    },
+    list: async function() {
+      var snap = await getDocs(collection(db, 'admin_avisos'));
+      var arr = [];
+      snap.forEach(function(d) { arr.push({ id: d.id, data: d.data() }); });
+      return arr.sort(function(a,b){ var ta=a.data.quando&&a.data.quando.toMillis?a.data.quando.toMillis():0, tb=b.data.quando&&b.data.quando.toMillis?b.data.quando.toMillis():0; return tb-ta; });
+    },
+    marcarLido: async function(id) {
+      await setDoc(doc(db, 'admin_avisos', id), { lido: true }, { merge: true });
+    }
+  };
+
   // API eventos (coleção eventos)
   window._olgaEventos = {
     list: async function() {
@@ -5467,7 +5486,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     if (grid) grid.style.gridTemplateColumns = '';
     // aba Equipe: só para admin, independente de modulos
     var tabEquipe = document.getElementById('tabEquipe');
-    if (tabEquipe) tabEquipe.style.display = (window._olgaUser && window._olgaUser.role === 'admin') ? '' : 'none';
+    if (tabEquipe) tabEquipe.style.display = (window._olgaUser && (window._olgaUser.role === 'admin' || (window._olgaUser.admin_eventos||[]).length)) ? '' : 'none';
     // Receptivo: sub-áreas restringíveis individualmente (editor e viewer)
     var recepSubMap = {
       convidados:'navSubConvidados', credenciamento:'navSubCredenciamento',
@@ -5539,7 +5558,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   window._olgaCanEdit = function(modulo) {
     var u = window._olgaUser;
     if (!u) return false;
-    if (u.role === 'admin') return true;
+    if (u.role === 'admin' || u.role === 'admin_evento') return true;
     if (u.role !== 'editor') return false;
     // editor: check modulos_edicao (empty = all allowed)
     var me = u.modulos_edicao;
@@ -6330,6 +6349,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
             eventos_fora: _g.fora || [],
             grupos:     _grupos,
             grupo:      _g.chave,
+            admin_eventos: (d.role !== 'admin' && d.admin_eventos && d.admin_eventos.length) ? d.admin_eventos : [],
             complexos:  (d.complexos  && d.complexos.length)  ? d.complexos  : null,
             restricoes: _g.p.restricoes,
             modulos_edicao: _g.p.modulos_edicao,
@@ -8331,7 +8351,7 @@ function applyParsedData(d,filename){
   }
   dataLoaded=true;
   ['tabProjecao','tabFicha','tabGrade','tabGrade2','tabSessoes','tabVinhetas','tabIngest','tabCinemas','tabKDM','tabDash','tabReceptivo','tabBilheteria','tabCatalogo','tabTriagem','tabProgramacao','tabParalelas','tabRevista','tabLegendagem','tabTrafego','tabPrinttraffic','tabDownloads','tabBaseFilmes','navSubCuradoria','navSubSelecionados','navSubTrafInterno','navSubTrafOperacao','tabExibicao','navSubExibKDM','navSubFicha','navSubIngest','navSubGrade2','navSubAcervo','navSubConvidados','navSubCredenciamento','navSubHoteis','navSubVoos','navSubOnibus','navSubTransporte'].forEach(function(id){document.getElementById(id).disabled=false;});
-  if(window._olgaUser&&window._olgaUser.role==='admin'){document.getElementById('tabEquipe').disabled=false;}
+  if(window._olgaUser&&(window._olgaUser.role==='admin'||(window._olgaUser.admin_eventos||[]).length)){document.getElementById('tabEquipe').disabled=false;}
   ['modCardProjecao','modCardGrade','modCardSessoes','modCardVinhetas','modCardCinemas','modCardKDM','modCardDash','modCardReceptivo','modCardBilheteria','modCardCatalogo','modCardTriagem','modCardProgramacao','modCardParalelas','modCardRevista','modCardLegendagem','modCardTrafego','modCardDownloads','modCardPrinttraffic'].forEach(function(id){document.getElementById(id).classList.remove('disabled');});
   var _canImport=window._olgaUser&&(window._olgaUser.role==='admin'||window._olgaUser.role==='editor');
   var _tabIU=document.getElementById('tabImportador');if(_tabIU)_tabIU.style.display=_canImport?'':'none';
@@ -22129,7 +22149,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 08/12/2026 às 15:20';
+  var sysUpdate='última atualização do sistema · 08/12/2026 às 15:38';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -25603,11 +25623,12 @@ function _eqPeDoTemplate(t){
   var d=t.data,role=d.role||'editor';
   return {role:role,modulos:d.modulos||[],modulos_edicao:role==='editor'?(d.modulos_edicao||[]):[],restricoes:d.restricoes||[],role_template:t.id,role_template_nome:d.nome||t.id};
 }
+function _eqAdminEventos(pe){return Object.keys(pe||{}).filter(function(ev){return (pe[ev]||{}).role==='admin_evento';}).sort();}
 function _eqEditaAlgum(pe){
   var s=new Set();
   Object.keys(pe||{}).forEach(function(ev){
-    var p=pe[ev]||{};if(p.role!=='editor')return;
-    (p.modulos_edicao&&p.modulos_edicao.length?p.modulos_edicao:_EQUIPE_MOD_EDITAVEIS.concat(['busca'])).forEach(function(m){s.add(m);});
+    var p=pe[ev]||{};if(p.role!=='editor'&&p.role!=='admin_evento')return;
+    (p.role==='editor'&&p.modulos_edicao&&p.modulos_edicao.length?p.modulos_edicao:_EQUIPE_MOD_EDITAVEIS.concat(['busca'])).forEach(function(m){s.add(m);});
   });
   return Array.from(s).sort();
 }
@@ -25668,10 +25689,12 @@ function renderEquipe(){
   if(!window._olgaUsuarios){el.innerHTML='<div style="color:var(--warn);font-family:var(--mono);font-size:11px;">API de usuários não disponível.</div>';return;}
   Promise.all([
     window._olgaUsuarios.list(),
-    window._olgaEventos ? window._olgaEventos.list() : Promise.resolve([]),
+    window._olgaEventos ? (_eqSouAdmin() ? window._olgaEventos.list() : window._olgaEventos.list().catch(function(){return [];})) : Promise.resolve([]),
     window._olgaTemplates ? window._olgaTemplates.list() : Promise.resolve([]),
-    window._olgaSolicitacoes ? window._olgaSolicitacoes.list() : Promise.resolve([])
+    (_eqSouAdmin()&&window._olgaSolicitacoes) ? window._olgaSolicitacoes.list() : Promise.resolve([]),
+    (_eqSouAdmin()&&window._olgaAdminAvisos) ? window._olgaAdminAvisos.list().catch(function(){return [];}) : Promise.resolve([])
   ]).then(function(results){
+    _equipeAvisos=results[4]||[];
     _equipeNeedsReload=false;
     _equipeUsers=results[0].sort(function(a,b){return a.id.localeCompare(b.id);});
     _adminEventos=results[1];
@@ -25684,9 +25707,133 @@ function renderEquipe(){
   });
 }
 
+// ── Administrador de evento ─────────────────────────────────────
+var _equipeAvisos=[];
+function _eqSouAdmin(){return !!(window._olgaUser&&window._olgaUser.role==='admin');}
+function _eqMeusEventos(){return (window._olgaUser&&window._olgaUser.admin_eventos)||[];}
+window.equipeAvisosLidos=async function(){
+  var nov=_equipeAvisos.filter(function(a){return !a.data.lido;});
+  for(var i=0;i<nov.length;i++){try{await window._olgaAdminAvisos.marcarLido(nov[i].id);nov[i].data.lido=true;}catch(e){}}
+  renderEquipeTable();
+};
+// pessoa "está" nos meus eventos: papel próprio num deles ou lista de eventos com um deles (admins ficam de fora)
+function _eqNosMeusEventos(d){
+  if(d.role==='admin')return false;
+  var meus=_eqMeusEventos();
+  if(d.por_evento&&Object.keys(d.por_evento).some(function(ev){return meus.indexOf(ev)!==-1;}))return true;
+  return (d.eventos||[]).some(function(ev){return meus.indexOf(ev)!==-1;});
+}
+function _renderEquipeAdminEvento(el,countEl){
+  var meus=_eqMeusEventos();
+  // barra: só "+ novo usuário"
+  var bar=document.getElementById('barEquipe');
+  if(bar)Array.from(bar.children).forEach(function(c,i){if(c.tagName==='BUTTON'&&i>0)c.style.display='none';});
+  var us=_equipeUsers.filter(function(u){return _eqNosMeusEventos(u.data);});
+  if(countEl)countEl.textContent=us.length+' pessoa'+(us.length!==1?'s':'');
+  var th='font-family:var(--mono);font-size:9px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:var(--text-muted);padding:8px 12px;text-align:left;';
+  var rows=us.map(function(u){
+    var d=u.data,pe=d.por_evento||{};
+    var linhas=meus.map(function(ev){
+      if(pe[ev])return '<span style="color:var(--accent);">'+esc(ev)+'</span> → '+esc(pe[ev].role_template_nome||pe[ev].role||'?');
+      if((d.eventos||[]).indexOf(ev)!==-1)return '<span style="color:var(--accent);">'+esc(ev)+'</span> → papel padrão ('+esc(d.role_template_nome||d.role||'?')+')';
+      return '';
+    }).filter(Boolean).join('<br>');
+    return '<tr style="'+(d.ativo===false?'opacity:0.45;':'')+'">'+
+      '<td style="padding:10px 12px;font-family:var(--mono);"><div style="font-size:12px;color:var(--text);">'+esc(u.id)+'</div>'+(d.name?'<div style="font-size:10px;color:var(--text-dim);margin-top:2px;">'+esc(d.name)+'</div>':'')+'</td>'+
+      '<td style="padding:10px 12px;font-family:var(--mono);font-size:10px;color:var(--text-dim);line-height:1.6;">'+(linhas||'—')+'</td>'+
+      '<td style="padding:10px 12px;text-align:right;"><button onclick="_openEquipeFormEv(\''+esc(u.id)+'\')" style="'+_equipeBtn()+'">editar</button></td>'+
+    '</tr>';
+  }).join('');
+  el.innerHTML='<div style="font-family:var(--mono);font-size:9px;font-weight:600;letter-spacing:0.2em;text-transform:uppercase;color:var(--accent);padding:8px 0 6px;border-bottom:1px solid var(--border);margin-bottom:12px;">Pessoas nos seus eventos · '+esc(meus.join(', '))+'</div>'+
+    '<div style="font-family:var(--mono);font-size:10px;color:var(--text-muted);margin-bottom:12px;line-height:1.6;">Você administra '+esc(meus.join(', '))+': pode cadastrar pessoas e escolher o papel delas nesses eventos. O administrador principal é avisado de cada mudança.</div>'+
+    '<div style="text-align:right;margin-bottom:8px;"><button onclick="_openEquipeFormEv(null)" style="'+_equipeBtn()+'color:var(--accent);">+ Adicionar pessoa</button></div>'+
+    (us.length?'<table style="width:100%;border-collapse:collapse;border:1px solid var(--border);"><thead><tr style="background:var(--surface2);border-bottom:1px solid var(--accent);"><th style="'+th+'">Email / Nome</th><th style="'+th+'">Papel nos seus eventos</th><th style="'+th+'text-align:right">Ações</th></tr></thead><tbody>'+rows+'</tbody></table>'
+      :'<div style="font-family:var(--mono);font-size:11px;color:var(--text-muted);padding:12px 0;">Ninguém cadastrado nos seus eventos ainda.</div>');
+}
+// formulário restrito: nome + papel em cada evento que ele administra
+window._openEquipeFormEv=function(id){
+  window._eqModoEv=true;
+  var u=id?_equipeUsers.find(function(x){return x.id===id;}):null;
+  var d=u?u.data:{};
+  _equipeEditId=id;
+  var meus=_eqMeusEventos(),pe=d.por_evento||{};
+  var tpls=_equipeTemplates.filter(function(t){return (t.data.role||'editor')!=='admin';});
+  var sel='font-family:var(--mono);font-size:11px;background:var(--surface2);color:var(--text);border:1px solid var(--border2);padding:5px 8px;';
+  var linhas=meus.map(function(ev){
+    var cur=pe[ev]?(pe[ev].role_template||''):'';
+    var padrao=!pe[ev]&&(d.eventos||[]).indexOf(ev)!==-1;
+    var semLista=u&&!(d.eventos&&d.eventos.length);
+    return '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">'+
+      '<span style="font-family:var(--mono);font-size:11px;color:var(--accent);width:110px;">'+esc(ev)+'</span>'+
+      '<select class="eqev-tpl" data-ev="'+esc(ev)+'" style="'+sel+'flex:1;min-width:0;">'+
+        '<option value="">'+(padrao?'— papel padrão da pessoa —':(semLista?'— papel padrão da pessoa (vale em todos os eventos) —':'— sem acesso a este evento —'))+'</option>'+
+        tpls.map(function(t){return '<option value="'+esc(t.id)+'"'+(t.id===cur?' selected':'')+'>'+esc(t.data.nome||t.id)+' ('+esc(t.data.role||'editor')+')</option>';}).join('')+
+        (cur&&!tpls.some(function(t){return t.id===cur;})?'<option value="'+esc(cur)+'" selected>'+esc(pe[ev].role_template_nome||cur)+' (mantém o atual)</option>':'')+
+      '</select></div>';
+  }).join('');
+  var outros=Object.keys(pe).filter(function(ev){return meus.indexOf(ev)===-1;});
+  document.getElementById('equipeModalTitle').textContent=id?'Editar · '+id:'Adicionar pessoa';
+  document.getElementById('equipeModalErr').style.display='none';
+  document.getElementById('equipeModalBody').innerHTML=
+    _eqField('Email','<input id="eq_email" type="email" value="'+esc(id||'')+'" placeholder="email@exemplo.com" '+(id?'readonly style="'+_eqInpStyle()+'opacity:0.5;cursor:not-allowed;"':'style="'+_eqInpStyle()+'"')+'>')+
+    _eqField('Nome de exibição','<input id="eq_name" value="'+esc(d.name||'')+'" placeholder="Nome completo" style="'+_eqInpStyle()+'">')+
+    _eqSep('Papel nos seus eventos')+
+    '<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);margin-bottom:8px;line-height:1.5;">Escolha um template para cada evento em que a pessoa trabalha. Deixe em branco para não mexer.</div>'+
+    linhas+
+    (outros.length?'<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);margin-top:10px;">Papéis em outros eventos (só o administrador principal muda): '+outros.map(function(ev){return esc(ev)+' → '+esc(pe[ev].role_template_nome||pe[ev].role||'?');}).join(' · ')+'</div>':'');
+  document.getElementById('equipeModal').style.display='block';
+};
+async function saveEquipeUserEv(){
+  var errEl=document.getElementById('equipeModalErr'),btn=document.getElementById('equipeModalSave');
+  var fail=function(m){errEl.textContent=m;errEl.style.display='block';};
+  errEl.style.display='none';
+  var email=(document.getElementById('eq_email').value||'').trim().toLowerCase();
+  if(!email||email.indexOf('@')===-1)return fail('Email inválido.');
+  var u=_equipeEditId?_equipeUsers.find(function(x){return x.id===_equipeEditId;}):_equipeUsers.find(function(x){return x.id===email;});
+  if(!_equipeEditId&&u)return fail('Essa pessoa já está cadastrada: use "editar" na lista (se ela não aparece, fale com o administrador principal).');
+  var d=u?u.data:{},meus=_eqMeusEventos();
+  var pe=Object.assign({},d.por_evento||{}),resumo=[];
+  var antes=function(ev){return d.por_evento&&d.por_evento[ev]?(d.por_evento[ev].role_template_nome||d.por_evento[ev].role):'';};
+  document.querySelectorAll('.eqev-tpl').forEach(function(sel){
+    var ev=sel.dataset.ev,slug=sel.value,t=_equipeTemplates.find(function(x){return x.id===slug;});
+    if(slug&&t)pe[ev]=_eqPeDoTemplate(t);
+    else if(!slug)delete pe[ev];
+    var depois=pe[ev]?(pe[ev].role_template_nome||pe[ev].role):'';
+    if(antes(ev)!==depois)resumo.push(ev+': '+(antes(ev)||'—')+' → '+(depois||'—'));
+  });
+  var nome=(document.getElementById('eq_name').value||'').trim();
+  btn.disabled=true;btn.textContent='Salvando…';
+  try{
+    if(!u){
+      var evs=Object.keys(pe).filter(function(ev){return meus.indexOf(ev)!==-1;});
+      if(!evs.length){btn.disabled=false;btn.textContent='Salvar';return fail('Escolha o papel em pelo menos um evento.');}
+      await window._olgaUsuarios.save(email,{name:nome,role:'viewer',modulos:[],modulos_edicao:[],restricoes:[],eventos:evs,complexos:[],ativo:true,
+        role_template:'personalizado',role_template_nome:'',por_evento:pe,edita_algum:_eqEditaAlgum(pe),criado_por:window._olgaUser.email});
+      await window._olgaAdminAvisos.add({acao:'cadastrou',usuario:email,eventos:evs,resumo:resumo});
+    }else{
+      var novo=Object.assign({},d,{por_evento:pe,edita_algum:_eqEditaAlgum(pe)});
+      if(nome!==(d.name||''))novo.name=nome;
+      // tirou o papel de um evento meu que estava na lista de eventos da pessoa → tira o acesso também
+      if(d.eventos&&d.eventos.length){
+        var evs2=d.eventos.filter(function(ev){return meus.indexOf(ev)===-1||pe[ev];});
+        if(evs2.length!==d.eventos.length){novo.eventos=evs2.length?evs2:['_nenhum'];}
+      }
+      if(!resumo.length&&nome===(d.name||'')){btn.disabled=false;btn.textContent='Salvar';closeEquipeModal();return;}
+      await window._olgaUsuarios.save(u.id,novo);
+      if(nome!==(d.name||''))resumo.push('nome: '+(d.name||'—')+' → '+(nome||'—'));
+      await window._olgaAdminAvisos.add({acao:'alterou',usuario:u.id,eventos:meus,resumo:resumo});
+    }
+    window._logFirestoreEdit&&window._logFirestoreEdit('individual',email,{por_evento:pe},'equipe','usuarios');
+    closeEquipeModal();
+    _equipeInvalidateRender();
+  }catch(e){fail('Erro: '+e.message);}
+  btn.disabled=false;btn.textContent='Salvar';
+}
+
 function renderEquipeTable(){
   var el=document.getElementById('equipe-container');
   var countEl=document.getElementById('equipeCount');
+  if(!_eqSouAdmin()){_renderEquipeAdminEvento(el,countEl);return;}
 
   // filtro de evento nos usuários
   var usersVisiveis=_equipeUsers.filter(function(u){
@@ -25915,7 +26062,18 @@ function renderEquipeTable(){
     '</div>';
   }
 
+  var _avNovos=_equipeAvisos.filter(function(a){return !a.data.lido;});
+  var avHtml=_avNovos.length?'<div style="margin-bottom:32px;">'+
+    secHdr('Avisos dos administradores de evento · <span style="color:var(--warn);">'+_avNovos.length+' novo'+(_avNovos.length!==1?'s':'')+'</span>')+
+    '<div style="text-align:right;margin-bottom:8px;"><button onclick="equipeAvisosLidos()" style="'+btnStyle+'">marcar todos como lidos</button></div>'+
+    _avNovos.map(function(a){var d=a.data;var ts=d.quando&&d.quando.toDate?d.quando.toDate().toLocaleString('pt-BR'):'';
+      return '<div style="border:1px solid var(--border);border-left:3px solid var(--warn);padding:8px 12px;margin-bottom:6px;font-family:var(--mono);font-size:11px;color:var(--text);">'+
+        '<div><strong>'+esc(d.por||'?')+'</strong> '+esc(d.acao||'alterou')+' <strong>'+esc(d.usuario||'?')+'</strong> <span style="color:var(--text-muted);font-size:9px;">'+esc(ts)+'</span></div>'+
+        (d.resumo&&d.resumo.length?'<div style="color:var(--text-dim);font-size:10px;margin-top:3px;line-height:1.6;">'+d.resumo.map(esc).join('<br>')+'</div>':'')+
+      '</div>';}).join('')+
+  '</div>':'';
   el.innerHTML=
+    avHtml+
     solHtml+
     secHdr('Usuários')+
     '<div style="text-align:right;margin-bottom:8px;"><button onclick="openEquipeNewUser()" style="'+btnStyle+'color:var(--accent);border-color:rgba(255,186,32,0.35);">+ Novo usuário</button></div>'+
@@ -26312,11 +26470,13 @@ function _fmtDateISO(d){
   return y+'-'+m+'-'+dd;
 }
 
-function openEquipeNewUser(){_openEquipeForm(null,null);}
+function openEquipeNewUser(){if(!_eqSouAdmin())return _openEquipeFormEv(null);_openEquipeForm(null,null);}
 function openEquipeEdit(id){_openEquipeForm(id,false);}
 function openEquipeDup(id){_openEquipeForm(id,true);}
 
 function _openEquipeForm(id,isDup){
+  window._eqModoEv=false;
+  var _bar=document.getElementById('barEquipe');if(_bar)Array.from(_bar.children).forEach(function(c){if(c.tagName==='BUTTON')c.style.display='';});
   _equipeEditId=(isDup||id===null)?null:id;
   var u=id?_equipeUsers.find(function(x){return x.id===id;}):null;
   var d=u?u.data:{};
@@ -26430,7 +26590,7 @@ function openTemplateEdit(id,srcData){
     _eqField('Descrição','<input id="tpl_desc" value="'+esc(d.descricao||'')+'" placeholder="para quem é este papel" style="'+_eqInpStyle()+'">')+
     '<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);margin-bottom:14px;">O template define só o papel e as permissões. Eventos e complexos ficam no cadastro de cada usuário.</div>'+
     _eqField('Role base','<select id="tpl_role" onchange="_eqpRole(\'tpl\',this.value)" style="'+_eqInpStyle()+'min-width:180px;">'+
-      _EQUIPE_ROLES.map(function(r){return'<option value="'+r+'"'+(r===(d.role||'editor')?' selected':'')+'>'+r+'</option>';}).join('')+
+      _EQUIPE_ROLES.concat(['admin_evento']).map(function(r){return'<option value="'+r+'"'+(r===(d.role||'editor')?' selected':'')+'>'+r+'</option>';}).join('')+
     '</select>')+
     _eqPermsHtml('tpl',d,d.role||'editor');
 
@@ -26547,7 +26707,7 @@ window.equipeRefreshAllByTemplate=async function(slug){
       role_template_nome:d.nome||slug
     }):Object.assign({},u.data);
     var _peN=_eqPeSync(u.data,t);
-    if(_peN){newData.por_evento=_peN;newData.edita_algum=_eqEditaAlgum(_peN);}
+    if(_peN){newData.por_evento=_peN;newData.edita_algum=_eqEditaAlgum(_peN);newData.admin_eventos=newData.role==='admin'?[]:_eqAdminEventos(_peN);}
     try{await window._olgaUsuarios.save(u.id,newData);}
     catch(e){erros.push(u.id+': '+e.message);}
   }
@@ -26586,6 +26746,7 @@ window.closeEquipeModal=function(){
 };
 
 window.saveEquipeUser=async function(){
+  if(window._eqModoEv)return saveEquipeUserEv();
   var errEl=document.getElementById('equipeModalErr');
   var btn=document.getElementById('equipeModalSave');
   errEl.style.display='none';
@@ -26620,7 +26781,8 @@ window.saveEquipeUser=async function(){
     role_template:(document.getElementById('eq_tpl')||{}).value||'personalizado',
     role_template_nome:_tplG?(_tplG.data.nome||_tplG.id):'',
     por_evento:_pe,
-    edita_algum:_eqEditaAlgum(_pe)
+    edita_algum:_eqEditaAlgum(_pe),
+    admin_eventos:role==='admin'?[]:_eqAdminEventos(_pe)
   };
   btn.disabled=true;btn.textContent='Salvando…';
   try{
@@ -33443,7 +33605,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 08/12/2026 às 15:20</span></div>
+<div id="page-footer"><span>última atualização · 08/12/2026 às 15:38</span></div>
 
 </div>
 

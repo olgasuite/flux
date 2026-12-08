@@ -4577,7 +4577,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       var snap = await getDocs(collection(db, 'roles_templates'));
       var arr = [];
       snap.forEach(function(d) { arr.push({ id: d.id, data: d.data() }); });
-      return arr.sort(function(a,b){return a.id.localeCompare(b.id,'pt-BR');});
+      return arr.sort(function(a,b){return (a.data.nome||a.id).localeCompare(b.data.nome||b.id,'pt-BR');});
     },
     save: async function(id, data) {
       await setDoc(doc(db, 'roles_templates', id), data);
@@ -22051,7 +22051,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 08/12/2026 às 10:30';
+  var sysUpdate='última atualização do sistema · 08/12/2026 às 14:20';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -25505,6 +25505,38 @@ function _eqPermsErro(p,role){
   if(role==='editor'&&!p.nMeds)return 'Editor sem nenhum módulo com "edita": marque algum ou use o papel viewer.';
   return '';
 }
+// Templates de papel: só papel + permissões (eventos e complexos ficam no usuário)
+function _tplNome(slug){var t=_equipeTemplates.find(function(x){return x.id===slug;});return t&&t.data.nome?t.data.nome:slug;}
+function _tplCampos(d){return {role:d.role||'editor',modulos:d.modulos||[],modulos_edicao:d.modulos_edicao||[],restricoes:d.restricoes||[]};}
+// Quantos itens o usuário tem diferentes do template (0 = igual)
+function _eqTplDiff(u,t){
+  var conhecidas={};_EQUIPE_PERMS.forEach(function(p){p.ops.forEach(function(o){conhecidas[o.k]=1;});});
+  var mods=function(d){return new Set(d.modulos&&d.modulos.length?d.modulos.filter(function(m){return _EQUIPE_MODULOS.indexOf(m)!==-1;}):_EQUIPE_MODULOS);};
+  var meds=function(d){if((d.role||'')!=='editor')return new Set();return new Set(d.modulos_edicao&&d.modulos_edicao.length?d.modulos_edicao.filter(function(m){return _EQUIPE_MOD_EDITAVEIS.indexOf(m)!==-1;}):_EQUIPE_MOD_EDITAVEIS);};
+  var res=function(d){return new Set((d.restricoes||[]).filter(function(k){return conhecidas[k];}));};
+  var dif=function(a,b){var n=0;a.forEach(function(x){if(!b.has(x))n++;});b.forEach(function(x){if(!a.has(x))n++;});return n;};
+  return ((u.role||'viewer')!==(t.role||'editor')?1:0)+dif(mods(u),mods(t))+dif(meds(u),meds(t))+dif(res(u),res(t));
+}
+// No formulário do usuário: escolher template preenche papel e permissões
+window._eqTplEscolher=function(slug){
+  var t=_equipeTemplates.find(function(x){return x.id===slug;});
+  if(t){
+    var d=_tplCampos(t.data);
+    document.getElementById('eq_role').value=d.role;
+    document.getElementById('eq_perms_wrap').innerHTML=_eqPermsHtml('eq',d,d.role);
+  }
+  _eqTplStatus();
+};
+window._eqTplStatus=function(){
+  var el=document.getElementById('eq_tpl_status');if(!el)return;
+  var slug=(document.getElementById('eq_tpl')||{}).value;
+  var t=slug&&_equipeTemplates.find(function(x){return x.id===slug;});
+  if(!t){el.textContent='Sem template: permissões definidas à mão.';el.style.color='var(--text-muted)';return;}
+  var pm=_eqPermsRead('eq'),role=document.getElementById('eq_role').value;
+  var n=_eqTplDiff({role:role,modulos:pm.modulos,modulos_edicao:pm.modulos_edicao,restricoes:pm.restricoes},t.data);
+  el.textContent=n?'Alterado em '+n+' '+(n===1?'item':'itens')+' em relação ao template.':'Igual ao template.';
+  el.style.color=n?'var(--accent)':'var(--ok)';
+};
 
 function renderEquipe(){
   var el=document.getElementById('equipe-container');
@@ -25565,9 +25597,13 @@ function renderEquipeTable(){
       var evCount=(d.eventos&&d.eventos.length)?d.eventos.length+' evento'+(d.eventos.length!==1?'s':''):'todos os eventos';
       var cxCount=(d.complexos&&d.complexos.length)?d.complexos.join(', '):'todos os complexos';
       var tplCur=d.role_template||'';
-      var tplOpts='<option value="">— aplicar template —</option>'+_equipeTemplates.map(function(t){return'<option value="'+esc(t.id)+'"'+(tplCur===t.id?' selected':'')+'>'+esc(t.id)+'</option>';}).join('');
+      var tplOpts='<option value="">— aplicar template —</option>'+_equipeTemplates.map(function(t){return'<option value="'+esc(t.id)+'"'+(tplCur===t.id?' selected':'')+'>'+esc(t.data.nome||t.id)+'</option>';}).join('');
       var safeUid=esc(u.id);
-      var tplBadge=tplCur&&tplCur!=='personalizado'?'<div style="display:flex;align-items:center;gap:3px;margin-top:5px;"><span class="equipe-tpl-badge">'+esc(tplCur)+'</span><button class="equipe-tpl-refresh" onclick="equipeRefreshTemplate(&quot;'+safeUid+'&quot;)" title="Sincronizar com template atual">↻</button></div>':'';
+      var tplObj=tplCur&&tplCur!=='personalizado'?_equipeTemplates.find(function(t){return t.id===tplCur;}):null;
+      var tplDif=tplObj?_eqTplDiff(d,tplObj.data):0;
+      var tplBadge=tplObj?'<div style="display:flex;align-items:center;gap:3px;margin-top:5px;flex-wrap:wrap;"><span class="equipe-tpl-badge">'+esc(tplObj.data.nome||tplCur)+'</span>'+
+        (tplDif?'<span style="font-family:var(--mono);font-size:8px;color:var(--accent);" title="'+tplDif+' '+(tplDif===1?'item diferente':'itens diferentes')+' do template">alterado ('+tplDif+')</span><button class="equipe-tpl-refresh" onclick="equipeRefreshTemplate(&quot;'+safeUid+'&quot;)" title="Voltar a ficar igual ao template">↻</button>':'')+
+        '</div>':'';
       return '<tr style="'+(ativo?'':'opacity:0.45;')+'">'+
         '<td style="padding:10px 12px;font-family:var(--mono);">'+
           '<div style="font-size:12px;color:var(--text);">'+esc(u.id)+'</div>'+
@@ -25647,9 +25683,12 @@ function renderEquipeTable(){
       var d=t.data;
       var mods=(d.modulos&&d.modulos.length)?d.modulos.length+' mód':_EQUIPE_MODULOS.length+' mód';
       var moded=(d.modulos_edicao&&d.modulos_edicao.length)?d.modulos_edicao.length+' edit':'todos edit';
-      var evs=(d.eventos&&d.eventos.length)?d.eventos.length+' evento'+(d.eventos.length!==1?'s':''):'todos eventos';
+      var nUs=_equipeUsers.filter(function(u){return u.data.role_template===t.id;}).length;
+      var evs=nUs?nUs+' usuário'+(nUs!==1?'s':''):'nenhum usuário';
       return '<tr>'+
-        '<td style="padding:9px 12px;font-family:var(--mono);font-size:12px;color:var(--text);">'+esc(t.id)+'</td>'+
+        '<td style="padding:9px 12px;font-family:var(--mono);font-size:12px;color:var(--text);">'+esc(d.nome||t.id)+
+          (d.nome?' <span style="font-size:9px;color:var(--text-muted);">('+esc(t.id)+')</span>':'')+
+          (d.descricao?'<div style="font-size:10px;color:var(--text-dim);margin-top:2px;">'+esc(d.descricao)+'</div>':'')+'</td>'+
         '<td style="padding:9px 12px;font-family:var(--mono);font-size:10px;"><span class="equipe-role-pill equipe-role-'+esc(d.role||'editor')+'">'+esc(d.role||'editor')+'</span></td>'+
         '<td style="padding:9px 12px;font-family:var(--mono);font-size:10px;color:var(--text-muted);">'+mods+' · '+moded+' · '+evs+'</td>'+
         '<td style="padding:9px 12px;text-align:right;white-space:nowrap;">'+
@@ -25662,8 +25701,8 @@ function renderEquipeTable(){
     }).join('');
     tplHtml='<table style="width:100%;border-collapse:collapse;border:1px solid var(--border);">'+
       '<thead><tr style="background:var(--surface2);border-bottom:1px solid var(--accent);">'+
-        '<th style="'+_equipeTh()+'">Slug / ID</th>'+
-        '<th style="'+_equipeTh()+'">Role base</th>'+
+        '<th style="'+_equipeTh()+'">Template</th>'+
+        '<th style="'+_equipeTh()+'">Papel</th>'+
         '<th style="'+_equipeTh()+'">Resumo</th>'+
         '<th style="'+_equipeTh()+'text-align:right">Ações</th>'+
       '</tr></thead>'+
@@ -26185,10 +26224,13 @@ function _openEquipeForm(id,isDup){
   document.getElementById('equipeModalBody').innerHTML=
     _eqField('Email (ID do documento)','<input id="eq_email" type="email" value="'+esc(isDup?'':(id||''))+'" placeholder="email@exemplo.com" '+(id&&!isDup?'readonly style="opacity:0.5;cursor:not-allowed;"':'')+' style="'+_eqInpStyle()+'">')+
     _eqField('Nome de exibição','<input id="eq_name" value="'+esc(d.name||'')+'" placeholder="Nome completo" style="'+_eqInpStyle()+'">')+
+    _eqField('Template de papel','<select id="eq_tpl" onchange="_eqTplEscolher(this.value)" style="'+_eqInpStyle()+'min-width:180px;">'+
+      '<option value="">— nenhum (personalizado) —</option>'+
+      _equipeTemplates.map(function(t){return'<option value="'+esc(t.id)+'"'+(t.id===roleTemplate?' selected':'')+'>'+esc(t.data.nome||t.id)+'</option>';}).join('')+
+    '</select><div id="eq_tpl_status" style="font-family:var(--mono);font-size:9px;margin-top:4px;"></div>')+
     _eqField('Papel','<select id="eq_role" onchange="_eqRoleChange(this.value)" style="'+_eqInpStyle()+'min-width:180px;">'+
       _EQUIPE_ROLES.map(function(r){return'<option value="'+r+'"'+(r===(d.role||'viewer')?' selected':'')+'>'+r+'</option>';}).join('')+
     '</select>')+
-    (roleTemplate?'<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);margin-bottom:14px;padding:5px 8px;border:1px solid var(--border);border-radius:2px;">Template: <strong style="color:var(--text-dim);">'+esc(roleTemplate)+'</strong></div>':'')+
     _eqSepToggle('Complexos permitidos — vazio = todos os complexos','eq_complexo')+
     '<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 20px;margin-bottom:16px;" id="eq_complexo_list">'+complexoChk+'</div>'+
     _eqSep('Eventos permitidos — vazio = todos')+
@@ -26198,7 +26240,7 @@ function _openEquipeForm(id,isDup){
       '<datalist id="eq_ev_datalist">'+Object.keys(eventColors).sort().map(function(ev){return'<option value="'+esc(ev)+'">';}).join('')+'</datalist>'+
       '<button onclick="equipeAddEv()" style="'+_equipeBtn()+'padding:5px 12px;">+ adicionar</button>'+
     '</div>'+
-    _eqPermsHtml('eq',d,d.role||'viewer')+
+    '<div id="eq_perms_wrap" onchange="_eqTplStatus()">'+_eqPermsHtml('eq',d,d.role||'viewer')+'</div>'+
     _eqSep('Status')+
     '<label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-family:var(--mono);font-size:10px;color:var(--text-dim);">'+
       '<input type="checkbox" id="eq_ativo" '+(ativo?'checked':'')+' style="accent-color:var(--accent);width:14px;height:14px;">'+
@@ -26208,6 +26250,7 @@ function _openEquipeForm(id,isDup){
   // armazena eventos em memória para manipulação
   window._equipeEvArr = eventos.slice();
   document.getElementById('equipeModal').style.display='block';
+  _eqTplStatus();
 }
 
 function _eqField(label,inner){
@@ -26243,14 +26286,6 @@ function openTemplateEdit(id,srcData){
   _tplEditId=id;
   var t=id?_equipeTemplates.find(function(x){return x.id===id;}):null;
   var d=t?t.data:(srcData||{});
-  var eventos=d.eventos||[];
-  var complexos=d.complexos||[];
-  var todosComplexos=(function(){var s=new Set();cinemasArr.forEach(function(c){if(c.complexo)s.add(c.complexo);});return Array.from(s).sort();})();
-
-  var cxChk=todosComplexos.map(function(cx){
-    return'<label style="display:flex;align-items:center;gap:7px;font-family:var(--mono);font-size:10px;color:var(--text-dim);cursor:pointer;padding:2px 0;">'+
-      '<input type="checkbox" name="tpl_cx" value="'+esc(cx)+'" '+(complexos.indexOf(cx)!==-1?'checked':'')+' style="accent-color:var(--accent);">'+esc(cx)+'</label>';
-  }).join('');
 
   var modal=document.getElementById('tplModal');
   document.getElementById('tplModalTitle').textContent=id?'Editar template · '+id:'Novo template';
@@ -26259,40 +26294,16 @@ function openTemplateEdit(id,srcData){
     _eqField('Slug / ID (identificador único)',
       '<input id="tpl_id" value="'+esc(id||'')+'" placeholder="ex: equipe-projecao" style="'+_eqInpStyle()+'"'+(id?' readonly style="'+_eqInpStyle()+'opacity:0.5;cursor:not-allowed;"':'')+'>'+
       '<div style="font-family:var(--mono);font-size:8px;color:var(--text-muted);margin-top:3px;">Use letras minúsculas, números e hífens. Não pode ser alterado após criar.</div>')+
+    _eqField('Nome','<input id="tpl_nome" value="'+esc(d.nome||'')+'" placeholder="ex: Projeção" style="'+_eqInpStyle()+'">')+
+    _eqField('Descrição','<input id="tpl_desc" value="'+esc(d.descricao||'')+'" placeholder="para quem é este papel" style="'+_eqInpStyle()+'">')+
+    '<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);margin-bottom:14px;">O template define só o papel e as permissões. Eventos e complexos ficam no cadastro de cada usuário.</div>'+
     _eqField('Role base','<select id="tpl_role" onchange="_eqpRole(\'tpl\',this.value)" style="'+_eqInpStyle()+'min-width:180px;">'+
       _EQUIPE_ROLES.map(function(r){return'<option value="'+r+'"'+(r===(d.role||'editor')?' selected':'')+'>'+r+'</option>';}).join('')+
     '</select>')+
-    (todosComplexos.length?_eqSep('Complexos permitidos — vazio = todos')+'<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 20px;margin-bottom:16px;">'+cxChk+'</div>':'')+
-    _eqSep('Eventos permitidos — vazio = todos')+
-    '<div id="tpl_ev_chips" style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px;">'+
-      eventos.map(function(ev,i){return'<span style="display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:10px;background:var(--surface2);color:var(--text-dim);border:1px solid var(--border2);padding:3px 8px;border-radius:2px;">'+esc(ev)+'<button onclick="tplRemoveEv('+i+')" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:13px;line-height:1;padding:0;">×</button></span>';}).join(' ')+
-    '</div>'+
-    '<div style="display:flex;gap:6px;margin-bottom:16px;">'+
-      '<input id="tpl_ev_new" list="tpl_ev_datalist" placeholder="código do evento…" onkeydown="if(event.key===\'Enter\'){event.preventDefault();tplAddEv();}" style="'+_eqInpStyle()+'flex:1;min-width:0;">'+
-      '<datalist id="tpl_ev_datalist">'+Object.keys(eventColors).sort().map(function(ev){return'<option value="'+esc(ev)+'">';}).join('')+'</datalist>'+
-      '<button onclick="tplAddEv()" style="'+_equipeBtn()+'padding:5px 12px;">+ adicionar</button>'+
-    '</div>'+
     _eqPermsHtml('tpl',d,d.role||'editor');
 
-  window._tplEvArr=eventos.slice();
   modal.style.display='flex';
 }
-
-window.tplRemoveEv=function(idx){
-  window._tplEvArr.splice(idx,1);
-  document.getElementById('tpl_ev_chips').innerHTML=window._tplEvArr.map(function(ev,i){
-    return'<span style="display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:10px;background:var(--surface2);color:var(--text-dim);border:1px solid var(--border2);padding:3px 8px;border-radius:2px;">'+esc(ev)+'<button onclick="tplRemoveEv('+i+')" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:13px;line-height:1;padding:0;">×</button></span>';
-  }).join(' ');
-};
-window.tplAddEv=function(){
-  var inp=document.getElementById('tpl_ev_new');
-  var val=inp.value.trim();if(!val)return;
-  window._tplEvArr.push(val);
-  document.getElementById('tpl_ev_chips').innerHTML=window._tplEvArr.map(function(ev,i){
-    return'<span style="display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:10px;background:var(--surface2);color:var(--text-dim);border:1px solid var(--border2);padding:3px 8px;border-radius:2px;">'+esc(ev)+'<button onclick="tplRemoveEv('+i+')" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:13px;line-height:1;padding:0;">×</button></span>';
-  }).join(' ');
-  inp.value='';
-};
 
 window.saveTemplate=async function(){
   var errEl=document.getElementById('tplModalErr');
@@ -26301,7 +26312,6 @@ window.saveTemplate=async function(){
   var slug=(document.getElementById('tpl_id').value||'').trim().toLowerCase().replace(/[^a-z0-9-]/g,'-');
   if(!slug){errEl.textContent='Slug obrigatório.';errEl.style.display='block';return;}
   if(!_tplEditId&&_equipeTemplates.find(function(t){return t.id===slug;})){errEl.textContent='Já existe um template com este slug.';errEl.style.display='block';return;}
-  var complexos=Array.from(document.querySelectorAll('input[name="tpl_cx"]:checked')).map(function(x){return x.value;});
   var _tRole=document.getElementById('tpl_role').value;
   var _pm=_eqPermsRead('tpl'),_pmErr=_eqPermsErro(_pm,_tRole);
   if(_pmErr){errEl.textContent=_pmErr;errEl.style.display='block';return;}
@@ -26309,9 +26319,9 @@ window.saveTemplate=async function(){
     role:_tRole,
     modulos:_pm.modulos,
     modulos_edicao:_tRole==='editor'?_pm.modulos_edicao:[],
-    complexos:complexos,
-    eventos:window._tplEvArr||[],
-    restricoes:_pm.restricoes
+    restricoes:_pm.restricoes,
+    nome:(document.getElementById('tpl_nome').value||'').trim(),
+    descricao:(document.getElementById('tpl_desc').value||'').trim()
   };
   btn.disabled=true;btn.textContent='Salvando…';
   try{
@@ -26348,14 +26358,12 @@ window.equipeQuickTemplate=async function(userId,sel){
   if(!t){sel.value='';return;}
   var u=_equipeUsers.find(function(x){return x.id===userId;});
   if(!u){return;}
-  if(!confirm('Aplicar template "'+slug+'" ao usuário '+userId+'?\n\nIsso substituirá os módulos, restrições e eventos deste usuário pelos valores do template.')){sel.value=u.data.role_template||'';return;}
+  if(!confirm('Aplicar template "'+slug+'" ao usuário '+userId+'?\n\nIsso substituirá o papel e as permissões deste usuário pelos do template. Eventos e complexos continuam como estão.')){sel.value=u.data.role_template||'';return;}
   var d=t.data;
   var newData=Object.assign({},u.data,{
     role:d.role||u.data.role,
     modulos:d.modulos||[],
     modulos_edicao:d.modulos_edicao||[],
-    complexos:d.complexos||[],
-    eventos:d.eventos||[],
     restricoes:d.restricoes||[],
     role_template:slug
   });
@@ -26372,14 +26380,12 @@ window.equipeRefreshTemplate=async function(userId){
   if(!slug||slug==='personalizado')return;
   var t=_equipeTemplates.find(function(x){return x.id===slug;});
   if(!t){alert('Template "'+slug+'" não encontrado.');return;}
-  if(!confirm('Sincronizar '+userId+' com o template "'+slug+'"?\n\nMódulos, eventos, complexos e restrições serão atualizados com os valores atuais do template.'))return;
+  if(!confirm('Sincronizar '+userId+' com o template "'+slug+'"?\n\nPapel e permissões voltam a ser iguais aos do template. Eventos e complexos continuam como estão.'))return;
   var d=t.data;
   var newData=Object.assign({},u.data,{
     role:d.role||u.data.role,
     modulos:d.modulos||[],
     modulos_edicao:d.modulos_edicao||[],
-    complexos:d.complexos||[],
-    eventos:d.eventos||[],
     restricoes:d.restricoes||[],
     role_template:slug
   });
@@ -26394,7 +26400,7 @@ window.equipeRefreshAllByTemplate=async function(slug){
   if(!t){alert('Template "'+slug+'" não encontrado.');return;}
   var targets=_equipeUsers.filter(function(u){return u.data.role_template===slug;});
   if(!targets.length){alert('Nenhum usuário está usando o template "'+slug+'".');return;}
-  if(!confirm('Sincronizar '+targets.length+' usuário'+(targets.length!==1?'s':'')+' com o template "'+slug+'"?\n\nMódulos, eventos, complexos e restrições de todos serão atualizados com os valores atuais do template.'))return;
+  if(!confirm('Sincronizar '+targets.length+' usuário'+(targets.length!==1?'s':'')+' com o template "'+slug+'"?\n\nPapel e permissões de todos voltam a ser iguais aos do template. Eventos e complexos continuam como estão.'))return;
   var d=t.data;
   var erros=[];
   for(var i=0;i<targets.length;i++){
@@ -26403,8 +26409,6 @@ window.equipeRefreshAllByTemplate=async function(slug){
       role:d.role||u.data.role,
       modulos:d.modulos||[],
       modulos_edicao:d.modulos_edicao||[],
-      complexos:d.complexos||[],
-      eventos:d.eventos||[],
       restricoes:d.restricoes||[],
       role_template:slug
     });
@@ -26416,7 +26420,7 @@ window.equipeRefreshAllByTemplate=async function(slug){
 };
 
 function _eqRoleChange(role){
-  _eqpRole('eq',role);
+  _eqpRole('eq',role);_eqTplStatus();
 }
 
 window.equipeRemoveEv=function(idx){
@@ -26465,7 +26469,7 @@ window.saveEquipeUser=async function(){
     eventos:window._equipeEvArr||[],
     restricoes:_pm.restricoes,
     ativo:document.getElementById('eq_ativo').checked,
-    role_template:'personalizado'
+    role_template:(document.getElementById('eq_tpl')||{}).value||'personalizado'
   };
   btn.disabled=true;btn.textContent='Salvando…';
   try{
@@ -33261,7 +33265,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 08/12/2026 às 10:30</span></div>
+<div id="page-footer"><span>última atualização · 08/12/2026 às 14:20</span></div>
 
 </div>
 

@@ -15150,6 +15150,8 @@ function renderBilheteria(){
     var _mostraP=s.program_id?_progData.programs.find(function(x){return x.id===s.program_id;}):null;
     var _mostraNome=_mostraP&&_mostraP.data&&_mostraP.data.name?_mostraP.data.name:'';
     var canBordero=(window._olgaUser&&window._olgaUser.role==='admin')||!!(window._olgaHasRestricao&&window._olgaHasRestricao('bilheteria.editar_bordero'));
+    var canConv=(window._olgaUser&&window._olgaUser.role==='admin')||!!(window._olgaHasRestricao&&window._olgaHasRestricao('sessoes.editar_convidados'));
+    var _nConv=(s.convidados||'').split(',').map(function(x){return x.trim();}).filter(Boolean).length;
     var _tUrl=(s.ticket_url||'').trim();
     var ticketHtml=(/^https?:\/\//i.test(_tUrl)?'<a class="bordero-btn" style="text-decoration:none;" href="'+esc(_tUrl)+'" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Ingressos ↗</a>':'')
       +(canBordero?'<button class="bordero-btn" style="white-space:nowrap;" title="'+(_tUrl?'Editar link de ingresso':'Adicionar link de ingresso')+'" onclick="event.stopPropagation();openTicketUrlModal(\''+safe+'\')">'+(_tUrl?'✎ Link':'+ Link de ingresso')+'</button>':'');
@@ -15170,6 +15172,7 @@ function renderBilheteria(){
         +(canBordero?'<button class="bordero-btn" style="white-space:nowrap;" onclick="event.stopPropagation();openSessaoBordero(\''+safe+'\')">Público e Renda</button>':'')
         +ticketHtml
       +(canBordero?'<button class="bordero-btn" style="white-space:nowrap;" onclick="event.stopPropagation();openReservasModal(\''+safe+'\')">'+(s.ingressos?'Ingressos reservados · '+esc(s.ingressos):'Ingressos reservados')+'</button>':'')
+      +(canConv?'<button class="bordero-btn" style="white-space:nowrap;" onclick="event.stopPropagation();openConvSessModal(\''+safe+'\')">'+(_nConv?'Convidados · '+_nConv:'Convidados')+'</button>':'')
         +evTag
       +'</span>'
       +borderoHtml
@@ -15785,6 +15788,35 @@ async function saveTicketUrl(){
     renderBilheteria();
   }catch(e){
     errEl.textContent='Erro: '+e.message;errEl.style.display='block';
+  }finally{btn.disabled=false;btn.textContent='Salvar';}
+}
+// Convidados da sessão (permissão sessoes.editar_convidados): só guests e for_guests
+function openConvSessModal(nome){
+  var s=sessoesMap[nome];if(!s)return;
+  var m=document.getElementById('convSessModal');
+  m._sessaoNome=nome;
+  document.getElementById('convSessNome').textContent=nome+(s.name?' · '+s.name:'');
+  document.getElementById('convSessLista').value=(s.convidados||'').split(',').map(function(x){return x.trim();}).filter(Boolean).join('\n');
+  document.getElementById('convSessPara').checked=(s.para_convidados||'')==='Sim';
+  document.getElementById('convSessErr').style.display='none';
+  m.style.display='flex';
+  setTimeout(function(){document.getElementById('convSessLista').focus();},50);
+}
+function closeConvSessModal(){document.getElementById('convSessModal').style.display='none';}
+async function saveConvSess(){
+  var m=document.getElementById('convSessModal');
+  var nome=m._sessaoNome;var s=sessoesMap[nome];if(!s||!window._olgaSessoes)return;
+  var lista=(document.getElementById('convSessLista').value||'').split(/[\n,]/).map(function(x){return x.trim();}).filter(Boolean);
+  var data={guests:lista.join(', '),for_guests:document.getElementById('convSessPara').checked?'Sim':'Não'};
+  var btn=document.getElementById('convSessSave');btn.disabled=true;btn.textContent='Salvando…';
+  try{
+    await window._olgaSessoes.saveField(s._docId||nome,data);
+    window._logFirestoreEdit&&window._logFirestoreEdit('individual',nome,data,'bilheteria','sessoes');
+    s.convidados=data.guests;s.para_convidados=data.for_guests;
+    closeConvSessModal();
+    renderBilheteria();
+  }catch(e){
+    var errEl=document.getElementById('convSessErr');errEl.textContent='Erro: '+e.message;errEl.style.display='block';
   }finally{btn.disabled=false;btn.textContent='Salvar';}
 }
 async function saveReservas(){
@@ -22051,7 +22083,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 08/12/2026 às 14:20';
+  var sysUpdate='última atualização do sistema · 08/12/2026 às 14:47';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -25428,7 +25460,9 @@ var _EQUIPE_PERMS=[
   {m:'vinhetas',nome:'Vinhetas',ed:1,ops:[
     {k:'vinhetas.sessoes',t:'ver contador de sessões'},{k:'vinhetas.cinemas',t:'ver contador de cinemas'},
     {k:'vinhetas.publico',t:'ver contador de público'},{k:'vinhetas.templates',t:'atalho de templates de vinheta'}]},
-  {m:'bilheteria',nome:'Bilheteria',ops:[{k:'bilheteria.editar_bordero',t:'editar público, renda e ingressos (borderô)',perm:1}]},
+  {m:'bilheteria',nome:'Bilheteria',ops:[
+    {k:'bilheteria.editar_bordero',t:'lançar borderô: público, renda, ingressos reservados (bloqueios) e link de ingresso',perm:1},
+    {k:'sessoes.editar_convidados',t:'incluir convidados nas sessões',perm:1}]},
   {m:'receptivo',nome:'Receptivo',ed:1,ops:[
     {k:'receptivo.convidados',t:'Convidados'},{k:'receptivo.credenciamento',t:'Credenciamento'},
     {k:'receptivo.etiquetas',t:'Etiquetas'},{k:'receptivo.hoteis',t:'Hotéis'},{k:'receptivo.voos',t:'Voos'},
@@ -32829,6 +32863,29 @@ function _sxcPrint(){
     </div>
   </div>
 </div>
+<div id="convSessModal" onclick="if(_cliqueNoFundo(event))closeConvSessModal()" style="display:none;position:fixed;inset:0;z-index:6100;background:rgba(0,0,0,0.78);align-items:center;justify-content:center;padding:20px;">
+  <div class="sb-wrap">
+    <div class="sb-header">
+      <span class="sb-title">Convidados da sessão</span>
+      <button onclick="closeConvSessModal()" style="background:none;border:none;color:var(--text-muted);font-size:18px;cursor:pointer;line-height:1;">×</button>
+    </div>
+    <div class="sb-nome" id="convSessNome"></div>
+    <div class="sb-body">
+      <div class="sb-field">
+        <label class="sb-label" for="convSessLista">Convidados (um por linha)</label>
+        <textarea id="convSessLista" class="sb-input" rows="7" style="resize:vertical;font-family:var(--mono);"></textarea>
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:10px;color:var(--text-dim);cursor:pointer;">
+        <input type="checkbox" id="convSessPara" style="accent-color:var(--accent);">Sessão para convidados
+      </label>
+    </div>
+    <div id="convSessErr" style="display:none;font-family:var(--mono);font-size:10px;color:var(--warn);padding:6px 20px;background:rgba(255,180,171,0.06);border-top:1px solid rgba(255,180,171,0.15);"></div>
+    <div class="sb-footer">
+      <button onclick="closeConvSessModal()" style="font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;padding:7px 16px;background:transparent;color:var(--text-dim);border:1px solid var(--border);cursor:pointer;">Cancelar</button>
+      <button id="convSessSave" onclick="saveConvSess()" style="font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;padding:7px 20px;background:var(--accent);color:var(--on-accent);border:none;cursor:pointer;">Salvar</button>
+    </div>
+  </div>
+</div>
 
 <div id="ticketUrlModal" style="display:none;position:fixed;inset:0;z-index:6100;background:rgba(0,0,0,0.78);align-items:center;justify-content:center;padding:20px;">
   <div class="sb-wrap">
@@ -33265,7 +33322,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 08/12/2026 às 14:20</span></div>
+<div id="page-footer"><span>última atualização · 08/12/2026 às 14:47</span></div>
 
 </div>
 

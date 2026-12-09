@@ -13151,7 +13151,7 @@ window._recepSyncTodasPessoas=async function(){
 var _importPessoasSel=new Set();
 window.openImportPessoasModal=async function(){
   if(!_recepSelectedEvent){alert('Selecione um evento primeiro.');return;}
-  _importPessoasSel=new Set();
+  _importPessoasSel=new Set();_ipBusca='';
   _recepShowModal('<div class="recep-modal-box" style="max-width:700px;width:95vw;">'+
     '<div class="recep-modal-head"><span class="recep-modal-title">Importar pessoa como convidado</span><button class="recep-modal-close" onclick="_recepCloseModal()">×</button></div>'+
     '<div id="importPessoasBody"><div style="padding:30px;font-family:var(--mono);font-size:11px;color:var(--text-muted);">Carregando pessoas…</div></div>'+
@@ -13165,16 +13165,36 @@ window.openImportPessoasModal=async function(){
     if(b)b.innerHTML='<div style="padding:20px;color:var(--warn);font-family:var(--mono);font-size:11px;">Erro: '+_re(e.message)+'</div>';
   }
 };
+// lista visível: função escolhida + texto digitado (nome, filme ou função; sem acento) — 09/12/2026
+var _ipBusca='';
+function _ipVisiveis(){
+  var filterFunc=(document.getElementById('ipFuncFilter')||{}).value||'';
+  var q=normText(_ipBusca).trim();
+  return _recepPessoas.filter(function(p){
+    if(p.data.event_id!==_recepSelectedEvent)return false;
+    if(filterFunc&&(p.data.funcoes||[]).indexOf(filterFunc)<0)return false;
+    if(q){
+      var alvo=normText([p.data.name||''].concat((p.data.filmes||[]).map(function(c){return c+' '+(filmDisplayTitle(c)||'');})).concat(p.data.funcoes||[]).join(' '));
+      if(q.split(/\s+/).some(function(t){return alvo.indexOf(t)<0;}))return false;
+    }
+    return true;
+  });
+}
+window._ipBuscar=function(v){
+  _ipBusca=v||'';
+  var inp=document.getElementById('ipBusca'),pos=inp?inp.selectionStart:null;
+  _renderImportPessoas((document.getElementById('ipFuncFilter')||{}).value||'');
+  var n=document.getElementById('ipBusca');
+  if(n){n.focus();if(pos!=null)try{n.setSelectionRange(pos,pos);}catch(e){}}
+};
 function _renderImportPessoas(filterFunc){
   var body=document.getElementById('importPessoasBody');if(!body)return;
   var funcoes=['','diretor','fotografia','roteiro','montagem','som direto','edição de som','desenho de som','trilha sonora','som','direção de arte','design de produção','figurino','direção de elenco','produção executiva','elenco'];
   var guestNames=new Set(_recepGuests.map(function(g){return(g.data.name||'').toLowerCase().trim();}));
-  var filtered=_recepPessoas.filter(function(p){
-    if(p.data.event_id!==_recepSelectedEvent)return false;
-    if(filterFunc&&(p.data.funcoes||[]).indexOf(filterFunc)<0)return false;
-    return true;
-  }).sort(function(a,b){return(a.data.name||'').localeCompare(b.data.name||'',undefined,{sensitivity:'base'});});
   var funcOpts=funcoes.map(function(f){return'<option value="'+_re(f)+'"'+(f===filterFunc?' selected':'')+'>'+_re(f||'Todas as funções')+'</option>';}).join('');
+  // o select é recriado abaixo; até lá a função vem do parâmetro
+  var _selAntigo=document.getElementById('ipFuncFilter');if(_selAntigo)_selAntigo.value=filterFunc||'';
+  var filtered=_ipVisiveis().sort(function(a,b){return(a.data.name||'').localeCompare(b.data.name||'',undefined,{sensitivity:'base'});});
   var rows=filtered.map(function(p){
     var pd=p.data,pid=_re(p.id);
     var jaCon=guestNames.has((pd.name||'').toLowerCase().trim());
@@ -13189,43 +13209,34 @@ function _renderImportPessoas(filterFunc){
     '</tr>';
   }).join('');
   body.innerHTML=
-    '<div style="display:flex;gap:8px;padding:12px 18px;border-bottom:1px solid var(--border);">'+
-      '<select class="recep-select" style="flex:1;" onchange="_renderImportPessoas(document.getElementById(\'ipFuncFilter\').value)" id="ipFuncFilter">'+funcOpts+'</select>'+
+    '<div style="display:flex;gap:8px;padding:12px 18px;border-bottom:1px solid var(--border);flex-wrap:wrap;">'+
+      '<input id="ipBusca" class="recep-select" style="flex:2;min-width:200px;" placeholder="Buscar por nome ou filme…" value="'+_re(_ipBusca)+'" oninput="_ipBuscar(this.value)">'+
+      '<select class="recep-select" style="flex:1;min-width:150px;" onchange="_renderImportPessoas(this.value)" id="ipFuncFilter">'+funcOpts+'</select>'+
       '<button id="ipToggleAllBtn" class="recep-print-btn" style="white-space:nowrap;" onclick="_importToggleTodos()">selecionar todos</button>'+
       '<span style="font-family:var(--mono);font-size:10px;color:var(--text-muted);align-self:center;">'+filtered.length+' pessoa(s)</span>'+
     '</div>'+
     '<div style="max-height:360px;overflow-y:auto;">'+
     '<table class="recep-table"><thead><tr><th style="width:24px;"></th><th>Nome</th><th>Função(ões)</th><th>Filme(s)</th></tr></thead>'+
-    '<tbody>'+(rows||'<tr><td colspan="4" class="recep-empty">Nenhuma pessoa encontrada nos eventos ativos.</td></tr>')+'</tbody></table></div>';
+    '<tbody>'+(rows||'<tr><td colspan="4" class="recep-empty">'+(_ipBusca?'Ninguém encontrado com “'+_re(_ipBusca)+'”.':'Nenhuma pessoa encontrada nos eventos ativos.')+'</td></tr>')+'</tbody></table></div>';
   _updateImportCount();
 }
 window._importTogglePessoa=function(id){
   if(_importPessoasSel.has(id))_importPessoasSel.delete(id);else _importPessoasSel.add(id);
   _updateImportCount();
 };
+// selecionar/desmarcar todos vale só para a lista visível (função + busca)
 window._importToggleTodos=function(){
-  var visíveis=_recepPessoas.filter(function(p){
-    var filterFunc=(document.getElementById('ipFuncFilter')||{}).value||'';
-    if(p.data.event_id!==_recepSelectedEvent)return false;
-    if(filterFunc&&(p.data.funcoes||[]).indexOf(filterFunc)<0)return false;
-    return true;
-  });
+  var visíveis=_ipVisiveis();
   var todosSelected=visíveis.length>0&&visíveis.every(function(p){return _importPessoasSel.has(p.id);});
   if(todosSelected){visíveis.forEach(function(p){_importPessoasSel.delete(p.id);});}
   else{visíveis.forEach(function(p){_importPessoasSel.add(p.id);});}
-  var filterFunc=(document.getElementById('ipFuncFilter')||{}).value||'';
-  _renderImportPessoas(filterFunc);
+  _renderImportPessoas((document.getElementById('ipFuncFilter')||{}).value||'');
 };
 function _updateImportCount(){
   var n=_importPessoasSel.size;
   var lbl=document.getElementById('importPessoasSel');if(lbl)lbl.textContent=n+' selecionada(s)';
   var btn=document.getElementById('importPessoasBtn');if(btn)btn.disabled=!n;
-  var filterFunc=(document.getElementById('ipFuncFilter')||{}).value||'';
-  var visíveis=_recepPessoas.filter(function(p){
-    if(p.data.event_id!==_recepSelectedEvent)return false;
-    if(filterFunc&&(p.data.funcoes||[]).indexOf(filterFunc)<0)return false;
-    return true;
-  });
+  var visíveis=_ipVisiveis();
   var todosSelected=visíveis.length>0&&visíveis.every(function(p){return _importPessoasSel.has(p.id);});
   var tbtn=document.getElementById('ipToggleAllBtn');
   if(tbtn)tbtn.textContent=todosSelected?'desmarcar todos':'selecionar todos';
@@ -22160,7 +22171,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 09/12/2026 às 12:54';
+  var sysUpdate='última atualização do sistema · 09/12/2026 às 13:08';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -33700,7 +33711,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 09/12/2026 às 12:54</span></div>
+<div id="page-footer"><span>última atualização · 09/12/2026 às 13:08</span></div>
 
 </div>
 

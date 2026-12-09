@@ -3383,6 +3383,16 @@ mark{background:rgba(255,186,32,0.28);color:var(--accent);border-radius:2px;padd
 .cat-back{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:var(--text-dim);background:none;border:none;cursor:pointer;padding:0;margin-bottom:18px;}
 .cat-back:hover{color:var(--accent);}
 .cat-actions{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-bottom:12px;}
+.cat-mais{position:relative;display:inline-block;}
+.cat-mais-menu{display:none;position:absolute;right:0;top:calc(100% + 4px);z-index:60;min-width:230px;background:var(--surface);border:1px solid var(--border);box-shadow:0 8px 24px rgba(0,0,0,0.35);padding:4px 0;flex-direction:column;}
+.cat-mais-menu.open{display:flex;}
+.cat-mais-item{display:block;width:100%;box-sizing:border-box;text-align:left;background:none;border:none;padding:9px 16px;font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:var(--text);cursor:pointer;}
+.cat-mais-item:hover{background:var(--surface3);}
+.cat-mais-item.perigo{color:var(--warn);}
+.cat-mais-sep{height:1px;background:var(--border);margin:4px 0;}
+.cat-header-links{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:10px;}
+.cat-header-links button{background:none;border:none;padding:0;font-family:var(--mono);font-size:10px;letter-spacing:0.06em;text-transform:uppercase;color:var(--accent);cursor:pointer;}
+.cat-header-links button:hover{text-decoration:underline;}
 .cat-edit-btn{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;padding:6px 16px;background:transparent;color:var(--accent);border:1px solid var(--accent);cursor:pointer;transition:all 0.12s;}
 .cat-edit-btn:hover{background:var(--accent);color:var(--bg);}
 .cat-save-btn{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;padding:6px 18px;background:var(--accent);color:var(--bg);border:1px solid var(--accent);cursor:pointer;}
@@ -22150,7 +22160,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 08/12/2026 às 16:15';
+  var sysUpdate='última atualização do sistema · 09/12/2026 às 12:41';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -25503,7 +25513,6 @@ var _EQUIPE_PERMS=[
     {k:'catalogo.cadastro_lote',t:'cadastrar vários filmes de uma vez'},
     {k:'catalogo.batch_delete',t:'excluir filmes em lote'},
     {k:'catalogo.editar_legendas',t:'editar Legendas e Legenda de exibição',perm:1},
-    {k:'catalogo.filmfreeway',t:'ver bloco Curta Cinema',adv:1},
     {k:'catalogo.exportar_especial',t:'botão "Exportar especial"',adv:1}]},
   {m:'programacao',nome:'Programação e Atividades Paralelas',ed:1,nota:'a edição vale também para Sessões',ops:[]},
   {m:'grade',nome:'Grade',ops:[]},
@@ -27553,7 +27562,6 @@ function renderCatalogo(){
   if(_catCanEdit&&!window._olgaHasRestricao('catalogo.cadastro_lote'))_catActions2+='<button class="cat-edit-btn" onclick="openCatCreateBulk()">+ Múltiplos filmes</button>';
   if(_catCanEdit&&!window._olgaHasRestricao('catalogo.triagem'))_catActions2+='<button class="cat-edit-btn" style="background:rgba(80,200,120,0.12);border-color:rgba(80,200,120,0.55);color:var(--ok);" onclick="importarDaTriagem()">↓ Importar da Curadoria/Seleção</button>';
   if(_isAdmin)_catActions2+='<button class="cat-edit-btn" onclick="importCopiasToCatalog()">↓ Importar do Acervo</button>';
-  if(_isAdmin)_catActions2+='<button class="cat-edit-btn" title="Copia campos Curta Cinema/Kinoforum de filmes da Curadoria/Seleção para os Selecionados (útil para filmes importados antes da última atualização)" onclick="ressincronizarPlataformasDaTriagem()">↻ Sincronizar plataformas</button>';
   if(_isAdmin)_catActions2+='<button class="cat-edit-btn" title="Preenche o campo de duração vazio (runtime ↔ dcp_duration) usando o valor do outro campo. Conflitos são listados sem alteração." onclick="ressincronizarDuracoes()">↻ Sincronizar durações</button>';
   if(_catActions2)html+='<div class="cat-sf-actions" style="border-top:none;padding-top:0;">'+_catActions2+'</div>';
   // dashboard — filtrado pelos eventos ativos
@@ -27653,23 +27661,30 @@ function renderCatDetail(){
   var kdmBadge=(copia.kdm&&copia.kdm.toUpperCase()==='SIM')?'<span class="cat-status-badge warn">⚠ KDM</span>':'';
   var html='<div class="cat-detail">';
   html+='<button class="cat-back" onclick="'+(_catEditing?'_catConfirmLeave(cancelCatEdit)':'renderCatalogo()')+'">← Selecionados</button>';
-  var acervoBtn='<button class="cat-card-btn" style="margin-left:0;" onclick="goToBuscaCod(\''+_catCode.replace(/'/g,"\\'")+'\')">Ver no Acervo Técnico</button>'+((_mobHasModuleSafe('printtraffic')&&filmesMap[_catCode])?'<button class="cat-card-btn" style="margin-left:0;" data-cod="'+esc(_catCode)+'" onclick="_ptIrPara(this.dataset.cod)">Ver no Print Traffic</button>':'');
+  // atalhos para outros módulos: links pequenos no cabeçalho (09/12/2026)
+  var acervoBtn='<div class="cat-header-links"><button onclick="goToBuscaCod(\''+_catCode.replace(/'/g,"\\'")+'\')">↗ Acervo Técnico</button>'+((_mobHasModuleSafe('printtraffic')&&filmesMap[_catCode])?'<button data-cod="'+esc(_catCode)+'" onclick="_ptIrPara(this.dataset.cod)">↗ Print Traffic</button>':'')+'</div>';
+  // botões: Situação e Editar à vista; o resto no menu ⋯ (09/12/2026)
   if(canEdit&&!_catEditing){
-    var _tmdbDetailBtn=(!window._olgaHasRestricao||!window._olgaHasRestricao('catalogo.tmdb'))?'<button class="cat-edit-btn" onclick="importFromTMDB(\''+_catCode.replace(/'/g,"\\'")+'\',this)">↓ TMDB</button>':'';
-    var _cinDetailBtn=(!window._olgaHasRestricao||!window._olgaHasRestricao('catalogo.cinemateca'))?'<button class="cat-edit-btn" onclick="importFromCinemateca(\''+_catCode.replace(/'/g,"\\'")+'\',this)">↓ Filmografia Brasileira</button>':'';
-    var _novaVerBtn=(filmesMap[_catCode]&&window._olgaCopias&&_podeCriarVersao())?'<button class="cat-edit-btn" title="Outro material de exibição deste filme (ex.: 35mm + arquivo, outra legenda)" onclick="_novaVersao(\''+_catCode.replace(/'/g,"\\'")+'\')">+ Nova versão</button>':'';
-    html+='<div class="cat-actions">'+acervoBtn+_tmdbDetailBtn+_cinDetailBtn+_novaVerBtn+'<button class="cat-edit-btn" onclick="duplicateCatFilm(\''+_catCode.replace(/\'/g,"\\\'")+'\')">⧉ Duplicar</button>'+_catSitBtn(_catCode)+'<button class="cat-edit-btn" onclick="startCatEdit()">✎ Editar</button><button class="cat-edit-btn" style="color:var(--warn);border-color:var(--warn);" onclick="deleteCatFilm(\''+_catCode.replace(/\'/g,"\\\'")+'\')">× Excluir</button></div>';
+    var _sc=_catCode.replace(/'/g,"\\'");
+    var _mais=[
+      (!window._olgaHasRestricao||!window._olgaHasRestricao('catalogo.tmdb'))?['↓ Importar do TMDB','importFromTMDB(\''+_sc+'\',this)']:null,
+      (!window._olgaHasRestricao||!window._olgaHasRestricao('catalogo.cinemateca'))?['↓ Importar da Filmografia Brasileira','importFromCinemateca(\''+_sc+'\',this)']:null,
+      (filmesMap[_catCode]&&window._olgaCopias&&_podeCriarVersao())?['+ Nova versão','_novaVersao(\''+_sc+'\')',false,'Outro material de exibição deste filme (ex.: 35mm + arquivo, outra legenda)']:null,
+      ['⧉ Duplicar','duplicateCatFilm(\''+_sc+'\')'],
+      '-',
+      ['× Excluir','deleteCatFilm(\''+_sc+'\')',true]
+    ];
+    html+='<div class="cat-actions">'+_catSitBtn(_catCode)+'<button class="cat-edit-btn" onclick="startCatEdit()">✎ Editar</button>'+_catMaisMenu(_mais)+'</div>';
   }
   else if(_catEditing)
     html+='<div class="cat-actions"><span class="cat-msg" id="catSaveMsg"></span><button class="cat-cancel-btn" onclick="_catConfirmLeave(cancelCatEdit)">Cancelar</button><button class="cat-save-btn" onclick="doSaveCat()">Salvar</button></div>';
-  else
-    html+='<div class="cat-actions">'+acervoBtn+'</div>';
-  if(!_catEditing)html+=_catRetiradaInfo(_catCode);
+  // quadro Versões: montado aqui, mostrado junto do bloco Técnico (09/12/2026)
+  var _versHtml='';
   // versões do filme: o NOME (interno e na Revista) é escolha de quem seleciona, editável aqui
   var _versCat=_versoesDoFilme(_catCode);
   if(_versCat.length&&!_catEditing){
     var _canVerNome=!!(canEdit&&window._olgaCopias);
-    html+='<div class="cat-versoes"><div class="cat-versoes-h">Versões'+(_versCat.length>1?' · '+_versCat.length:'')+'</div>'+
+    _versHtml+='<div class="cat-versoes"><div class="cat-versoes-h">Versões'+(_versCat.length>1?' · '+_versCat.length:'')+'</div>'+
       _versCat.map(function(v,vi){
         var auto=Object.assign({},v,{versao_nome:'',versao_publico:''}),sid=String(v.codigo).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
         function campo(k,val,ph){return _canVerNome?'<input class="cat-input" value="'+esc(val||'')+'" placeholder="'+esc(ph||'automático')+'" onchange="_catSetVersaoNome(\''+sid+'\',\''+k+'\',this.value)">':'<span>'+esc(val||ph||'—')+'</span>';}
@@ -27712,7 +27727,9 @@ function renderCatDetail(){
     if(firmLine.length)html+='<div class="cat-header-firms" style="display:flex;flex-direction:column;gap:3px;margin-top:8px;font-family:var(--sans);font-size:12px;color:var(--text-dim);">'+firmLine.join('')+'</div>';
     if(meta.content_rating)html+='<div style="margin-top:10px;">'+_catRatingBadge(meta.content_rating)+'</div>';
   }
+  if(!_catEditing)html+=acervoBtn;
   html+='<div style="clear:both;"></div></div>';
+  if(!_catEditing)html+=_catRetiradaInfo(_catCode);
   // abas da ficha (a aba Imagens não aparece durante a edição da ficha)
   if(!_catEditing){
     var _nImg=(meta.poster?1:0)+(meta.foto_principal?1:0)+(meta.fotos||[]).length;
@@ -27727,6 +27744,8 @@ function renderCatDetail(){
       return;
     }
   }
+  // ordem padrão da ficha (09/12/2026): Seleção, Sinopse, Equipe, Metadados, Histórico, Versões + Técnico, Logística, Sessões
+  var _B={},_hPre=html;html='';
   html+=catBlock('Técnico',
     '<div class="cat-grid">'+catFld('Legendas',(_catEditing&&_catEditLeg)?catInp('copia_legenda',copia.legenda||''):legDisplay)+catFld('Legenda de exibição',(_catEditing&&_catEditLeg)?('<select class="cat-input" id="catf_legenda_exibicao">'+['ORIGINAL','ELETRÔNICA EM PORTUGUÊS','ELETRÔNICA EM INGLÊS','ELETRÔNICA LSE','PRODUZIR VF'].map(function(o){return'<option value="'+o+'"'+((copia.legenda_exibicao||'ORIGINAL').toUpperCase()===o?' selected':'')+'>'+o+'</option>';}).join('')+'</select>'):esc(copia.legenda_exibicao||'ORIGINAL'))+'</div>'
     +'<div class="cat-grid">'+catFld('Metragem',_catEditing?catInp('film_type',meta.film_type||''):(meta.film_type||'\u2014'))+catFld('Classificação etária',_catEditing?'<select class="cat-input" id="catf_content_rating"><option value="">—</option>'+['L','10','12','14','16','18'].map(function(r){return'<option value="'+r+'"'+(meta.content_rating===r?' selected':'')+'>'+r+'</option>';}).join('')+'</select>':_catRatingBadge(meta.content_rating))+'</div>'
@@ -27738,6 +27757,7 @@ function renderCatDetail(){
       return '<div class="cat-grid">'+catFld('Formato de exibi\u00e7\u00e3o',_exFmtDisplay)+'</div>';
     }())
   );
+  _B.tec=html;html='';
   if(_catEditing||catHasCrew(crew)||dirArr.length||(meta.producers&&meta.producers.length)||(meta.executive_producers&&meta.executive_producers.length)){
     var _sdArr=crewArr(crew.direct_sound),_seArr=crewArr(crew.sound_editing),_stArr=crewArr(crew.soundtrack);
     var _somLegado=(!_sdArr.length&&!_seArr.length&&!_stArr.length)?crewArr(crew.sound):[];
@@ -27757,10 +27777,12 @@ function renderCatDetail(){
        +'</div>'
     );
   }
+  _B.equipe=html;html='';
   if(_catEditing||meta.synopsis)
     html+=catBlock('Sinopse',_catEditing?'<textarea class="cat-textarea" id="catf_synopsis" rows="6">'+((meta.synopsis||'').replace(/</g,'&lt;').replace(/>/g,'&gt;'))+'</textarea>':'<div class="cat-value synopsis">'+(meta.synopsis||'\u2014')+'</div>');
   if(_catEditing||meta.synopsis_en)
     html+=catBlock('Sinopse em ingl\u00eas',_catEditing?'<textarea class="cat-textarea" id="catf_synopsis_en" rows="6" placeholder="English synopsis\u2026">'+((meta.synopsis_en||'').replace(/</g,'&lt;').replace(/>/g,'&gt;'))+'</textarea>':'<div class="cat-value synopsis">'+(meta.synopsis_en||'\u2014')+'</div>');
+  _B.sin=html;html='';
   var selOpts=['FEST','NÃO FEST','SUPLENTE','CONVIDADO','VISIONAMENTO'];
   html+=catBlock('Metadados',
     '<div class="cat-grid">'+catFld('Gênero',_catEditing?catTagInp('genre',meta.genre||[]):catTags(meta.genre||[]))+catFld('País(es)',_catEditing?catTagInp('countries',meta.countries||[]):catTags(meta.countries||[]))+'</div>'
@@ -27770,16 +27792,6 @@ function renderCatDetail(){
     +'<div class="cat-grid">'+catFld('Email de contato',_catEditing?catInp('contact_email',meta.contact_email||''):(meta.contact_email||'\u2014'))+catFld('Idioma original',_catEditing?catInp('original_language',meta.original_language||''):(meta.original_language||'\u2014'))+'</div>'
     +catFld('Palavras-chave',_catEditing?catTagInp('keywords',meta.keywords||[]):catTags(meta.keywords||[]))
     +catFld('Responsáveis',_catEditing?catTagInp('responsaveis',meta.responsaveis||[]):(_catRespArr.length?respPills(_catRespArr,'font-size:10px;padding:2px 9px;'):'<span style="color:var(--text-muted);font-style:italic;">—</span>'))
-    +'<div class="cat-grid">'
-    +catFld('Situação',_catEditing
-      ?((meta.selecao||'').trim()==='NÃO FEST'
-        ?'<input type="hidden" id="catf_selecao" value="NÃO FEST">Retirado <span style="font-size:10px;color:var(--text-muted);">· para mudar, use “Voltar ao evento”</span>'
-        :'<select class="cat-input" id="catf_selecao"><option value="">—</option>'+_SIT_CAT.filter(function(o){return o[0]!=='NÃO FEST';}).map(function(o){return'<option value="'+o[0]+'"'+(_sitNorm(meta.selecao)===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select>')
-      :_situacaoNome(meta.selecao,'cat'))
-    +catFld('Forma de entrada',_catEditing
-      ?'<select class="cat-input" id="catf_forma_selecao"><option value="">—</option><option value="inscricao"'+(meta.forma_selecao==='inscricao'?' selected':'')+'>Inscrição</option><option value="convite"'+(meta.forma_selecao==='convite'?' selected':'')+'>Convite</option></select>'
-      :(meta.forma_selecao==='inscricao'?'Inscrição':meta.forma_selecao==='convite'?'Convite':'—'))
-    +'</div>'
     +catFld('CPB',_catEditing?catInp('cpb',meta.cpb||''):(meta.cpb?'<span style="font-family:var(--mono);font-size:11px;color:var(--text-dim);">'+esc(meta.cpb)+'</span>':'—'))
     +'<div class="cat-grid">'
     +catFld('Screener',_catEditing?catInp('screener',meta.screener||''):(meta.screener?'<a href="'+meta.screener.replace(/"/g,'&quot;')+'" target="_blank" style="color:var(--accent)">'+meta.screener+'</a>':'—'))
@@ -27792,8 +27804,7 @@ function renderCatDetail(){
       +catFld('Projeto estudantil','<label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="catf_ff_student" '+(meta.ff_student==='Yes'||meta.ff_student==='Sim'?'checked':'')+' style="accent-color:var(--accent);width:15px;height:15px;"><span style="font-family:var(--sans);font-size:12px;color:var(--text-dim);">Sim</span></label>')
       +catFld('Primeiro longa/curta','<label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="catf_ff_first_time" '+(meta.ff_first_time==='Yes'||meta.ff_first_time==='Sim'?'checked':'')+' style="accent-color:var(--accent);width:15px;height:15px;"><span style="font-family:var(--sans);font-size:12px;color:var(--text-dim);">Sim</span></label>')
       +'</div>'
-      +catFld('Escola/instituição (Curta Cinema)',catInp('ff_school',meta.ff_school||''))
-      +catFld('Escola/instituição (Kinoforum)',catInp('sfd_school',meta.sfd_school||''))
+      +catFld('Escola/instituição',catInp('ff_school',meta.ff_school||meta.sfd_school||''))
       +catFld('Outros créditos','<textarea class="cat-textarea" id="catf_ff_other_credits" rows="3" placeholder="ex: Dir. de Fotografia: Nome">'+((meta.ff_other_credits||'').replace(/</g,'&lt;'))+'</textarea>')
     :'')
     +(function(){
@@ -27802,6 +27813,7 @@ function renderCatDetail(){
       var _escola=meta.ff_school||meta.sfd_school||'';
       return(!_catEditing&&(_ffIsYes||_sfdIsYes)&&_escola)?catFld('Escola/instituição',_escola):'';
     }())
+    +(!_catEditing&&meta.ff_other_credits?catFld('Outros créditos','<span style="white-space:pre-wrap;">'+esc(meta.ff_other_credits)+'</span>'):'')
     +(!_catEditing&&(meta.ff_student||meta.ff_first_time)?(function(){
       var parts=[];
       if(meta.ff_student){var s=meta.ff_student;var yes=s.toLowerCase().indexOf('yes')>=0||s.toLowerCase().indexOf('sim')>=0;parts.push('<span style="display:inline-flex;align-items:center;gap:6px;"><span style="display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border:1px solid var(--border2);border-radius:2px;font-size:10px;">'+(yes?'✓':'')+'</span> Projeto estudantil</span>');}
@@ -27809,39 +27821,13 @@ function renderCatDetail(){
       return parts.length?catFld('','<div style="display:flex;gap:16px;flex-wrap:wrap;font-family:var(--mono);font-size:11px;color:var(--text-dim);">'+parts.join('')+'</div>'):'';
     })():'')
   );
+  _B.meta=html;html='';
   if(_catEditing||meta.copy_arrival_forecast||meta.copy_notes)
     html+=catBlock('Logística','<div class="cat-grid">'+catFld('Previsão de chegada da cópia',_catEditing?catInp('copy_arrival_forecast',meta.copy_arrival_forecast||''):(meta.copy_arrival_forecast||'\u2014'))+catFld('Anotações sobre a cópia',_catEditing?catInp('copy_notes',meta.copy_notes||''):(meta.copy_notes||'\u2014'))+'</div>');
+  _B.log=html;html='';
   if(_catEditing||(meta.awards&&meta.awards.length)||(meta.director_filmography&&meta.director_filmography.length))
     html+=catBlock('Histórico',catFld('Prêmios',_catEditing?catTagInp('awards',meta.awards||[]):catTags(meta.awards||[]))+catFld('Filmografia do diretor',_catEditing?catTagInp('director_filmography',meta.director_filmography||[]):catTags(meta.director_filmography||[])));
-  if(!_catEditing&&!window._olgaHasRestricao('catalogo.filmfreeway')&&(meta.ff_submission_id||meta.ff_rating||meta.ff_category||meta.ff_link)){
-    var ffHtml='<div class="cat-grid">';
-    if(meta.ff_rating)ffHtml+=catFld('Nota média dos jurados','<span style="font-family:var(--mono);font-size:22px;font-weight:700;color:var(--accent);">'+meta.ff_rating+'</span><span style="font-family:var(--mono);font-size:10px;color:var(--text-muted);margin-left:4px;">/10</span>');
-    if(meta.ff_category)ffHtml+=catFld('Categoria',meta.ff_category);
-    ffHtml+='</div>';
-    if(meta.ff_other_credits)ffHtml+=catFld('Outros créditos','<span style="font-family:var(--mono);font-size:11px;color:var(--text-dim);white-space:pre-wrap;">'+meta.ff_other_credits.replace(/</g,'&lt;')+'</span>');
-    if(meta.ff_submission_id)ffHtml+=catFld('ID da submissão','<span style="font-family:var(--mono);font-size:11px;color:var(--text-dim);">'+meta.ff_submission_id+'</span>'+(meta.ff_link?'  <a href="'+meta.ff_link.replace(/"/g,'&quot;')+'" target="_blank" style="font-family:var(--mono);font-size:10px;color:var(--accent);margin-left:8px;">↗ filmfreeway.com</a>':''));
-    html+=catBlock('Curta Cinema',ffHtml);
-  }
-  if(!_catEditing&&(meta.sfd_section||meta.sfd_category||meta.sfd_screening_format||meta.sfd_film_id||meta.sfd_id||meta.sfd_ref)){
-    var sfdHtml='<div class="cat-grid">';
-    if(meta.sfd_section)sfdHtml+=catFld('Seção',esc(meta.sfd_section));
-    if(meta.sfd_category)sfdHtml+=catFld('Categoria',esc(meta.sfd_category));
-    sfdHtml+='</div>';
-    if(meta.sfd_screening_format||meta.shooting_format){
-      sfdHtml+='<div class="cat-grid">';
-      if(meta.sfd_screening_format)sfdHtml+=catFld('Formato de exibição',esc(meta.sfd_screening_format));
-      if(meta.shooting_format)sfdHtml+=catFld('Formato de captação',esc(meta.shooting_format));
-      sfdHtml+='</div>';
-    }
-    if(meta.sfd_film_id||meta.sfd_id){
-      sfdHtml+='<div class="cat-grid">';
-      if(meta.sfd_film_id)sfdHtml+=catFld('FILM ID','<span style="font-family:var(--mono);font-size:11px;color:var(--text-dim);">'+esc(meta.sfd_film_id)+'</span>');
-      if(meta.sfd_id)sfdHtml+=catFld('Kinoforum ID','<span style="font-family:var(--mono);font-size:11px;color:var(--text-dim);">'+esc(meta.sfd_id)+'</span>');
-      sfdHtml+='</div>';
-    }
-    if(meta.sfd_ref)sfdHtml+=catFld('REF. da inscrição','<span style="font-family:var(--mono);font-size:11px;color:var(--text-dim);">'+esc(meta.sfd_ref)+'</span>');
-    html+=catBlock('Kinoforum',sfdHtml);
-  }
+  _B.hist=html;html='';
   var sessoes=sessoesArr.filter(function(s){return s.filmes&&s.filmes.indexOf(_catCode)!==-1;})
     .sort(function(a,b){return(a.date&&b.date?a.date-b.date:0)||(a.time&&b.time?(a.time.h*60+a.time.m)-(b.time.h*60+b.time.m):0);});
   var _canEditSess=window._olgaUser&&window._olgaCanEdit&&window._olgaCanEdit('programacao')&&!(window._olgaHasRestricao&&window._olgaHasRestricao('sessoes.somente_vinhetas'));
@@ -27880,7 +27866,9 @@ function renderCatDetail(){
   }else if(_canEditSess){
     html+=catBlock('Sessões',_newSessBtn+'<div style="font-family:var(--mono);font-size:10px;color:var(--text-muted);">Nenhuma sessão programada.</div>');
   }
+  _B.sess=html;html='';
   if(meta.cinemateca_raw&&!_catEditing)html+=_renderCinBlock(meta.cinemateca_raw);
+  _B.cin=html;html='';
   // Se o doc do catálogo não tem avaliacoes, tenta puxar do doc da triagem (filmes
   // importados antes do sync automático ainda não têm o campo replicado)
   if((!meta.avaliacoes||!Object.keys(meta.avaliacoes).length)&&!window._catAvFetched){
@@ -27896,16 +27884,32 @@ function renderCatDetail(){
       }catch(e){}
     })();
   }
-  // Avaliações importadas da Curadoria/Seleção (colapsável no rodapé)
-  if(meta.avaliacoes&&Object.keys(meta.avaliacoes).length){
-    var _catAvSummary=_triagemAvaliacaoSummary(meta);
-    var _catAvList=_triagemAvaliacoesList(meta);
-    html+='<details style="margin-top:24px;border-top:1px solid var(--border);padding-top:16px;"><summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;user-select:none;">'
+  // bloco Seleção: situação, forma de entrada e avaliações da Curadoria (09/12/2026)
+  var _selBlock=(function(){
+    var sit=''
+      +catFld('Situação',_catEditing
+        ?((meta.selecao||'').trim()==='NÃO FEST'
+          ?'<input type="hidden" id="catf_selecao" value="NÃO FEST">Retirado <span style="font-size:10px;color:var(--text-muted);">· para mudar, use “Voltar ao evento”</span>'
+          :'<select class="cat-input" id="catf_selecao"><option value="">—</option>'+_SIT_CAT.filter(function(o){return o[0]!=='NÃO FEST';}).map(function(o){return'<option value="'+o[0]+'"'+(_sitNorm(meta.selecao)===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select>')
+        :_situacaoNome(meta.selecao,'cat'))
+      +catFld('Forma de entrada',_catEditing
+        ?'<select class="cat-input" id="catf_forma_selecao"><option value="">—</option><option value="inscricao"'+(meta.forma_selecao==='inscricao'?' selected':'')+'>Inscrição</option><option value="convite"'+(meta.forma_selecao==='convite'?' selected':'')+'>Convite</option></select>'
+        :(meta.forma_selecao==='inscricao'?'Inscrição':meta.forma_selecao==='convite'?'Convite':'—'))
+    ;
+    var av='';
+    if(!_catEditing&&meta.avaliacoes&&Object.keys(meta.avaliacoes).length){
+      var _catAvSummary=_triagemAvaliacaoSummary(meta);
+      var _catAvList=_triagemAvaliacoesList(meta);
+      av='<details style="margin-top:10px;"><summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;user-select:none;">'
       +'<span style="font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:0.07em;color:var(--accent);text-transform:uppercase;">Avaliações da Curadoria</span>'
       +(_catAvSummary.count>0?'<span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:12px;background:'+_catAvSummary.bg+';color:'+_catAvSummary.fg+';font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;">★ '+_catAvSummary.avg.toFixed(1)+'/5 · '+esc(_catAvSummary.label)+' ('+_catAvSummary.count+')</span>':'')
       +'<span style="font-family:var(--sans);font-size:11px;color:var(--text-muted);">clique para expandir</span>'
       +'</summary><div style="margin-top:14px;">'+_catAvList+'</div></details>';
-  }
+    }
+    if(!_catEditing&&!meta.selecao&&!meta.forma_selecao&&!av)return'';
+    return catBlock('Seleção','<div class="cat-grid">'+sit+'</div>'+av);
+  })();
+  html=_hPre+_selBlock+(_B.sin||'')+(_B.equipe||'')+(_B.meta||'')+(_B.hist||'')+_versHtml+(_B.tec||'')+(_B.log||'')+(_B.sess||'')+(_B.cin||'');
   if(_catEditing){
     html+='<div class="cat-actions" style="margin-top:8px;border-top:1px solid var(--border);padding-top:14px;"><span class="cat-msg" id="catSaveMsgBottom"></span><button class="cat-cancel-btn" onclick="_catConfirmLeave(cancelCatEdit)">Cancelar</button><button class="cat-save-btn" onclick="doSaveCat()">Salvar</button></div>';
   }
@@ -27914,6 +27918,21 @@ function renderCatDetail(){
   if(typeof lucide!=='undefined')lucide.createIcons();
   _catEnsureDirtyListener();
 }
+// menu "⋯" das fichas (09/12/2026): itens = [rótulo, onclick, perigo?, title?] ou '-' (separador)
+function _catMaisMenu(items){
+  items=(items||[]).filter(Boolean);
+  if(!items.filter(function(i){return i!=='-';}).length)return'';
+  return'<span class="cat-mais"><button class="cat-edit-btn" title="Mais ações" onclick="_catMaisToggle(event,this)">⋯</button><span class="cat-mais-menu">'
+    +items.map(function(i){return i==='-'?'<span class="cat-mais-sep"></span>':'<button class="cat-mais-item'+(i[2]?' perigo':'')+'"'+(i[3]?' title="'+esc(i[3])+'"':'')+' onclick="'+i[1]+'">'+i[0]+'</button>';}).join('')
+    +'</span></span>';
+}
+function _catMaisToggle(e,b){
+  e.stopPropagation();
+  var m=b.nextElementSibling,ab=m.classList.contains('open');
+  document.querySelectorAll('.cat-mais-menu.open').forEach(function(x){x.classList.remove('open');});
+  if(!ab)m.classList.add('open');
+}
+document.addEventListener('click',function(){document.querySelectorAll('.cat-mais-menu.open').forEach(function(x){x.classList.remove('open');});});
 function catBlock(t,b){return'<div class="cat-block"><div class="cat-block-hdr">'+t+'</div><div class="cat-block-body">'+b+'</div></div>';}
 function catFld(l,v){return'<div class="cat-field"><div class="cat-label">'+l+'</div><div class="cat-value">'+v+'</div></div>';}
 function catTags(arr){if(!arr||!arr.length)return'<span style="color:var(--text-muted)">—</span>';return arr.map(function(t){return'<span class="cat-tag">'+t+'</span>';}).join('');}
@@ -28082,7 +28101,7 @@ async function doSaveCat(){
       forma_selecao:(document.getElementById('catf_forma_selecao')||{value:''}).value,
       cpb:gv('cpb'),
       website:gv('website'),uf:catGetTags('uf'),
-      ff_school:gv('ff_school'),
+      ff_school:gv('ff_school'),sfd_school:gv('ff_school'),
       ff_other_credits:(document.getElementById('catf_ff_other_credits')||{value:''}).value.trim(),
       ff_student:(document.getElementById('catf_ff_student')&&document.getElementById('catf_ff_student').checked)?'Yes':'No',
       ff_first_time:(document.getElementById('catf_ff_first_time')&&document.getElementById('catf_ff_first_time').checked)?'Yes':'No',
@@ -31172,10 +31191,8 @@ var IU_SCHEMAS={
       {f:'dcp_subtitle_code',l:'Legendas da cópia',t:'s'},
       {f:'copy_arrival_forecast',l:'Previsão de chegada da cópia',t:'s'},
       {f:'copy_notes',l:'Anotações sobre a cópia',t:'s'},
-      {f:'ff_school',l:'Escola (Curta Cinema)',t:'s'},
-      {f:'sfd_school',l:'Escola (Kinoforum)',t:'s'},
-      {f:'ff_student',l:'Estudantil (Curta Cinema)',t:'s'},
-      {f:'student_project',l:'Estudantil (Kinoforum)',t:'s'},
+      {f:'ff_school',l:'Escola/instituição',t:'s'},
+      {f:'ff_student',l:'Projeto estudantil',t:'s'},
       {f:'ff_first_time',l:'Primeiro filme',t:'s'},
       {f:'producers',l:'Produtores',t:'a'},
       {f:'crew.screenplay',l:'Roteiro',t:'a'},
@@ -33673,7 +33690,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 08/12/2026 às 16:15</span></div>
+<div id="page-footer"><span>última atualização · 09/12/2026 às 12:41</span></div>
 
 </div>
 
@@ -36435,7 +36452,6 @@ function renderTriagem(){
   html+='<div class="cat-sf-cell narrow"><div class="cat-sf-lbl">Situação</div><div class="cat-sf-wrap">'+_trPillGroup('selecao','Situação',_SIT_TRI)+'</div></div>';
   html+='<div class="cat-sf-cell narrow"><div class="cat-sf-lbl">Metragem</div><div class="cat-sf-wrap">'+_trPillGroup('ftype','Metragem',['curta','média','longa'])+'</div></div>';
   html+='<div class="cat-sf-cell"><div class="cat-sf-lbl">Idioma</div><div class="cat-sf-wrap"><input class="cat-sf-inp" id="trsf_idioma" type="text" list="trdl_idioma" placeholder="selecione ou digite" value="'+(s.idioma||'')+'" onkeydown="if(event.key===\'Enter\')runTriagemSearch()"><datalist id="trdl_idioma">'+idiomaVals.map(function(o){return'<option value="'+esc(o)+'"></option>';}).join('')+'</datalist>'+_trNeg('idioma')+'</div></div>';
-  html+='<div class="cat-sf-cell narrow"><div class="cat-sf-lbl">Origem</div><div class="cat-sf-wrap">'+_trPillGroup('source','Origem',['Curta Cinema','Kinoforum','manual'])+'</div></div>';
   html+='<div class="cat-sf-cell narrow"><div class="cat-sf-lbl">Nos Selecionados</div><div class="cat-sf-wrap">'+_trBinaryGroup('importado')+'</div></div>';
   html+='</div>';
   html+='<div class="cat-sf-row">';
@@ -36618,7 +36634,7 @@ function renderTriagemDetail(){
   var html='<div class="cat-detail">';
   html+='<button class="cat-back" onclick="renderTriagem()">← Curadoria/Seleção</button>';
   if(canEdit&&!_triagemEditing){
-    html+='<div class="cat-actions"><button class="cat-edit-btn" onclick="startTriagemEdit()">✎ Editar</button><button class="cat-edit-btn" style="color:var(--warn);border-color:var(--warn);" onclick="deleteTriagemFilm(\''+_triagemCode.replace(/\'/g,"\\\'")+'\')">× Excluir</button></div>';
+    html+='<div class="cat-actions"><button class="cat-edit-btn" onclick="startTriagemEdit()">✎ Editar</button>'+_catMaisMenu([['× Excluir','deleteTriagemFilm(\''+_triagemCode.replace(/\'/g,"\\'")+'\')',true]])+'</div>';
   }else if(_triagemEditing){
     html+='<div class="cat-actions"><span class="cat-msg" id="trSaveMsg"></span><button class="cat-cancel-btn" onclick="cancelTriagemEdit()">Cancelar</button><button class="cat-save-btn" onclick="doSaveTriagemFilm()">Salvar</button></div>';
   }else if(meta.importado_catalogo){
@@ -36731,7 +36747,7 @@ function renderTriagemDetail(){
     );
   }
   // ── METADADOS ──────────────────────────────────
-  html+=catBlock('Metadados',
+  var _trMetaBody=(
     '<div class="cat-grid">'+catFld('Gênero',_triagemEditing?catTagInp('genre',toArr(meta.genre)):catTags(toArr(meta.genre)))+catFld('País(es)',_triagemEditing?catTagInp('countries',toArr(meta.countries)):catTags(toArr(meta.countries)))+'</div>'
     +'<div class="cat-grid">'+catFld('UF',_triagemEditing?catTagInp('uf',toArr(meta.uf)):catTags(toArr(meta.uf)))+catFld('Metragem',_triagemEditing?catInp('film_type',meta.film_type||''):esc(meta.film_type||'—'))+'</div>'
     +'<div class="cat-grid">'+catFld('Ano',_triagemEditing?catInp('year',meta.year||'','number'):esc(meta.year||'—'))+catFld('Duração (min)',_triagemEditing?catInp('runtime',meta.runtime||'','number'):(meta.runtime?meta.runtime+"'":(meta.ff_duration||'—')))+'</div>'
@@ -36749,6 +36765,7 @@ function renderTriagemDetail(){
     +catFld('Palavras-chave',_triagemEditing?catTagInp('keywords',toArr(meta.keywords)):catTags(toArr(meta.keywords)))
     +catFld('Responsáveis',_triagemEditing?catTagInp('responsaveis',toArr(meta.responsaveis)):(toArr(meta.responsaveis).length?respPills(toArr(meta.responsaveis),'font-size:10px;padding:2px 9px;'):'<span style="color:var(--text-muted);font-style:italic;">—</span>'))
   );
+  var _trExtra='';
   // ── DADOS EXTRAS (estudantil / primeiro filme) ─
   (function(){
     var _ffIsYes=(meta.ff_student||'').toLowerCase().indexOf('yes')>=0||(meta.ff_student||'').toLowerCase().indexOf('sim')>=0;
@@ -36757,10 +36774,9 @@ function renderTriagemDetail(){
     var _firstStr=(meta.ff_first_time||'').toLowerCase();
     var _isFirst=_firstStr.indexOf('yes')>=0||_firstStr.indexOf('sim')>=0;
     var _escola=meta.ff_school||meta.sfd_school||'';
-    var _pfBloco=!!(meta.ff_submission_id||meta.ff_rating||meta.ff_category||meta.ff_link||meta.sfd_section||meta.sfd_category||meta.sfd_screening_format);
-    var _outrosCred=meta.ff_other_credits&&!_pfBloco;
+    var _outrosCred=meta.ff_other_credits;
     if(_isStudent||_isFirst||_outrosCred||_triagemEditing){
-      html+=catBlock('Dados extras',
+      _trExtra=(
         '<div class="cat-grid">'+catFld('Proj. estudantil',_triagemEditing
           ?'<label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="catf_tr_student" '+(_isStudent?'checked':'')+' style="accent-color:var(--accent);width:15px;height:15px;"><span style="font-size:12px;color:var(--text-dim);">Sim</span></label>'
           :(_isStudent?'Sim':'Não'))
@@ -36774,16 +36790,7 @@ function renderTriagemDetail(){
       );
     }
   })();
-  // ── CÓPIA (formato, legendas, previsão) ─────
-  if(_triagemEditing||meta.exhibition_format||meta.exhibition_format_notes||meta.dcp_subtitle_code||meta.copy_arrival_forecast||meta.copy_notes){
-    html+=catBlock('Cópia',
-      '<div class="cat-grid">'+catFld('Formato de exibição',_triagemEditing?_trFormatoSel(meta.exhibition_format||''):esc(meta.exhibition_format||'—'))
-      +catFld('Obs. do formato',_triagemEditing?catInp('exhibition_format_notes',meta.exhibition_format_notes||''):esc(meta.exhibition_format_notes||'—'))+'</div>'
-      +'<div class="cat-grid">'+catFld('Legendas',_triagemEditing?catInp('dcp_subtitle_code',meta.dcp_subtitle_code||''):esc(meta.dcp_subtitle_code||'—'))
-      +catFld('Previsão de chegada',_triagemEditing?catInp('copy_arrival_forecast',meta.copy_arrival_forecast||'','date'):esc(meta.copy_arrival_forecast?meta.copy_arrival_forecast.split('-').reverse().join('/'):'—'))+'</div>'
-      +catFld('Anotações sobre a cópia',_triagemEditing?catInp('copy_notes',meta.copy_notes||''):esc(meta.copy_notes||'—'))
-    );
-  }
+  html+=catBlock('Metadados',_trMetaBody+_trExtra);
   // ── HISTÓRICO (prêmios / filmografia) ─────────
   var awardsArr=toArr(meta.awards);
   var filmoArr=toArr(meta.director_filmography);
@@ -36793,18 +36800,15 @@ function renderTriagemDetail(){
       +catFld('Filmografia do diretor',_triagemEditing?catTagInp('director_filmography',filmoArr):catTags(filmoArr))
     );
   }
-  // ── DADOS DA PLATAFORMA (FF/SFD) ──────────────
-  if(!_triagemEditing&&(meta.ff_submission_id||meta.ff_rating||meta.ff_category||meta.ff_link||meta.sfd_section||meta.sfd_category||meta.sfd_screening_format)){
-    var pHtml='<div class="cat-grid">';
-    if(meta.ff_rating)pHtml+=catFld('Nota média dos jurados','<span style="font-family:var(--mono);font-size:22px;font-weight:700;color:var(--accent);">'+esc(meta.ff_rating)+'</span><span style="font-family:var(--mono);font-size:10px;color:var(--text-muted);margin-left:4px;">/10</span>');
-    if(meta.ff_category)pHtml+=catFld('Categoria Curta Cinema',esc(meta.ff_category));
-    if(meta.sfd_section)pHtml+=catFld('Seção Kinoforum',esc(meta.sfd_section));
-    if(meta.sfd_category)pHtml+=catFld('Categoria Kinoforum',esc(meta.sfd_category));
-    if(meta.sfd_screening_format)pHtml+=catFld('Formato de exibição',esc(meta.sfd_screening_format));
-    pHtml+='</div>';
-    if(meta.ff_other_credits)pHtml+=catFld('Outros créditos','<span style="font-family:var(--mono);font-size:11px;color:var(--text-dim);white-space:pre-wrap;">'+esc(meta.ff_other_credits)+'</span>');
-    if(meta.ff_submission_id)pHtml+=catFld('ID da submissão','<span style="font-family:var(--mono);font-size:11px;color:var(--text-dim);">'+esc(meta.ff_submission_id)+'</span>'+(meta.ff_link?'  <a href="'+esc(meta.ff_link)+'" target="_blank" style="font-family:var(--mono);font-size:10px;color:var(--accent);margin-left:8px;">↗ filmfreeway.com</a>':''));
-    html+=catBlock(meta.import_source||'Plataforma de inscrição',pHtml);
+  // ── CÓPIA (formato, legendas, previsão) ─────
+  if(_triagemEditing||meta.exhibition_format||meta.exhibition_format_notes||meta.dcp_subtitle_code||meta.copy_arrival_forecast||meta.copy_notes){
+    html+=catBlock('Cópia',
+      '<div class="cat-grid">'+catFld('Formato de exibição',_triagemEditing?_trFormatoSel(meta.exhibition_format||''):esc(meta.exhibition_format||'—'))
+      +catFld('Obs. do formato',_triagemEditing?catInp('exhibition_format_notes',meta.exhibition_format_notes||''):esc(meta.exhibition_format_notes||'—'))+'</div>'
+      +'<div class="cat-grid">'+catFld('Legendas',_triagemEditing?catInp('dcp_subtitle_code',meta.dcp_subtitle_code||''):esc(meta.dcp_subtitle_code||'—'))
+      +catFld('Previsão de chegada',_triagemEditing?catInp('copy_arrival_forecast',meta.copy_arrival_forecast||'','date'):esc(meta.copy_arrival_forecast?meta.copy_arrival_forecast.split('-').reverse().join('/'):'—'))+'</div>'
+      +catFld('Anotações sobre a cópia',_triagemEditing?catInp('copy_notes',meta.copy_notes||''):esc(meta.copy_notes||'—'))
+    );
   }
   // ── DADOS IMPORTADOS (raw, colapsável) ───────
   if(meta.import_raw)html+=_triagemRenderRaw(meta.import_raw,meta.import_source);
@@ -37371,47 +37375,6 @@ async function importarDaTriagem(){
   if(currentMode==='catalogo')renderCatalogo();
 }
 
-/* ── ressincronizar campos de plataforma (FF/SFD) da Triagem para o Catálogo ── */
-async function ressincronizarPlataformasDaTriagem(){
-  if(!window._olgaTriagem||!window._olgaCatalogo){alert('APIs não disponíveis.');return;}
-  // se a Triagem não estiver carregada, carrega agora
-  if(!Object.keys(triagemFilmesMap).length){
-    try{triagemFilmesMap=await window._olgaTriagem.load()||{};}catch(e){alert('Erro ao carregar Curadoria/Seleção: '+e.message);return;}
-  }
-  var pfFields=['ff_submission_id','ff_link','ff_rating','ff_category','ff_duration','ff_student','ff_school','ff_first_time','ff_other_credits','sfd_section','sfd_category','sfd_first_time','sfd_screening_format','sfd_ref','sfd_film_id','sfd_id','shooting_format','student_project','sfd_school','import_source','cpb'];
-  var candidatos=[];
-  Object.keys(catalogoFilmesMap).forEach(function(cod){
-    var cat=catalogoFilmesMap[cod];
-    var tri=triagemFilmesMap[cod];
-    if(!tri)return;
-    // tem ao menos um campo de plataforma na Triagem que falta (ou difere) no Catálogo?
-    var precisa=false;
-    pfFields.forEach(function(f){
-      var vTri=tri[f]||'';
-      var vCat=cat[f]||'';
-      if(vTri&&vTri!==vCat)precisa=true;
-    });
-    if(precisa)candidatos.push(cod);
-  });
-  if(!candidatos.length){alert('Nenhum filme precisa de ressincronização.\n\nTodos os filmes dos Selecionados que vieram da Curadoria/Seleção já têm os dados de plataforma atualizados.');return;}
-  if(!confirm('Ressincronizar '+candidatos.length+' filme'+(candidatos.length!==1?'s':'')+' dos Selecionados com os dados de plataforma da Curadoria/Seleção?\n\nIsso só atualiza os campos do painel Curta Cinema/Kinoforum; demais campos permanecem como estão.'))return;
-  var ok=0,erros=[];
-  for(var i=0;i<candidatos.length;i++){
-    var cod=candidatos[i];
-    try{
-      var cat=catalogoFilmesMap[cod];
-      var tri=triagemFilmesMap[cod];
-      var patch={};
-      pfFields.forEach(function(f){if(tri[f])patch[f]=tri[f];});
-      var newData=Object.assign({},cat,patch);
-      await window._olgaCatalogo.save(cod,newData);
-      catalogoFilmesMap[cod]=newData;
-      ok++;
-    }catch(e){erros.push(cod+': '+e.message);}
-  }
-  alert(ok+' filme'+(ok!==1?'s':'')+' ressincronizado'+(ok!==1?'s':'')+'.'+(erros.length?'\n\nErros:\n'+erros.slice(0,5).join('\n'):''));
-  if(currentMode==='catalogo')renderCatalogo();
-}
 
 /* ── ressincronizar durações entre catalogo.runtime e copias.dcp_duration ── */
 async function ressincronizarDuracoes(){

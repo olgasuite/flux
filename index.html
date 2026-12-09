@@ -22160,7 +22160,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 09/12/2026 às 12:41';
+  var sysUpdate='última atualização do sistema · 09/12/2026 às 12:54';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -27667,8 +27667,6 @@ function renderCatDetail(){
   if(canEdit&&!_catEditing){
     var _sc=_catCode.replace(/'/g,"\\'");
     var _mais=[
-      (!window._olgaHasRestricao||!window._olgaHasRestricao('catalogo.tmdb'))?['↓ Importar do TMDB','importFromTMDB(\''+_sc+'\',this)']:null,
-      (!window._olgaHasRestricao||!window._olgaHasRestricao('catalogo.cinemateca'))?['↓ Importar da Filmografia Brasileira','importFromCinemateca(\''+_sc+'\',this)']:null,
       (filmesMap[_catCode]&&window._olgaCopias&&_podeCriarVersao())?['+ Nova versão','_novaVersao(\''+_sc+'\')',false,'Outro material de exibição deste filme (ex.: 35mm + arquivo, outra legenda)']:null,
       ['⧉ Duplicar','duplicateCatFilm(\''+_sc+'\')'],
       '-',
@@ -27676,8 +27674,12 @@ function renderCatDetail(){
     ];
     html+='<div class="cat-actions">'+_catSitBtn(_catCode)+'<button class="cat-edit-btn" onclick="startCatEdit()">✎ Editar</button>'+_catMaisMenu(_mais)+'</div>';
   }
-  else if(_catEditing)
-    html+='<div class="cat-actions"><span class="cat-msg" id="catSaveMsg"></span><button class="cat-cancel-btn" onclick="_catConfirmLeave(cancelCatEdit)">Cancelar</button><button class="cat-save-btn" onclick="doSaveCat()">Salvar</button></div>';
+  else if(_catEditing){
+    // importadores ficam à vista só durante a edição (09/12/2026)
+    var _impTmdb=(!window._olgaHasRestricao||!window._olgaHasRestricao('catalogo.tmdb'))?'<button class="cat-edit-btn" onclick="_catImportarNaEdicao(\'tmdb\',this)">↓ TMDB</button>':'';
+    var _impCin=(!window._olgaHasRestricao||!window._olgaHasRestricao('catalogo.cinemateca'))?'<button class="cat-edit-btn" data-label="↓ Filmografia Brasileira" onclick="_catImportarNaEdicao(\'cin\',this)">↓ Filmografia Brasileira</button>':'';
+    html+='<div class="cat-actions">'+_impTmdb+_impCin+(_impTmdb||_impCin?'<span style="flex:1"></span>':'')+'<span class="cat-msg" id="catSaveMsg"></span><button class="cat-cancel-btn" onclick="_catConfirmLeave(cancelCatEdit)">Cancelar</button><button class="cat-save-btn" onclick="doSaveCat()">Salvar</button></div>';
+  }
   // quadro Versões: montado aqui, mostrado junto do bloco Técnico (09/12/2026)
   var _versHtml='';
   // versões do filme: o NOME (interno e na Revista) é escolha de quem seleciona, editável aqui
@@ -28068,6 +28070,12 @@ function catRmTag(event,id,idx){event.stopPropagation();var tags=catGetTags(id);
 var _catOriginalData=null;
 function startCatEdit(){_catTab='ficha';_catOriginalData=JSON.parse(JSON.stringify(catalogoFilmesMap[_catCode]||{}));_catEditing=true;_catDirty=false;renderCatDetail();}
 function cancelCatEdit(){_catEditing=false;_catDirty=false;renderCatDetail();}
+// TMDB / Filmografia Brasileira na edição: a importação grava direto e redesenha a ficha,
+// então o que foi digitado e não salvo se perde — avisa antes (09/12/2026)
+function _catImportarNaEdicao(fonte,btn){
+  if(_catDirty&&!confirm('A importação grava direto na ficha e descarta o que você digitou e ainda não salvou.\n\nContinuar?'))return;
+  if(fonte==='tmdb')importFromTMDB(_catCode,btn);else importFromCinemateca(_catCode,btn);
+}
 function _catRatingBadge(r){
   var cfg={
     'L'  :{bg:'#2e9e3e',c:'#fff'},
@@ -29448,6 +29456,8 @@ function _showCinMerge(codigo,atual,novo,btn,rawCd,fonte){
       await window._olgaCatalogo.save(codigo,merged);
       window._logFirestoreEdit&&window._logFirestoreEdit('individual',codigo,merged,'catalogo','filmes');
       catalogoFilmesMap[codigo]=merged;
+      // importado durante a edição: a ficha volta em edição com os dados novos como ponto de partida
+      if(_catEditing&&codigo===_catCode){_catOriginalData=JSON.parse(JSON.stringify(merged));_catDirty=false;}
       // preenche o dcp_duration técnico a partir do runtime, somente se estiver vazio (nunca sobrescreve)
       try{
         var _rt=parseInt(merged.runtime,10);
@@ -33690,7 +33700,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 09/12/2026 às 12:41</span></div>
+<div id="page-footer"><span>última atualização · 09/12/2026 às 12:54</span></div>
 
 </div>
 

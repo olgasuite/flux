@@ -4512,6 +4512,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
 </style>
 <script type="module">
   import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+  import { getStorage, ref as stRef, uploadBytes, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js';
   import { getAuth, connectAuthEmulator, GoogleAuthProvider, GithubAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
   import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, collection, doc, getDoc, getDocs, setDoc, deleteDoc, addDoc, serverTimestamp, query, where, documentId, orderBy, onSnapshot, writeBatch, runTransaction, terminate, clearIndexedDbPersistence, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
@@ -4537,6 +4538,20 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     console.warn('persistentLocalCache indisponível, seguindo sem cache:', e);
     db = initializeFirestore(app, {});
   }
+
+  // Firebase Storage: imagens dos filmes (09/12/2026). Regras em storage.rules.
+  const storage = getStorage(app);
+  window._olgaStorage = {
+    async enviar(caminho, blob, tipo){
+      const r = stRef(storage, caminho);
+      await uploadBytes(r, blob, { contentType: tipo, cacheControl: 'public,max-age=31536000' });
+      return await getDownloadURL(r);
+    },
+    async apagar(caminho){
+      try { await deleteObject(stRef(storage, caminho)); }
+      catch(e){ if(!(e && e.code === 'storage/object-not-found')) throw e; }
+    }
+  };
 
   if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
     connectAuthEmulator(auth, 'http://127.0.0.1:9099');
@@ -5097,7 +5112,8 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
             runtime:r.runtime?parseInt(r.runtime):null,
             cinemateca_raw:r.cinemateca_raw?(function(){try{return JSON.parse(r.cinemateca_raw);}catch(e){return null;}})():null,
             poster:fss(r.poster), foto_principal:fss(r.foto_principal), foto_principal_legenda:fss(r.foto_principal_legenda),
-            fotos:_catFotosParse(r.fotos)
+            fotos:_catFotosParse(r.fotos),
+            imagens_up:_catImgUpParse(r.imagens_up)
           };
         });
         return map;
@@ -5165,6 +5181,8 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
         // imagens (links): cartaz, foto principal e fotos adicionais {url, legenda}
         poster:fsStr(data.poster||''),foto_principal:fsStr(data.foto_principal||''),foto_principal_legenda:fsStr(data.foto_principal_legenda||''),
         fotos:{arrayValue:{values:_catFotosParse(data.fotos).map(function(f){return{mapValue:{fields:{url:{stringValue:f.url},legenda:{stringValue:f.legenda}}}};})}},
+        // arquivos enviados ao Storage (JSON): {id:{med,thumb,orig,base,ext,nome,bytes,w,h,em,por}}
+        imagens_up:fsStr(JSON.stringify(data.imagens_up||{})),
         avaliacoes:(function(){
           var av=data.avaliacoes||{};var fs={};
           Object.keys(av).forEach(function(em){
@@ -6046,7 +6064,8 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
           runtime:r.runtime?parseInt(r.runtime):null,
           cinemateca_raw:r.cinemateca_raw?(function(){try{return JSON.parse(r.cinemateca_raw);}catch(e){return null;}})():null,
           poster:fss(r.poster), foto_principal:fss(r.foto_principal), foto_principal_legenda:fss(r.foto_principal_legenda),
-          fotos:_catFotosParse(r.fotos)
+          fotos:_catFotosParse(r.fotos),
+          imagens_up:_catImgUpParse(r.imagens_up)
         };
       });
       catalogoFilmesMap = map;
@@ -22172,7 +22191,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 09/12/2026 às 13:10';
+  var sysUpdate='última atualização do sistema · 09/12/2026 às 13:49';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -28393,7 +28412,83 @@ function renderCatCreate(){
    Links do Google Drive viram miniatura exibível (o arquivo precisa estar
    compartilhado como "Qualquer pessoa com o link").                       */
 var _catTab='ficha';
-var _CAT_IMG_KEYS=['poster','foto_principal','foto_principal_legenda','fotos'];
+var _CAT_IMG_KEYS=['poster','foto_principal','foto_principal_legenda','fotos','imagens_up'];
+// imagens enviadas ao Firebase Storage (09/12/2026): o campo do filme (poster, foto_principal,
+// fotos[].url) guarda o link da versão MÉDIA; imagens_up[id] guarda orig/thumb e o caminho.
+function _catImgUpParse(v){
+  if(!v)return{};
+  if(typeof v==='object')return v;
+  try{var o=JSON.parse(v);return(o&&typeof o==='object')?o:{};}catch(e){return{};}
+}
+function _catImgUp(meta,url){
+  var up=(meta&&meta.imagens_up)||{};if(!url)return null;
+  for(var k in up){if(up[k]&&up[k].med===url)return Object.assign({id:k},up[k]);}
+  return null;
+}
+function _catImgUpCaminhos(e,id){return[e.base+'/orig/'+id+'.'+(e.ext||'jpg'),e.base+'/med/'+id+'.jpg',e.base+'/thumb/'+id+'.jpg'];}
+function _catImgRefs(m){
+  var r=[];if(m.poster)r.push(m.poster);if(m.foto_principal)r.push(m.foto_principal);
+  (m.fotos||[]).forEach(function(f){if(f&&f.url)r.push(f.url);});return r;
+}
+// reduz para JPEG (máx. "max" px no lado maior), com fundo branco (PNG transparente)
+function _catImgReduz(bmp,max,q){
+  var w=bmp.width,h=bmp.height,k=Math.min(1,max/Math.max(w,h));
+  var c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));
+  var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+  x.imageSmoothingQuality='high';x.drawImage(bmp,0,0,c.width,c.height);
+  return new Promise(function(res,rej){c.toBlob(function(b){b?res(b):rej(new Error('Falha ao reduzir a imagem.'));},'image/jpeg',q);});
+}
+var _CAT_IMG_MAX=3*1024*1024;
+function _catImgMB(b){return(b/1048576).toLocaleString('pt-BR',{maximumFractionDigits:1})+' MB';}
+function _catImgStatus(t,erro){
+  var el=document.getElementById('catimg_status');if(!el)return;
+  el.style.display=t?'block':'none';el.style.color=erro?'var(--warn)':'var(--text-muted)';el.textContent=t||'';
+}
+// destino: 'poster' | 'foto_principal' | 'fotos'
+async function _catImgEnviarArquivos(lista,destino){
+  var files=Array.prototype.slice.call(lista||[]);if(!files.length)return;
+  if(!window._olgaStorage){alert('Armazenamento indisponível. Recarregue a página.');return;}
+  if(!window._olgaCanEdit||!window._olgaCanEdit('catalogo')){alert('Sem permissão para editar os Selecionados.');return;}
+  var cod=_catCode,meta=catalogoFilmesMap[cod];if(!meta){alert('Filme não encontrado nos Selecionados.');return;}
+  var ev=((filmesMap&&filmesMap[cod])||{}).evento||meta.evento||'';
+  if(!ev){alert('O filme não tem evento. Defina o evento na ficha antes de enviar imagens.');return;}
+  if(destino!=='fotos')files=files.slice(0,1);
+  var ruins=files.filter(function(f){return!/^image\/(jpeg|png|webp)$/.test(f.type)||f.size>_CAT_IMG_MAX;});
+  if(ruins.length){
+    alert('Não enviado:\n'+ruins.map(function(f){return'• '+f.name+(/^image\/(jpeg|png|webp)$/.test(f.type)?' ('+_catImgMB(f.size)+'; o limite é 3 MB)':' (use JPEG, PNG ou WebP)');}).join('\n'));
+    files=files.filter(function(f){return ruins.indexOf(f)<0;});
+    if(!files.length)return;
+  }
+  var up=Object.assign({},meta.imagens_up||{}),novos=[],base='filmes/'+ev+'/'+cod;
+  var quem=(window._olgaUser&&window._olgaUser.email)||'';
+  try{
+    for(var i=0;i<files.length;i++){
+      var f=files[i],pre=(files.length>1?(i+1)+'/'+files.length+' · ':'');
+      _catImgStatus(pre+'preparando '+f.name+'…');
+      var bmp=await createImageBitmap(f,{imageOrientation:'from-image'});
+      var med=await _catImgReduz(bmp,1600,0.85),thumb=await _catImgReduz(bmp,480,0.8);
+      var id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+      var ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[f.type];
+      _catImgStatus(pre+'enviando '+f.name+' ('+_catImgMB(f.size)+')…');
+      var cam=_catImgUpCaminhos({base:base,ext:ext},id);
+      var uOrig=await window._olgaStorage.enviar(cam[0],f,f.type);
+      var uMed=await window._olgaStorage.enviar(cam[1],med,'image/jpeg');
+      var uThumb=await window._olgaStorage.enviar(cam[2],thumb,'image/jpeg');
+      up[id]={med:uMed,thumb:uThumb,orig:uOrig,base:base,ext:ext,nome:f.name,bytes:f.size,w:bmp.width,h:bmp.height,em:new Date().toISOString(),por:quem};
+      if(bmp.close)bmp.close();
+      novos.push(uMed);
+    }
+  }catch(e){
+    _catImgStatus('Erro no envio: '+(e&&e.code==='storage/unauthorized'?'sem permissão para enviar imagens neste evento.':(e.message||e)),true);
+    if(!novos.length)return;   // o que já subiu é gravado abaixo
+  }
+  var patch={imagens_up:up};
+  if(destino==='poster')patch.poster=novos[0];
+  else if(destino==='foto_principal')patch.foto_principal=novos[0];
+  else patch.fotos=(meta.fotos||[]).concat(novos.map(function(u){return{url:u,legenda:''};}));
+  _catImgStatus('');
+  await _catImgSalvar(patch);
+}
 function _catFotosParse(v){
   if(!Array.isArray(v))return[];
   return v.map(function(x){
@@ -28430,7 +28525,13 @@ function _catImgPrincipalHtml(meta,codigo,larg){
     +(codigo&&!(window._olgaHasRestricao&&window._olgaHasRestricao('acervo.sem_catalogo'))?'<button class="cat-card-btn" style="margin:6px 0 0;font-size:9px;" data-cod="'+esc(codigo)+'" onclick="event.stopPropagation();switchMode(\'catalogo\');openCatDetail(this.dataset.cod);_catSetTab(\'imagens\')">'+(nImg>1?'Ver as '+nImg+' imagens':'Ver imagens')+'</button>':'')
     +'</div>';
 }
-function _catImgBox(url,alt,estilo){
+function _catImgBox(url,alt,estilo,meta){
+  var e=meta?_catImgUp(meta,url):null;
+  if(e){
+    return'<a href="'+esc(e.orig||url)+'" target="_blank" rel="noopener" title="Abrir o original"><img src="'+esc(url)+'" alt="'+esc(alt)+'" loading="lazy" style="'+estilo+'object-fit:cover;border:1px solid var(--border);display:block;"></a>'
+      +'<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);margin-top:3px;">arquivo enviado · '+(e.w&&e.h?e.w+'×'+e.h+' px · ':'')+_catImgMB(e.bytes||0)
+      +' · <a href="'+esc(e.orig||url)+'" target="_blank" rel="noopener" style="color:var(--accent);">⤓ original</a></div>';
+  }
   if(!url)return'<div style="'+estilo+'display:flex;align-items:center;justify-content:center;border:1px dashed var(--border);color:var(--text-muted);font-family:var(--mono);font-size:10px;">sem imagem</div>';
   return'<a href="'+esc(url)+'" target="_blank" rel="noopener" title="Abrir original"><img src="'+esc(_catImgSrc(url))+'" alt="'+esc(alt)+'" referrerpolicy="no-referrer" loading="lazy" style="'+estilo+'object-fit:cover;border:1px solid var(--border);display:block;" '
     +'onerror="this.outerHTML=\'<div style=&quot;'+estilo.replace(/"/g,'')+'display:flex;align-items:center;justify-content:center;text-align:center;padding:8px;border:1px dashed var(--warn);color:var(--warn);font-family:var(--mono);font-size:10px;&quot;>não foi possível exibir — o link é público?</div>\'"></a>';
@@ -28438,17 +28539,24 @@ function _catImgBox(url,alt,estilo){
 function _catImagensHtml(meta,canEdit){
   var podeEd=canEdit&&window._olgaCanEdit&&window._olgaCanEdit('catalogo');
   var fotos=meta.fotos||[];
-  var dica='<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);margin-top:4px;">Cole o link da imagem (Drive, site, TMDB…). No Google Drive, compartilhe o arquivo como “Qualquer pessoa com o link”.</div>';
-  var h='';
+  var dica='<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);margin-top:4px;">Envie o arquivo (JPEG, PNG ou WebP, até 3 MB) ou cole o link da imagem (Drive, site, TMDB…). No Google Drive, compartilhe o arquivo como “Qualquer pessoa com o link”.</div>';
+  // botão de envio: abre a escolha de arquivo e manda para o Storage
+  function envBtn(dest,rotulo,multi){
+    return'<input type="file" id="catimg_file_'+dest+'" accept="image/jpeg,image/png,image/webp"'+(multi?' multiple':'')+' style="display:none" onchange="_catImgEnviarArquivos(this.files,\''+dest+'\');this.value=\'\'">'
+      +'<button class="cat-edit-btn" style="color:var(--accent);border-color:var(--accent);" onclick="document.getElementById(\'catimg_file_'+dest+'\').click()">'+rotulo+'</button>';
+  }
+  var h='<div id="catimg_status" style="display:none;font-family:var(--mono);font-size:11px;margin-bottom:10px;"></div>';
   // Cartaz + foto principal lado a lado
   h+='<div style="display:grid;grid-template-columns:minmax(160px,220px) 1fr;gap:18px;align-items:start;">';
-  h+='<div>'+catFld('Cartaz',_catImgBox(meta.poster,'Cartaz','width:100%;aspect-ratio:2/3;'))
-    +(podeEd?'<div style="display:flex;gap:6px;margin-top:6px;"><input class="cat-input" id="catimg_poster" placeholder="link do cartaz" value="'+esc(meta.poster||'')+'" style="flex:1;min-width:0;">'
+  h+='<div>'+catFld('Cartaz',_catImgBox(meta.poster,'Cartaz','width:100%;aspect-ratio:2/3;',meta))
+    +(podeEd?'<div style="margin-top:6px;">'+envBtn('poster','↑ Enviar cartaz',false)+(_catImgUp(meta,meta.poster)?' <button class="cat-edit-btn" style="color:var(--warn);border-color:var(--warn);" onclick="_catImgSalvar({poster:\'\'})">× Remover</button>':'')+'</div>'
+      +'<div style="display:flex;gap:6px;margin-top:6px;"><input class="cat-input" id="catimg_poster" placeholder="ou cole o link do cartaz" value="'+esc(_catImgUp(meta,meta.poster)?'':(meta.poster||''))+'" style="flex:1;min-width:0;">'
       +'<button class="cat-edit-btn" onclick="_catImgSet(\'poster\')">Salvar</button></div>':'')
     +'</div>';
-  h+='<div>'+catFld('Foto principal',_catImgBox(meta.foto_principal,'Foto principal','width:100%;aspect-ratio:16/9;')
+  h+='<div>'+catFld('Foto principal',_catImgBox(meta.foto_principal,'Foto principal','width:100%;aspect-ratio:16/9;',meta)
       +(meta.foto_principal_legenda&&!podeEd?'<div style="font-family:var(--sans);font-size:11px;color:var(--text-muted);margin-top:4px;">'+esc(meta.foto_principal_legenda)+'</div>':''))
-    +(podeEd?'<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;"><input class="cat-input" id="catimg_foto_principal" placeholder="link da foto principal" value="'+esc(meta.foto_principal||'')+'" style="flex:2 1 220px;min-width:0;">'
+    +(podeEd?'<div style="margin-top:6px;">'+envBtn('foto_principal','↑ Enviar foto principal',false)+(_catImgUp(meta,meta.foto_principal)?' <button class="cat-edit-btn" style="color:var(--warn);border-color:var(--warn);" onclick="_catImgSalvar({foto_principal:\'\',foto_principal_legenda:\'\'})">× Remover</button>':'')+'</div>'
+      +'<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;"><input class="cat-input" id="catimg_foto_principal" placeholder="ou cole o link da foto principal" value="'+esc(_catImgUp(meta,meta.foto_principal)?'':(meta.foto_principal||''))+'" style="flex:2 1 220px;min-width:0;">'
       +'<input class="cat-input" id="catimg_foto_principal_legenda" placeholder="legenda / crédito" value="'+esc(meta.foto_principal_legenda||'')+'" style="flex:1 1 160px;min-width:0;">'
       +'<button class="cat-edit-btn" onclick="_catImgSet(\'foto_principal\')">Salvar</button></div>'+dica:'')
     +'</div>';
@@ -28456,7 +28564,7 @@ function _catImagensHtml(meta,canEdit){
   // Fotos adicionais
   var grid='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;">'
     +fotos.map(function(f,i){
-      return'<div>'+_catImgBox(f.url,f.legenda||'Foto '+(i+1),'width:100%;aspect-ratio:16/10;')
+      return'<div>'+_catImgBox(f.url,f.legenda||'Foto '+(i+1),'width:100%;aspect-ratio:16/10;',meta)
         +(f.legenda?'<div style="font-family:var(--sans);font-size:11px;color:var(--text-muted);margin-top:4px;">'+esc(f.legenda)+'</div>':'')
         +(podeEd?'<div style="display:flex;gap:4px;margin-top:4px;">'
           +'<button class="cat-edit-btn" style="font-size:10px;padding:2px 6px;" title="Tornar foto principal" onclick="_catImgPrincipal('+i+')">★ principal</button>'
@@ -28464,24 +28572,39 @@ function _catImagensHtml(meta,canEdit){
         +'</div>';
     }).join('')+'</div>';
   var add=podeEd?'<div style="margin-top:14px;">'
+      +'<div style="margin-bottom:8px;">'+envBtn('fotos','↑ Enviar fotos',true)+' <span style="font-family:var(--mono);font-size:9px;color:var(--text-muted);">pode escolher várias de uma vez</span></div>'
       +'<textarea class="cat-textarea" id="catimg_novas" rows="3" placeholder="Cole um ou vários links (um por linha). Para legenda, use: link | legenda"></textarea>'
       +'<div style="margin-top:6px;"><button class="cat-edit-btn" style="color:var(--accent);border-color:var(--accent);" onclick="_catImgAdd()">+ Adicionar fotos</button></div>'+dica+'</div>':'';
   h+=catBlock('Fotos ('+fotos.length+')',(fotos.length?grid:'<div style="font-family:var(--mono);font-size:10px;color:var(--text-muted);">Nenhuma foto adicional.</div>')+add);
   return h;
 }
-async function _catImgSalvar(patch){
+async function _catImgSalvar(patch,semConfirmar){
   if(!window._olgaCanEdit||!window._olgaCanEdit('catalogo')){alert('Sem permissão para editar os Selecionados.');return;}
   var atual=catalogoFilmesMap[_catCode];if(!atual){alert('Filme não encontrado nos Selecionados.');return;}
   var novo=Object.assign({},atual,patch);
+  // imagens enviadas que deixaram de ser usadas: saem do registro e do armazenamento
+  var up=Object.assign({},novo.imagens_up||{}),refs=_catImgRefs(novo),orfas=[];
+  Object.keys(up).forEach(function(k){if(up[k]&&refs.indexOf(up[k].med)<0){orfas.push({id:k,e:up[k]});delete up[k];}});
+  if(orfas.length){
+    if(!semConfirmar&&!confirm(orfas.length+' imagem(ns) enviada(s) deixa(m) de ser usada(s) e será(ão) apagada(s) do armazenamento:\n'+orfas.map(function(o){return'• '+(o.e.nome||o.id);}).join('\n')+'\n\nContinuar?'))return;
+    novo.imagens_up=up;patch=Object.assign({},patch,{imagens_up:up});
+  }
   try{
     await window._olgaCatalogo.save(_catCode,novo,atual);   // com baseline: grava só os campos alterados
     window._logFirestoreEdit&&window._logFirestoreEdit('individual',_catCode,patch,'catalogo','filmes');
     catalogoFilmesMap[_catCode]=novo;
     renderCatDetail();
-  }catch(e){alert('Erro ao salvar imagem: '+e.message);}
+  }catch(e){alert('Erro ao salvar imagem: '+e.message);return;}
+  for(var i=0;i<orfas.length;i++){
+    var cams=_catImgUpCaminhos(orfas[i].e,orfas[i].id);
+    for(var j=0;j<cams.length;j++){try{await window._olgaStorage.apagar(cams[j]);}catch(e){console.warn('Storage: não apagou',cams[j],e);}}
+  }
 }
 function _catImgSet(campo){
   var v=((document.getElementById('catimg_'+campo)||{value:''}).value||'').trim();
+  var atualUrl=(catalogoFilmesMap[_catCode]||{})[campo]||'';
+  // imagem enviada: o campo de link aparece vazio; vazio = manter (só a legenda muda)
+  if(!v&&_catImgUp(catalogoFilmesMap[_catCode],atualUrl))v=atualUrl;
   var p={};p[campo]=v;
   if(campo==='foto_principal')p.foto_principal_legenda=((document.getElementById('catimg_foto_principal_legenda')||{value:''}).value||'').trim();
   _catImgSalvar(p);
@@ -28497,8 +28620,10 @@ function _catImgAdd(){
 }
 function _catImgRemove(i){
   var fotos=(catalogoFilmesMap[_catCode].fotos||[]).slice();
-  if(!fotos[i]||!confirm('Remover esta foto da lista? (o arquivo original não é apagado)'))return;
-  fotos.splice(i,1);_catImgSalvar({fotos:fotos});
+  if(!fotos[i])return;
+  var enviada=_catImgUp(catalogoFilmesMap[_catCode],fotos[i].url);
+  if(!confirm(enviada?'Remover esta foto? O arquivo enviado ('+(enviada.nome||'imagem')+') será apagado do armazenamento.':'Remover esta foto da lista? (o arquivo original não é apagado)'))return;
+  fotos.splice(i,1);_catImgSalvar({fotos:fotos},true);
 }
 function _catImgPrincipal(i){
   var m=catalogoFilmesMap[_catCode];var fotos=(m.fotos||[]).slice();var f=fotos[i];if(!f)return;
@@ -33712,7 +33837,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 09/12/2026 às 13:10</span></div>
+<div id="page-footer"><span>última atualização · 09/12/2026 às 13:49</span></div>
 
 </div>
 

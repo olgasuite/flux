@@ -93,13 +93,14 @@ function campoFilme(f, i, n) {
   // lente: anotada nesta sessão → herdada da sessão anterior na sala → Acervo Técnico (igual à tela Operação do Flux)
   const lente = v.lente || f.ls || f.l || '';
   const origemLente = v.lente ? '' : (f.ls && f.ls !== f.l ? 'herdada da sessão anterior nesta sala' : (lente ? 'do Acervo Técnico' : ''));
-  const opts = LENTES.slice(); if (lente && opts.indexOf(lente) < 0) opts.push(lente);
+  const opts = LENTES.slice(); [lente, f.l, f.ls, hv.lente].forEach(l => { if (l && opts.indexOf(l) < 0) opts.push(l); });
   const id = 'f' + i;
   return '<div class="f" data-id="' + esc(f.id) + '">' +
     '<div class="t">' + (n > 1 ? (i + 1) + '. ' : '') + esc(f.t || f.c) + '</div>' +
     '<div class="c">' + esc(f.c) + (f.l ? ' · lente na ficha: ' + esc(f.l) : '') + '</div>' +
     '<label for="' + id + 'l">Lente (cabine)</label>' +
-    '<select id="' + id + 'l" data-k="lente"><option value="">—</option>' + opts.map(l => '<option' + (l === lente ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>' +
+    '<select id="' + id + 'l" data-k="lente"><option value="">—</option>' + opts.map(l => '<option' + (l === lente ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '<option value="__outra">Outra… (digitar)</option></select>' +
+    '<input type="text" id="' + id + 'lt" class="lente-txt" maxlength="30" placeholder="Nome da lente, como a cabine chama" style="display:none;margin-top:8px;">' +
     (origemLente ? '<div class="dica">Pré-preenchida: ' + origemLente + (hv.lente && f.ls !== f.l ? ' (' + esc(hv.lente) + ')' : '') + '</div>' : '') +
     '<label for="' + id + 'v">Volume</label>' +
     '<input type="text" id="' + id + 'v" data-k="volume" inputmode="decimal" value="' + esc(v.volume) + '" placeholder="' + esc(hv.volume || '') + '">' +
@@ -121,6 +122,13 @@ function telaForm() {
   corpo(d.filmes.map((f, i) => campoFilme(f, i, d.filmes.length)).join('') +
     '<div class="barra"><div id="msg" class="msg"></div><button id="btnSalvar">Salvar</button></div>');
   document.querySelectorAll('.f [data-k]').forEach(c => { c.dataset.orig = c.type === 'checkbox' ? String(c.checked) : c.value; });
+  // "Outra…": troca o select por um campo de texto; o texto digitado vai como lente
+  document.querySelectorAll('.f select[data-k="lente"]').forEach(s => {
+    s.onchange = () => {
+      const t = s.parentNode.querySelector('.lente-txt');
+      if (s.value === '__outra') { t.style.display = ''; t.focus(); } else { t.style.display = 'none'; t.value = ''; }
+    };
+  });
   $('btnSalvar').onclick = salvar;
   $('pe').innerHTML = 'Conectado como ' + esc(d.email) + ' · <a href="#" id="lnkSair">trocar de conta</a>';
   $('lnkSair').onclick = (e) => { e.preventDefault(); signOut(auth); };
@@ -145,9 +153,10 @@ async function salvar() {
   document.querySelectorAll('.f').forEach(el => {
     const v = {};
     el.querySelectorAll('[data-k]').forEach(c => {
-      const atual = c.type === 'checkbox' ? String(c.checked) : c.value;
+      let atual = c.type === 'checkbox' ? String(c.checked) : c.value;
+      if (c.dataset.k === 'lente' && atual === '__outra') { atual = (el.querySelector('.lente-txt').value || '').trim(); if (!atual) return; }
       if (atual === c.dataset.orig) return;   // só o que o operador mudou (a lente sugerida não vira valor gravado sozinha)
-      v[c.dataset.k] = c.type === 'checkbox' ? c.checked : c.value;
+      v[c.dataset.k] = c.type === 'checkbox' ? c.checked : atual;
     });
     if (Object.keys(v).length) valores[el.dataset.id] = v;
   });
@@ -155,6 +164,13 @@ async function salvar() {
     const r = await api({ acao: 'salvar', valores });
     const h = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     msg(r.gravados ? 'Salvo às ' + h + '. O Flux e a agenda já foram atualizados.' : 'Nada mudou.', 'ok');
+    // lente digitada vira opção da lista
+    document.querySelectorAll('.f select[data-k="lente"]').forEach(s => {
+      if (s.value !== '__outra') return;
+      const t = s.parentNode.querySelector('.lente-txt'), n = t.value.trim(); if (!n) return;
+      const o = document.createElement('option'); o.textContent = n; s.insertBefore(o, s.querySelector('option[value="__outra"]'));
+      s.value = n; t.value = ''; t.style.display = 'none';
+    });
     document.querySelectorAll('.f [data-k]').forEach(c => { c.dataset.orig = c.type === 'checkbox' ? String(c.checked) : c.value; });
   } catch (e) { msg(e.message, 'err'); }
   b.disabled = false;

@@ -11548,27 +11548,10 @@ async function _agendaRender(buscar){
 }
 function _agendaChave(a){return a.tipo+'|'+(a.sala||'')+'|'+(a.sala?'':(a.complexo||''));}
 function _agendaLinha(tipo,sala,complexo,atual){var t=tipo==='projecao'?'Projeção':'Grade',n=sala?t+' · sala '+sala:(complexo?t+' · complexo '+complexo:t+' do evento (todas as salas)');return{sala:sala||'',complexo:sala?'':(complexo||''),nome:n+(atual?'':' (outro filtro)')};}
-function _agendaAviso(t){
+function _agendaAviso(t,ms){
   var d=document.getElementById('agendaAvisoFlut');
   if(!d){d=document.createElement('div');d.id='agendaAvisoFlut';d.style.cssText='position:fixed;left:50%;bottom:34px;transform:translateX(-50%);z-index:6200;max-width:90vw;background:var(--surface2,#222);color:var(--text,#eee);border:1px solid var(--border,#444);border-radius:6px;padding:9px 14px;font-family:var(--mono);font-size:11px;box-shadow:0 4px 18px rgba(0,0,0,.35);';document.body.appendChild(d);}
-  d.textContent=t;d.style.display='block';clearTimeout(d._t);d._t=setTimeout(function(){d.style.display='none';},7000);
-}
-async function _agendaConvite(i){
-  var u=_agendaUI;if(!u||u.ocupado)return;
-  var l=u.linhas&&u.linhas[i];if(!l)return;
-  _agendaMsg('Gerando o convite…');
-  try{
-    var c=await _olgaCallFn(_AGENDA_FN,{acao:'convite',evento:u.ev,tipo:u.tipo,sala:l.sala,complexo:l.complexo||''});
-    var txt='📅 Agenda "'+c.nome+'"\n'+(u.tipo==='projecao'?'Sessões com os dados da ficha de projeção':'Sessões da grade')+'. Atualiza sozinha.\n\n'
-      +'Google Agenda: abra o link (de preferência no computador), logado no Gmail que você passou para a coordenação, e clique em "Adicionar":\n'+c.google+'\n'
-      +'A agenda passa a aparecer no computador e no celular.\n\n'
-      +'Calendário do iPhone/Mac: toque no link e em "Assinar":\n'+c.ics+'\n\n'
-      +'Se não aparecer no app do Google Agenda no Android: ☰ → Configurações → "OLGA Flux…" → Sincronizar.\n';
-    var ok=false;try{await navigator.clipboard.writeText(txt);ok=true;}catch(e){}
-    var box=document.getElementById('agendaConviteTxt');
-    if(box){box.style.display='block';box.value=txt;if(!ok){box.focus();box.select();}}
-    _agendaMsg(ok?'Convite copiado: cole no WhatsApp ou no e-mail da equipe.':'Selecione o texto abaixo e copie (Ctrl+C).');
-  }catch(e){_agendaMsg('Erro: '+e.message,true);}
+  d.textContent=t;d.style.display='block';clearTimeout(d._t);d._t=setTimeout(function(){d.style.display='none';},ms||7000);
 }
 function _agendaRepetir(){var ins=document.querySelectorAll('#agendaModal .agenda-dest');if(!ins.length)return;var v=ins[0].value;ins.forEach(function(x){x.value=v;});}
 function _agendaEmails(v){return Array.from(new Set(String(v||'').split(/[\s,;]+/).map(function(x){return x.trim().toLowerCase();}).filter(function(x){return x.indexOf('@')>0;})));}
@@ -11576,7 +11559,7 @@ async function _agendaSalvar(soEnviar){
   var u=_agendaUI;if(!u||u.ocupado)return;
   u.ocupado=true;
   document.querySelectorAll('#agendaModal button').forEach(function(b){b.disabled=true;});
-  var tot={criados:0,atualizados:0,apagados:0,iguais:0},erros=[];
+  var tot={criados:0,atualizados:0,apagados:0,iguais:0},erros=[],conv=null;
   try{
     var r=await _agendaListar(u.ev,true),mapa={};
     (r.agendas||[]).forEach(function(a){mapa[_agendaChave(a)]=a;});
@@ -11592,6 +11575,15 @@ async function _agendaSalvar(soEnviar){
         if(c.acl&&c.acl.erros&&c.acl.erros.length)erros=erros.concat(c.acl.erros);
       }
       r=await _agendaListar(u.ev,true);
+      // convite da agenda do filtro atual: gerado e copiado já aqui, perto do clique (o navegador só deixa copiar logo depois de um clique)
+      var l0=u.linhas&&u.linhas[0],a0=null;
+      if(l0)(r.agendas||[]).forEach(function(a){if(_agendaChave(a)===_agendaChave({tipo:u.tipo,sala:l0.sala,complexo:l0.complexo}))a0=a;});
+      if(a0){
+        try{
+          var cv=await _olgaCallFn(_AGENDA_FN,{acao:'convite',evento:u.ev,tipo:u.tipo,sala:l0.sala,complexo:l0.complexo||''});
+          conv={txt:_agendaConviteTexto(cv,u.tipo)};conv.ok=await _agendaCopiar(conv.txt);
+        }catch(e){erros.push('convite: '+e.message);}
+      }
     }
     var ags=(r.agendas||[]).filter(function(a){return a.tipo===u.tipo;});
     if(!ags.length){_agendaMsg('Nenhuma agenda criada ainda: escreva ao menos um e-mail e clique em "Salvar e enviar".',true);}
@@ -11610,9 +11602,40 @@ async function _agendaSalvar(soEnviar){
   }catch(e){erros.push(e.message);}
   u.ocupado=false;
   var res='Pronto: '+tot.criados+' criadas, '+tot.atualizados+' atualizadas, '+tot.apagados+' apagadas, '+tot.iguais+' sem mudança.';
-  if(!erros.length){_agendaFechar();_agendaAviso('Google Agenda · '+res+(soEnviar?'':' Para avisar a equipe: 📋 Copiar convite.'));return;}
+  if(!erros.length&&(!conv||conv.ok)){
+    _agendaFechar();
+    _agendaAviso('Google Agenda · '+res+(conv?' Convite copiado: cole no WhatsApp ou no e-mail da equipe.':''),conv?11000:7000);
+    return;
+  }
   _agendaRender(false);
-  _agendaMsg(erros.length?res+' Problemas: '+erros.slice(0,3).join(' | '):res,!!erros.length);
+  if(conv&&!conv.ok)_agendaMostraConvite(conv.txt,false);
+  _agendaMsg(res+(erros.length?' Problemas: '+erros.slice(0,3).join(' | '):'')+(conv&&!conv.ok?' O navegador não deixou copiar o convite sozinho: ele está selecionado abaixo, é só copiar (Ctrl+C).':''),!!erros.length);
+}
+function _agendaConviteTexto(c,tipo){
+  return'📅 Agenda "'+c.nome+'"\n'+(tipo==='projecao'?'Sessões com os dados da ficha de projeção':'Sessões da grade')+'. Atualiza sozinha.\n\n'
+    +'Google Agenda: abra o link (de preferência no computador), logado no Gmail que você passou para a coordenação, e clique em "Adicionar":\n'+c.google+'\n'
+    +'A agenda passa a aparecer no computador e no celular.\n\n'
+    +'Calendário do iPhone/Mac: toque no link e em "Assinar":\n'+c.ics+'\n\n'
+    +'Se não aparecer no app do Google Agenda no Android: ☰ → Configurações → "OLGA Flux…" → Sincronizar.\n';
+}
+async function _agendaCopiar(txt){
+  try{await navigator.clipboard.writeText(txt);return true;}catch(e){}
+  try{var t=document.createElement('textarea');t.value=txt;t.style.cssText='position:fixed;left:-9999px;top:0;';document.body.appendChild(t);t.select();var ok=document.execCommand('copy');t.remove();return!!ok;}catch(e){return false;}
+}
+function _agendaMostraConvite(txt,ok){
+  var box=document.getElementById('agendaConviteTxt');
+  if(box){box.style.display='block';box.value=txt;if(!ok){box.focus();box.select();}}
+}
+async function _agendaConvite(i){
+  var u=_agendaUI;if(!u||u.ocupado)return;
+  var l=u.linhas&&u.linhas[i];if(!l)return;
+  _agendaMsg('Gerando o convite…');
+  try{
+    var c=await _olgaCallFn(_AGENDA_FN,{acao:'convite',evento:u.ev,tipo:u.tipo,sala:l.sala,complexo:l.complexo||''});
+    var txt=_agendaConviteTexto(c,u.tipo),ok=await _agendaCopiar(txt);
+    _agendaMostraConvite(txt,ok);
+    _agendaMsg(ok?'Convite copiado: cole no WhatsApp ou no e-mail da equipe.':'Selecione o texto abaixo e copie (Ctrl+C).');
+  }catch(e){_agendaMsg('Erro: '+e.message,true);}
 }
 async function _agendaRemover(i){
   var u=_agendaUI;if(!u||u.ocupado)return;
@@ -22525,7 +22548,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 10/12/2026 às 13:53';
+  var sysUpdate='última atualização do sistema · 10/12/2026 às 14:00';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -34171,7 +34194,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 10/12/2026 às 13:53</span></div>
+<div id="page-footer"><span>última atualização · 10/12/2026 às 14:00</span></div>
 
 </div>
 

@@ -11338,7 +11338,6 @@ function _agendaDurSecs(s){
   if(!t)t=(parseInt(s.atividade_dur,10)||90)*60;
   return t;
 }
-function _agendaLink(s){return'<a href="'+_AGENDA_FLUX_URL+'?ficha='+encodeURIComponent(s.nome)+'">Abrir no OLGA Flux</a>';}
 function _agendaGradeDesc(s){
   var L=[],e=esc,code=stripEvPrefix(s.nome,s.evento),nm=(s.name&&s.name!==s.nome&&s.name!==code)?s.name:'';
   L.push('<b>'+e(code)+'</b>'+(nm?' · '+e(nm):''));
@@ -11352,43 +11351,62 @@ function _agendaGradeDesc(s){
   if(sim(s.apresentacao))x.push('apresentação');if(sim(s.col_ag))x.push('debate');if(sim(s.leg_eletronica))x.push('legenda eletrônica');if(sim(s.acessibilidades))x.push('acessibilidade');if(sim(s.para_convidados))x.push('para convidados');
   if(x.length){L.push('');L.push(e(x.join(' · ')));}
   if(s.convidados&&!_hideGuests())L.push('Convidados: '+e(s.convidados));
-  L.push('');L.push(_agendaLink(s));
   return L.join('<br>');
 }
-// Ficha de projeção em texto: lê a própria ficha (mesmos campos e regras da tela)
+// Ficha de projeção em texto: lê a própria ficha (mesmos campos e regras da tela) e diagrama para o celular
 function _agendaFichaDesc(s){
   var box=document.createElement('div');
   try{box.innerHTML=_fichaContentHTML(s.nome,s);}catch(err){console.warn('agenda: ficha',s.nome,err);return _agendaGradeDesc(s);}
   box.querySelectorAll('br').forEach(function(b){b.replaceWith(document.createTextNode(' '));});
   box.querySelectorAll('svg,style,script').forEach(function(x){x.remove();});
-  var T=function(el){return el?el.textContent.replace(/\s+/g,' ').trim():'';},e=esc,L=[];
+  box.querySelectorAll('span,div').forEach(function(x){x.insertAdjacentText('beforebegin',' ');x.insertAdjacentText('afterend',' ');}); // nada gruda (24 fps · 30 GB, Odeon 1 (-03:00))
+  var T=function(el){return el?el.textContent.replace(/\s+/g,' ').trim():'';};
+  var P=function(el){var out=[];if(el)el.childNodes.forEach(function(n){var t=(n.textContent||'').replace(/\s+/g,' ').trim();if(t)out.push(t);});return out;};
+  var e=esc,L=[],SEP='──────────────';
   var sn=T(box.querySelector('.ficha-session-name')),dn=T(box.querySelector('.prog-sess-display-name-ficha'));
-  L.push('<b>'+e(sn)+'</b>'+(dn?' · '+e(dn):''));
-  var meta=[].map.call(box.querySelectorAll('.ficha-meta .meta-item'),function(m){return T(m.querySelector('.meta-label'))+': '+T(m.querySelector('.meta-value'));});
-  if(meta.length)L.push(e(meta.join(' · ')));
-  box.querySelectorAll('.ficha-extra .fe-row').forEach(function(r){var lb=T(r.querySelector('.fe-label')),vl=T(r.querySelector('.fe-value'));if(lb||vl)L.push(e(lb?lb+': '+vl:vl));});
+  L.push('<b>'+e(sn)+'</b>');if(dn)L.push(e(dn));
+  var mv={};box.querySelectorAll('.ficha-meta .meta-item').forEach(function(m){mv[T(m.querySelector('.meta-label'))]=T(m.querySelector('.meta-value'));});
+  var lin=[mv['Cinema'],mv['Data'],mv['Hora']].filter(Boolean);
+  if(mv['Filmes'])lin.push(mv['Filmes']+(mv['Filmes']==='1'?' filme':' filmes'));
+  if(lin.length)L.push(e(lin.join(' · ')));
+  var ext=[];
+  box.querySelectorAll('.ficha-extra .fe-row').forEach(function(r){var lb=T(r.querySelector('.fe-label')),vl=T(r.querySelector('.fe-value'));if(lb||vl)ext.push(e(lb?lb+': '+vl:vl));});
   var chk=[].filter.call(box.querySelectorAll('.ficha-extra .fe-check'),function(c){return c.querySelector('.fe-box.checked');}).map(function(c){return T(c.querySelector('span:last-child'));});
-  if(chk.length)L.push(e(chk.join(' · ')));
+  if(chk.length)ext.push(e(chk.join(' · ')));
   var vin=[].map.call(box.querySelectorAll('.ficha-vinheta-tag'),function(t){return t.getAttribute('title')||T(t);});
-  if(vin.length)L.push('<b>Vinhetas:</b> '+e(vin.join(', ')));
+  if(vin.length)ext.push('Vinhetas: '+e(vin.join(', ')));
+  if(ext.length){L.push('');L=L.concat(ext);}
   var hds=[].map.call(box.querySelectorAll('.film-table-wrap thead th'),function(th){return th.getAttribute('title')||T(th);});
-  var n=0;
+  var GRUPOS=[['Lente','Som'],['Legenda','Idioma'],['KDM','Ingest'],['CPL'],['Duração','FPS · GB'],['Acessibilidade'],['OBS']];
+  var ROT={'OBS':'Obs'},n=0;
   box.querySelectorAll('.film-table-wrap tbody tr').forEach(function(tr){
     if(tr.classList.contains('fmt-row')){var ft=T(tr);if(ft)L.push(e(ft));return;}
     var tds=tr.children;
-    if(tds.length<3){var t0=T(tr);if(t0)L.push(e(t0));return;}
-    n++;L.push('');
+    if(tds.length<3){var t0=T(tr);if(t0){L.push('');L.push(e(t0));}return;}
+    n++;
+    var v={},extra=[],titulo=[],sub=[];
     for(var i=0;i<tds.length;i++){
       var h=hds[i]||'',td=tds[i];
       if(h==='#')continue;
-      if(h==='Filme'){L.push('<b>'+n+'. '+e(T(td.querySelector('.film-title'))||T(td))+'</b>');var sub=T(td.querySelector('.film-sub'));if(sub)L.push(e(sub));continue;}
-      if(h==='Ingest'){var cb=td.querySelector('input[type=checkbox]');if(cb&&cb.checked)L.push('Ingest: OK');continue;}
-      var v=T(td);if(v&&v!=='—')L.push(e(h)+': '+e(v));
+      if(h==='Filme'){titulo=P(td.querySelector('.film-title'));if(!titulo.length)titulo=[T(td)];sub=P(td.querySelector('.film-sub'));continue;}
+      if(h==='Ingest'){var cb=td.querySelector('input[type=checkbox]');if(cb&&cb.checked)v['Ingest']='OK';continue;}
+      if(h==='FPS · GB'){var fg=P(td.querySelector('.fps-gb')).filter(function(x){return x!=='—';});if(fg.length)v[h]=fg.map(function(x){return/GB$/i.test(x)?x:x+' fps';}).join(' · ');continue;}
+      if(h==='CPL'){var cp=P(td).filter(function(x){return x!=='—';});if(cp.length){v[h]=cp[0];cp.slice(1).forEach(function(x){extra.push(x.replace(/^CPL DA OV:\s*/i,'CPL da OV: '));});}continue;}
+      var t=T(td);if(t&&t!=='—')v[h]=t;
     }
+    L.push('');L.push(SEP);
+    L.push('<b>'+n+'. '+e(titulo[0]||'')+'</b>'+(titulo.length>1?' ('+e(titulo.slice(1).join(' · '))+')':''));
+    if(sub.length)L.push(e(sub.join(' · ')));
+    var usados={};
+    GRUPOS.forEach(function(g){
+      var partes=g.filter(function(k){return v[k];}).map(function(k){usados[k]=1;return k==='FPS · GB'?e(v[k]):e((ROT[k]||k)+': '+v[k]);});
+      if(partes.length)L.push(partes.join(' · '));
+      if(g[0]==='CPL')extra.forEach(function(x){L.push(e(x));});
+    });
+    Object.keys(v).forEach(function(k){if(!usados[k])L.push(e((ROT[k]||k)+': '+v[k]));});
   });
   var nota=T(box.querySelector('.ficha-leg-note'));if(nota){L.push('');L.push(e(nota));}
-  var tot=T(box.querySelector('.footer-total'));if(tot){L.push('');L.push(e(tot));}
-  L.push('');L.push(_agendaLink(s));
+  var tot=T(box.querySelector('.footer-total'));if(tot){L.push('');L.push(SEP);L.push(e(tot));}
   return L.join('<br>');
 }
 function _agendaSessoes(ev,tipo,sala,complexo){
@@ -22474,7 +22492,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 10/12/2026 às 12:10';
+  var sysUpdate='última atualização do sistema · 10/12/2026 às 12:25';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -34120,7 +34138,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 10/12/2026 às 12:10</span></div>
+<div id="page-footer"><span>última atualização · 10/12/2026 às 12:25</span></div>
 
 </div>
 

@@ -22551,7 +22551,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 10/12/2026 às 14:17';
+  var sysUpdate='última atualização do sistema · 10/12/2026 às 15:03';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -34197,7 +34197,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 10/12/2026 às 14:17</span></div>
+<div id="page-footer"><span>última atualização · 10/12/2026 às 15:03</span></div>
 
 </div>
 
@@ -39789,8 +39789,23 @@ function _trafHerdaRefresh(s,c){
 }
 function _trafLenteOpts(op,f,vazio,herd){
   var cur=_trafLenteOp(op,f,herd),lst=['FLAT','FLAT 200','FLAT (C)','SCOPE','FULL'];
+  // nomes digitados pela cabine em outras sessões entram na lista
+  Object.keys(_trafOpMap||{}).forEach(function(k){var l=String((_trafOpMap[k]||{}).lente||'').trim();if(l&&lst.indexOf(l)<0)lst.push(l);});
   if(cur&&lst.indexOf(cur)<0)lst.push(cur);
-  return'<option value=""'+(cur?'':' selected')+'>'+vazio+'</option>'+lst.map(function(l){return'<option value="'+esc(l)+'"'+(l===cur?' selected':'')+'>'+esc(l)+'</option>';}).join('');
+  return'<option value=""'+(cur?'':' selected')+'>'+vazio+'</option>'+lst.map(function(l){return'<option value="'+esc(l)+'"'+(l===cur?' selected':'')+'>'+esc(l)+'</option>';}).join('')+'<option value="__outra">Outra… (digitar)</option>';
+}
+// lente da cabine: lista ou nome digitado ("Outra…")
+function _trafLenteMuda(el,sn,sc){
+  var v=el.value;
+  if(v==='__outra'){
+    var t=prompt('Nome da lente (como a cabine chama):','');t=t==null?'':String(t).trim().slice(0,30);
+    if(!t){el.value=el.getAttribute('data-prev')||'';return;}
+    var ex=Array.prototype.find.call(el.options,function(o){return o.value===t;});
+    if(!ex){var o=document.createElement('option');o.value=t;o.textContent=t;el.insertBefore(o,el.querySelector('option[value="__outra"]'));}
+    el.value=t;v=t;
+  }
+  el.setAttribute('data-prev',v);
+  _trafOpSave(sn,sc,'lente',v,el);
 }
 // especificações técnicas da cópia e tamanhos (o que antes só aparecia no Ingest)
 // `c` = chave da cópia
@@ -40019,7 +40034,7 @@ function _trafOpSessHtml(s,canOp,hdSel){
       '<td style="max-width:110px;">'+(_trafEnvioHtml(s,c)||'<span style="color:var(--text-muted)">—</span>')+'</td>'+
       '<td class="center"><label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" style="width:18px;height:18px;accent-color:var(--ok);"'+(op.ingestado?' checked':'')+dis+' onchange="_trafOpSave(\''+sn+'\',\''+sc+'\',\'ingestado\',this.checked,this)"><span class="traf-badge traf-ok traf-ing" style="margin:0;'+(op.ingestado?'':'display:none;')+'">OK</span></label></td>'+
       '<td><input class="traf-input'+(_trafHerdaVal(s,c,'volume',op)?' traf-herdado':'')+'" style="width:64px;" value="'+esc(op.volume||'')+'"'+_trafHerdaAttr(s,c,'volume',op,'')+dis+' onchange="_trafOpSave(\''+sn+'\',\''+sc+'\',\'volume\',this.value.trim())"></td>'+
-      '<td><select class="traf-input'+(hLen?' traf-herdado':'')+'" style="font-weight:700;font-size:12px;"'+_trafHerdaAttr(s,c,'lente',op,'—')+dis+' onchange="_trafOpSave(\''+sn+'\',\''+sc+'\',\'lente\',this.value)">'+lenteOpts+'</select></td>'+
+      '<td><select class="traf-input'+(hLen?' traf-herdado':'')+'" style="font-weight:700;font-size:12px;"'+_trafHerdaAttr(s,c,'lente',op,'—')+dis+' onfocus="this.setAttribute(\'data-prev\',this.value)" onchange="_trafLenteMuda(this,\''+sn+'\',\''+sc+'\')">'+lenteOpts+'</select></td>'+
       '<td>'+(precisaKdm?'<select class="traf-input"'+dis+' onchange="_trafOpSave(\''+sn+'\',\''+sc+'\',\'kdm_recebido\',this.value,this)">'+
         [['','—'],['sim','recebido'],['nao','não recebido'],['erro','com erro']].map(function(o){return'<option value="'+o[0]+'"'+((op.kdm_recebido||'')===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select><span class="traf-badge traf-aus traf-kdmerro" style="'+(op.kdm_recebido==='erro'?'':'display:none;')+'">KDM com erro</span>':'<span style="color:var(--text-muted)">não exige</span>')+'</td>'+
       '<td style="min-width:240px;">'+_trafAudioHtml(f)+'<input class="traf-input'+(_trafHerdaVal(s,c,'obs',op)?' traf-herdado':'')+'" style="width:100%;min-width:240px;" value="'+esc(op.obs||'')+'"'+_trafHerdaAttr(s,c,'obs',op,'')+dis+' onchange="_trafOpSave(\''+sn+'\',\''+sc+'\',\'obs\',this.value)"></td>'+
@@ -40253,7 +40268,7 @@ function _mobTrafSessHtml(s,canOp,hdSel){
         '<span class="traf-ing" style="'+(op.ingestado?'color:var(--ok);font-weight:700;':'')+'">'+(op.ingestado?'ingestado':'ingestado?')+'</span></label>'+
       '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;">'+  // minmax(0,…): select da lente com opção longa não espreme o volume
         '<input class="traf-input'+(_trafHerdaVal(s,c,'volume',op)?' traf-herdado':'')+'" style="'+_TRAF_MOB_IN+'min-width:0;" inputmode="decimal" value="'+esc(op.volume||'')+'"'+_trafHerdaAttr(s,c,'volume',op,'volume')+dis+' onchange="_trafOpSave(\''+sn+'\',\''+sc+'\',\'volume\',this.value.trim())">'+
-        (function(){var hl=_trafHerdaVal(s,c,'lente',op);return'<select class="traf-input'+(hl?' traf-herdado':'')+'" style="'+_TRAF_MOB_IN+'min-width:0;"'+_trafHerdaAttr(s,c,'lente',op,'lente')+dis+save('lente','this.value')+'>'+_trafLenteOpts(op,f,'lente',hl&&hl.v)+'</select>';})()+
+        (function(){var hl=_trafHerdaVal(s,c,'lente',op);return'<select class="traf-input'+(hl?' traf-herdado':'')+'" style="'+_TRAF_MOB_IN+'min-width:0;"'+_trafHerdaAttr(s,c,'lente',op,'lente')+dis+' onfocus="this.setAttribute(\'data-prev\',this.value)" onchange="_trafLenteMuda(this,\''+sn+'\',\''+sc+'\')">'+_trafLenteOpts(op,f,'lente',hl&&hl.v)+'</select>';})()+
       '</div>'+
       (precisaKdm?'<select class="traf-input" style="'+_TRAF_MOB_IN+'margin-top:6px;"'+dis+save('kdm_recebido','this.value')+'>'+
         [['','KDM: —'],['sim','KDM recebido'],['nao','KDM não recebido'],['erro','KDM com erro']].map(function(o){return'<option value="'+o[0]+'"'+((op.kdm_recebido||'')===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select><span class="traf-badge traf-aus traf-kdmerro" style="margin:4px 0 0;'+(op.kdm_recebido==='erro'?'':'display:none;')+'">KDM com erro</span>':'')+

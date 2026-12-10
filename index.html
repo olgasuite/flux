@@ -11520,14 +11520,15 @@ async function _agendaRender(buscar){
     html+='<div style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;">'
       +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap;"><b style="font-size:12px;">'+esc(l.nome)+'</b><span style="font-family:var(--mono);font-size:9px;color:var(--text-muted);">'+esc(st)+links+'</span></div>'
       +'<div style="display:flex;gap:6px;align-items:center;"><input class="sb-input agenda-dest" data-i="'+i+'" value="'+esc(dest)+'" placeholder="e-mails de quem recebe" style="flex:1;font-family:var(--mono);font-size:11px;"'+(pode?'':' disabled')+'>'
-      +(pode&&i===0&&linhas.length>1?'<button class="print-btn" onclick="_agendaRepetir()" title="Copiar estes e-mails para todas as salas">↧ repetir em todas</button>':'')+'</div></div>';
+      +(pode&&a?'<button class="print-btn" onclick="_agendaConvite('+i+')" title="Copia uma mensagem com os links (Android e iPhone) para mandar pelo WhatsApp">📋 Copiar convite</button>':'')+(pode&&i===0&&linhas.length>1?'<button class="print-btn" onclick="_agendaRepetir()" title="Copiar estes e-mails para as outras agendas">↧ repetir em todas</button>':'')+'</div></div>';
   });
   html+='</div>';
-  html+='<details style="font-size:11px;color:var(--text-dim);line-height:1.5;"><summary style="cursor:pointer;">Como a pessoa vê a agenda no celular</summary>'
-    +'<div style="padding:6px 0 0 12px;">1. Ela recebe um e-mail do Google Agenda dizendo que a agenda foi compartilhada e clica para adicionar (ou abre o link "abrir no Google" logada na conta).<br>'
-    +'2. <b>Android</b> (app Google Agenda): menu ☰ → Configurações → tocar na agenda "OLGA Flux · …" (talvez em "Mostrar mais") → ligar <b>Sincronizar</b>.<br>'
-    +'3. <b>iPhone</b> (app Calendário): abrir calendar.google.com/calendar/syncselect no navegador, marcar a agenda e salvar; no app Google Agenda basta deixá-la marcada no menu.<br>'
-    +'O e-mail tem que ser de uma conta Google (Gmail ou e-mail da empresa no Google).</div></details>';
+  html+='<details style="font-size:11px;color:var(--text-dim);line-height:1.5;"><summary style="cursor:pointer;">Como a equipe recebe a agenda</summary>'
+    +'<div style="padding:6px 0 0 12px;">1. Escreva os e-mails (contas Google) e clique em <b>Salvar e enviar</b>.<br>'
+    +'2. Abra a janela de novo e clique em <b>📋 Copiar convite</b>: a mensagem vem pronta para colar no WhatsApp, com um link para Android e outro para iPhone.<br>'
+    +'3. <b>Android</b>: a pessoa toca no link, logada na conta Google do e-mail cadastrado, confirma "Adicionar" e liga a agenda uma vez no app (☰ → Configurações → agenda "OLGA Flux · …" → Sincronizar).<br>'
+    +'4. <b>iPhone</b>: toca no link de assinatura e em "Assinar". Não precisa estar na lista de e-mails; quem tem o link vê a agenda, então mande só para a equipe.</div></details>';
+  html+='<textarea id="agendaConviteTxt" class="sb-input" rows="10" readonly style="display:none;font-family:var(--mono);font-size:10px;resize:vertical;"></textarea>';
   html+='<div id="agendaMsg" style="font-family:var(--mono);font-size:10px;color:var(--text-dim);min-height:14px;"></div>';
   html+='<div style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;">'
     +(pode?'<button class="print-btn" id="agendaBtnSalvar" onclick="_agendaSalvar(false)">Salvar e enviar</button>':'')
@@ -11538,6 +11539,27 @@ async function _agendaRender(buscar){
 }
 function _agendaChave(a){return a.tipo+'|'+(a.sala||'')+'|'+(a.sala?'':(a.complexo||''));}
 function _agendaLinha(tipo,sala,complexo,atual){var t=tipo==='projecao'?'Projeção':'Grade',n=sala?t+' · sala '+sala:(complexo?t+' · complexo '+complexo:t+' do evento (todas as salas)');return{sala:sala||'',complexo:sala?'':(complexo||''),nome:n+(atual?'':' (outro filtro)')};}
+function _agendaAviso(t){
+  var d=document.getElementById('agendaAvisoFlut');
+  if(!d){d=document.createElement('div');d.id='agendaAvisoFlut';d.style.cssText='position:fixed;left:50%;bottom:34px;transform:translateX(-50%);z-index:6200;max-width:90vw;background:var(--surface2,#222);color:var(--text,#eee);border:1px solid var(--border,#444);border-radius:6px;padding:9px 14px;font-family:var(--mono);font-size:11px;box-shadow:0 4px 18px rgba(0,0,0,.35);';document.body.appendChild(d);}
+  d.textContent=t;d.style.display='block';clearTimeout(d._t);d._t=setTimeout(function(){d.style.display='none';},7000);
+}
+async function _agendaConvite(i){
+  var u=_agendaUI;if(!u||u.ocupado)return;
+  var l=u.linhas&&u.linhas[i];if(!l)return;
+  _agendaMsg('Gerando o convite…');
+  try{
+    var c=await _olgaCallFn(_AGENDA_FN,{acao:'convite',evento:u.ev,tipo:u.tipo,sala:l.sala,complexo:l.complexo||''});
+    var txt='📅 Agenda "'+c.nome+'"\n'+(u.tipo==='projecao'?'Sessões com os dados da ficha de projeção':'Sessões da grade')+'. Atualiza sozinha.\n\n'
+      +'ANDROID: abra o link logado na conta Google do e-mail cadastrado e toque em "Adicionar":\n'+c.google+'\n'
+      +'Depois, uma vez só, no app Google Agenda: ☰ → Configurações → toque na agenda "OLGA Flux…" → ligue Sincronizar.\n\n'
+      +'IPHONE: toque no link e em "Assinar":\n'+c.ics+'\n';
+    var ok=false;try{await navigator.clipboard.writeText(txt);ok=true;}catch(e){}
+    var box=document.getElementById('agendaConviteTxt');
+    if(box){box.style.display='block';box.value=txt;if(!ok){box.focus();box.select();}}
+    _agendaMsg(ok?'Convite copiado: cole no WhatsApp ou no e-mail da equipe.':'Selecione o texto abaixo e copie (Ctrl+C).');
+  }catch(e){_agendaMsg('Erro: '+e.message,true);}
+}
 function _agendaRepetir(){var ins=document.querySelectorAll('#agendaModal .agenda-dest');if(!ins.length)return;var v=ins[0].value;ins.forEach(function(x){x.value=v;});}
 function _agendaEmails(v){return Array.from(new Set(String(v||'').split(/[\s,;]+/).map(function(x){return x.trim().toLowerCase();}).filter(function(x){return x.indexOf('@')>0;})));}
 async function _agendaSalvar(soEnviar){
@@ -11577,8 +11599,9 @@ async function _agendaSalvar(soEnviar){
     u.r=await _agendaListar(u.ev,true);
   }catch(e){erros.push(e.message);}
   u.ocupado=false;
-  _agendaRender(false);
   var res='Pronto: '+tot.criados+' criadas, '+tot.atualizados+' atualizadas, '+tot.apagados+' apagadas, '+tot.iguais+' sem mudança.';
+  if(!erros.length){_agendaFechar();_agendaAviso('Google Agenda · '+res+(soEnviar?'':' Para avisar a equipe: 📋 Copiar convite.'));return;}
+  _agendaRender(false);
   _agendaMsg(erros.length?res+' Problemas: '+erros.slice(0,3).join(' | '):res,!!erros.length);
 }
 async function _agendaRemover(i){
@@ -22492,7 +22515,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 10/12/2026 às 12:25';
+  var sysUpdate='última atualização do sistema · 10/12/2026 às 12:33';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -34138,7 +34161,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 10/12/2026 às 12:25</span></div>
+<div id="page-footer"><span>última atualização · 10/12/2026 às 12:33</span></div>
 
 </div>
 

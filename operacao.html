@@ -90,14 +90,17 @@ async function entrar() {
 
 function campoFilme(f, i, n) {
   const v = f.v || {}, hv = f.hv || {};
-  const opts = LENTES.slice(); if (v.lente && opts.indexOf(v.lente) < 0) opts.push(v.lente);
+  // lente: anotada nesta sessão → herdada da sessão anterior na sala → Acervo Técnico (igual à tela Operação do Flux)
+  const lente = v.lente || f.ls || f.l || '';
+  const origemLente = v.lente ? '' : (f.ls && f.ls !== f.l ? 'herdada da sessão anterior nesta sala' : (lente ? 'do Acervo Técnico' : ''));
+  const opts = LENTES.slice(); if (lente && opts.indexOf(lente) < 0) opts.push(lente);
   const id = 'f' + i;
   return '<div class="f" data-id="' + esc(f.id) + '">' +
     '<div class="t">' + (n > 1 ? (i + 1) + '. ' : '') + esc(f.t || f.c) + '</div>' +
     '<div class="c">' + esc(f.c) + (f.l ? ' · lente na ficha: ' + esc(f.l) : '') + '</div>' +
     '<label for="' + id + 'l">Lente (cabine)</label>' +
-    '<select id="' + id + 'l" data-k="lente"><option value="">—</option>' + opts.map(l => '<option' + (l === v.lente ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>' +
-    (hv.lente && !v.lente ? '<div class="dica">Herdado: ' + esc(hv.lente) + '</div>' : '') +
+    '<select id="' + id + 'l" data-k="lente"><option value="">—</option>' + opts.map(l => '<option' + (l === lente ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>' +
+    (origemLente ? '<div class="dica">Pré-preenchida: ' + origemLente + (hv.lente && f.ls !== f.l ? ' (' + esc(hv.lente) + ')' : '') + '</div>' : '') +
     '<label for="' + id + 'v">Volume</label>' +
     '<input type="text" id="' + id + 'v" data-k="volume" inputmode="decimal" value="' + esc(v.volume) + '" placeholder="' + esc(hv.volume || '') + '">' +
     (hv.volume && !v.volume ? '<div class="dica">Herdado: ' + esc(hv.volume) + '</div>' : '') +
@@ -117,6 +120,7 @@ function telaForm() {
   if (!d.filmes || !d.filmes.length) { corpo('<div class="msg">Esta sessão não tem filmes para operar.</div>'); return; }
   corpo(d.filmes.map((f, i) => campoFilme(f, i, d.filmes.length)).join('') +
     '<div class="barra"><div id="msg" class="msg"></div><button id="btnSalvar">Salvar</button></div>');
+  document.querySelectorAll('.f [data-k]').forEach(c => { c.dataset.orig = c.type === 'checkbox' ? String(c.checked) : c.value; });
   $('btnSalvar').onclick = salvar;
   $('pe').innerHTML = 'Conectado como ' + esc(d.email) + ' · <a href="#" id="lnkSair">trocar de conta</a>';
   $('lnkSair').onclick = (e) => { e.preventDefault(); signOut(auth); };
@@ -140,13 +144,18 @@ async function salvar() {
   const valores = {};
   document.querySelectorAll('.f').forEach(el => {
     const v = {};
-    el.querySelectorAll('[data-k]').forEach(c => { v[c.dataset.k] = c.type === 'checkbox' ? c.checked : c.value; });
-    valores[el.dataset.id] = v;
+    el.querySelectorAll('[data-k]').forEach(c => {
+      const atual = c.type === 'checkbox' ? String(c.checked) : c.value;
+      if (atual === c.dataset.orig) return;   // só o que o operador mudou (a lente sugerida não vira valor gravado sozinha)
+      v[c.dataset.k] = c.type === 'checkbox' ? c.checked : c.value;
+    });
+    if (Object.keys(v).length) valores[el.dataset.id] = v;
   });
   try {
     const r = await api({ acao: 'salvar', valores });
     const h = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     msg(r.gravados ? 'Salvo às ' + h + '. O Flux e a agenda já foram atualizados.' : 'Nada mudou.', 'ok');
+    document.querySelectorAll('.f [data-k]').forEach(c => { c.dataset.orig = c.type === 'checkbox' ? String(c.checked) : c.value; });
   } catch (e) { msg(e.message, 'err'); }
   b.disabled = false;
 }

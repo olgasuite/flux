@@ -6214,6 +6214,8 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
           eventosFirestore: window._olgaEventosCache
         }, snapLabel);
       }
+      // link direto para a ficha (?ficha=CODIGO, usado nos eventos do Google Agenda)
+      try { var _qf = new URLSearchParams(location.search).get('ficha'); if (_qf) { history.replaceState(history.state, '', location.pathname + location.hash); if (sessoesMap[_qf] && typeof goToFicha === 'function') setTimeout(function(){ goToFicha(_qf); }, 400); } } catch(eQf) {}
       window._olgaCacheTouch('sessoes');
       window._olgaCacheTouch('vinhetas');
       window._olgaCacheTouch('catalogo');
@@ -6237,6 +6239,10 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       return function(snap) {
         var t0 = performance.now();
         try { parser(snap); } catch(e) { console.warn('parse '+name+':', e); }
+        // Google Agenda: gravação feita por ESTE navegador → reenvia as agendas do evento (10/12/2026)
+        if (initialApplied && snap.metadata && snap.metadata.hasPendingWrites && window._agendaAuto && (name === 'sessoes' || name === 'copias' || name === 'vinhetas')) {
+          try { var _agEv = new Set(); snap.docChanges().forEach(function(ch){ var d = ch.doc.data() || {}; if (d.event_name) _agEv.add(d.event_name); }); if (_agEv.size) window._agendaAuto(_agEv); } catch(eAg) {}
+        }
         var dt = performance.now() - t0;
         if (initialApplied && dt > 200) console.warn('[OLGA lento] leitura de ' + name + ' (' + snap.size + ' docs): ' + Math.round(dt) + ' ms');
         if (pendingFirst.has(name)) {
@@ -7210,6 +7216,7 @@ window.addEventListener('DOMContentLoaded',function(){
     </select>
     <button class="print-btn" id="btnGradeParalelas" style="display:none;" onclick="_toggleOcultarParalelas()">ocultar atividades paralelas</button>
     <button class="print-btn" onclick="openGradePrintModal()" style="margin-left:2px;">⎙ Tabela</button>
+    <button class="print-btn" id="btnGradeAgenda" style="display:none;margin-left:2px;" onclick="_agendaAbrir('grade')" title="Enviar a grade para o Google Agenda de quem você escolher">📅 Google Agenda</button>
     <button class="print-btn" id="btnGradeCriaSessao" style="display:none;" onclick="openCriaSessaoGrade()">+ Criar sessão</button>
     <button class="print-btn" id="btnGradeSelMode" onclick="_gradeToggleSelMode('grade')" style="margin-left:2px;">☑ Selecionar sessões</button>
     <button class="print-btn" id="btnGradeClearSel" style="display:none;" onclick="_gradeClearSel('grade')">Desmarcar todas</button>
@@ -7232,6 +7239,7 @@ window.addEventListener('DOMContentLoaded',function(){
     </select>
     <button class="print-btn" id="btnGrade2Paralelas" style="display:none;" onclick="_toggleOcultarParalelas()">ocultar atividades paralelas</button>
     <button class="print-btn" onclick="openGradePrintModal('grade2')" style="margin-left:2px;">⎙ Tabela</button>
+    <button class="print-btn" id="btnGrade2Agenda" style="display:none;margin-left:2px;" onclick="_agendaAbrir('projecao')" title="Enviar a grade de projeção (com os dados da ficha) para o Google Agenda, uma agenda por sala">📅 Google Agenda</button>
     <button class="print-btn" id="btnGrade2SelMode" onclick="_gradeToggleSelMode('grade2')" style="margin-left:2px;">☑ Selecionar sessões</button>
     <button class="print-btn" id="btnGrade2ClearSel" style="display:none;" onclick="_gradeClearSel('grade2')">Desmarcar todas</button>
     <button class="print-btn" id="btnGrade2PrintSel" style="display:none;" onclick="_gradePrintSelected('grade2')">⎙ Imprimir fichas selecionadas</button>
@@ -11220,6 +11228,7 @@ function _gradeProgName(s){
 
 function renderGrade2(){
   if(_showsCache===null){_ensureShowsLoaded().then(function(){if(currentMode==='grade2')renderGrade2();});return;}
+  _agendaBtnVis();
   _gradeUpdateSelBar('grade2');
   buildGradeDays();
   renderGrade2DayTabs();
@@ -11290,6 +11299,284 @@ function renderGrade2(){
     });
     gb2.appendChild(col);
   });
+}
+
+// ══ Google Agenda (10/12/2026) ═══════════════════════════════════════════
+// Grade → uma agenda por evento; Grade de Projeção → uma agenda por sala, com os dados da ficha.
+// As agendas são da conta de serviço do Flux (Function agendaGoogle): o Flux manda as sessões,
+// a Function cria/atualiza/apaga os eventos e compartilha (leitura) com os e-mails escolhidos.
+// Atualiza sozinho: quando ESTE navegador grava sessão, cópia ou vinheta de um evento com agenda,
+// a agenda daquele evento é reenviada (só o que mudou) alguns segundos depois.
+var _AGENDA_FN='https://us-central1-olga-suite.cloudfunctions.net/agendaGoogle';
+var _AGENDA_FLUX_URL='https://olgasuite.github.io/flux/';
+var _agendaCfgCache={};   // evento → {t, r:{agendas, configura, edita}}
+var _agendaHashes={};     // id da agenda → {sessão: hash} do último envio aceito
+var _agendaUI=null;
+function _agendaPodeConfig(){var u=window._olgaUser;return!!(u&&(u.role==='admin'||u.role==='admin_evento'));}
+function _agendaPodeEnviar(){var u=window._olgaUser;return!!(u&&(u.role==='admin'||u.role==='admin_evento'||u.role==='editor'));}
+function _agendaBtnVis(){var v=_agendaPodeConfig();['btnGradeAgenda','btnGrade2Agenda'].forEach(function(id){var b=document.getElementById(id);if(b)b.style.display=v?'':'none';});}
+function _agendaHash(str){var h=0x811c9dc5;for(var i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0;}return h.toString(16)+'_'+str.length;}
+function _agendaTz(s){
+  var c=(getAllCinemas().map||{})[s.cinema]||{};
+  var o=String(c.utc_offset||'').trim().replace('−','-');
+  var m=o.match(/^(?:UTC|GMT)?\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?$/i);
+  return m?(m[1]+String(m[2]).padStart(2,'0')+':'+(m[3]||'00')):'';
+}
+function _agendaIso(ymd,mins){var p=ymd.split('-');return new Date(Date.UTC(+p[0],+p[1]-1,+p[2],0,mins)).toISOString().slice(0,19);}
+function _agendaVinSecs(dv){
+  dv=String(dv||'').trim();if(!dv)return 0;
+  var m3=dv.match(/^(\d+):(\d{2}):(\d{2})$/),m2=dv.match(/^(\d+):(\d{2})$/);
+  if(m3)return(+m3[1])*3600+(+m3[2])*60+(+m3[3]);
+  if(m2)return(+m2[1])*60+(+m2[2]);
+  var n=parseFloat(dv.replace(',','.'));return isNaN(n)?0:Math.round(n);
+}
+// duração da sessão = filmes + vinhetas (mesma conta da ficha); sem duração: atividade ou 90 min
+function _agendaDurSecs(s){
+  var t=0;(s.filmes||[]).forEach(function(c){var f=_copiaNaSessao(s,c);if(f)t+=_parseDurSecs(f.duracao||'');});
+  var vm={};(vinhetasArr||[]).forEach(function(v){vm[v.codigo]=v;});
+  (window._effectiveBumpers?_effectiveBumpers(s):(s.vinhetas||[])).forEach(function(cod){var v=vm[cod];if(v)t+=_agendaVinSecs(v.duracao);});
+  if(!t)t=(parseInt(s.atividade_dur,10)||90)*60;
+  return t;
+}
+function _agendaLink(s){return'<a href="'+_AGENDA_FLUX_URL+'?ficha='+encodeURIComponent(s.nome)+'">Abrir no OLGA Flux</a>';}
+function _agendaGradeDesc(s){
+  var L=[],e=esc,code=stripEvPrefix(s.nome,s.evento),nm=(s.name&&s.name!==s.nome&&s.name!==code)?s.name:'';
+  L.push('<b>'+e(code)+'</b>'+(nm?' · '+e(nm):''));
+  var sh=_sessShowName(s);if(sh)L.push('Programa: '+e(sh));
+  var pg=_gradeProgName(s);if(pg)L.push('Mostra: '+e(pg));
+  L.push('Local: '+e(_sessaoLocal(s)||'—'));
+  if(_sessaoEParalela(s))L.push('Atividade paralela');
+  var fs=(s.filmes||[]).map(function(c){var f=_copiaNaSessao(s,c)||{},d=_parseDurSecs(f.duracao||'');return'• '+e(filmDisplayTitle(c))+(d?' ('+_secsToHMS(d)+')':'');});
+  if(fs.length){L.push('');L.push('<b>Filmes</b>');L=L.concat(fs);}
+  var x=[],sim=function(v){return/^sim$/i.test(String(v||'').trim());};
+  if(sim(s.apresentacao))x.push('apresentação');if(sim(s.col_ag))x.push('debate');if(sim(s.leg_eletronica))x.push('legenda eletrônica');if(sim(s.acessibilidades))x.push('acessibilidade');if(sim(s.para_convidados))x.push('para convidados');
+  if(x.length){L.push('');L.push(e(x.join(' · ')));}
+  if(s.convidados&&!_hideGuests())L.push('Convidados: '+e(s.convidados));
+  L.push('');L.push(_agendaLink(s));
+  return L.join('<br>');
+}
+// Ficha de projeção em texto: lê a própria ficha (mesmos campos e regras da tela)
+function _agendaFichaDesc(s){
+  var box=document.createElement('div');
+  try{box.innerHTML=_fichaContentHTML(s.nome,s);}catch(err){console.warn('agenda: ficha',s.nome,err);return _agendaGradeDesc(s);}
+  box.querySelectorAll('br').forEach(function(b){b.replaceWith(document.createTextNode(' '));});
+  box.querySelectorAll('svg,style,script').forEach(function(x){x.remove();});
+  var T=function(el){return el?el.textContent.replace(/\s+/g,' ').trim():'';},e=esc,L=[];
+  var sn=T(box.querySelector('.ficha-session-name')),dn=T(box.querySelector('.prog-sess-display-name-ficha'));
+  L.push('<b>'+e(sn)+'</b>'+(dn?' · '+e(dn):''));
+  var meta=[].map.call(box.querySelectorAll('.ficha-meta .meta-item'),function(m){return T(m.querySelector('.meta-label'))+': '+T(m.querySelector('.meta-value'));});
+  if(meta.length)L.push(e(meta.join(' · ')));
+  box.querySelectorAll('.ficha-extra .fe-row').forEach(function(r){var lb=T(r.querySelector('.fe-label')),vl=T(r.querySelector('.fe-value'));if(lb||vl)L.push(e(lb?lb+': '+vl:vl));});
+  var chk=[].filter.call(box.querySelectorAll('.ficha-extra .fe-check'),function(c){return c.querySelector('.fe-box.checked');}).map(function(c){return T(c.querySelector('span:last-child'));});
+  if(chk.length)L.push(e(chk.join(' · ')));
+  var vin=[].map.call(box.querySelectorAll('.ficha-vinheta-tag'),function(t){return t.getAttribute('title')||T(t);});
+  if(vin.length)L.push('<b>Vinhetas:</b> '+e(vin.join(', ')));
+  var hds=[].map.call(box.querySelectorAll('.film-table-wrap thead th'),function(th){return th.getAttribute('title')||T(th);});
+  var n=0;
+  box.querySelectorAll('.film-table-wrap tbody tr').forEach(function(tr){
+    if(tr.classList.contains('fmt-row')){var ft=T(tr);if(ft)L.push(e(ft));return;}
+    var tds=tr.children;
+    if(tds.length<3){var t0=T(tr);if(t0)L.push(e(t0));return;}
+    n++;L.push('');
+    for(var i=0;i<tds.length;i++){
+      var h=hds[i]||'',td=tds[i];
+      if(h==='#')continue;
+      if(h==='Filme'){L.push('<b>'+n+'. '+e(T(td.querySelector('.film-title'))||T(td))+'</b>');var sub=T(td.querySelector('.film-sub'));if(sub)L.push(e(sub));continue;}
+      if(h==='Ingest'){var cb=td.querySelector('input[type=checkbox]');if(cb&&cb.checked)L.push('Ingest: OK');continue;}
+      var v=T(td);if(v&&v!=='—')L.push(e(h)+': '+e(v));
+    }
+  });
+  var nota=T(box.querySelector('.ficha-leg-note'));if(nota){L.push('');L.push(e(nota));}
+  var tot=T(box.querySelector('.footer-total'));if(tot){L.push('');L.push(e(tot));}
+  L.push('');L.push(_agendaLink(s));
+  return L.join('<br>');
+}
+function _agendaSessoes(ev,tipo,sala){
+  return sessoesArr.filter(function(s){return s.evento===ev&&s.date&&s.time&&(tipo!=='projecao'||s.cinema===sala);});
+}
+function _agendaItem(s,tipo){
+  var ymd=s.date.toISOString().slice(0,10),ini=s.time.h*60+s.time.m,dur=Math.max(1,Math.round(_agendaDurSecs(s)/60)),tz=_agendaTz(s);
+  var code=stripEvPrefix(s.nome,s.evento);
+  var tit=(s.name&&s.name!==s.nome&&s.name!==code)?s.name:(_sessShowName(s)||((s.filmes&&s.filmes.length)?filmDisplayTitle(s.filmes[0])+(s.filmes.length>1?' (+'+(s.filmes.length-1)+')':''):''));
+  var it={k:s.nome,s:(tipo==='grade'?(_sessaoLocal(s)||'—')+' · ':'')+code+(tit?' · '+tit:''),d:tipo==='grade'?_agendaGradeDesc(s):_agendaFichaDesc(s),l:_sessaoLocal(s)||'',ini:_agendaIso(ymd,ini)+tz,fim:_agendaIso(ymd,ini+dur)+tz};
+  it.h=_agendaHash(JSON.stringify([it.s,it.d,it.l,it.ini,it.fim]));
+  return it;
+}
+async function _agendaListar(ev,forca){
+  var c=_agendaCfgCache[ev];
+  if(!forca&&c&&Date.now()-c.t<600000)return c.r;
+  var r=await _olgaCallFn(_AGENDA_FN,{acao:'listar',evento:ev});
+  _agendaCfgCache[ev]={t:Date.now(),r:r};
+  return r;
+}
+// a ficha depende de programas, templates de vinheta e operação (ingest) carregados
+async function _agendaPrep(ev){
+  if(typeof _showsCache!=='undefined'&&_showsCache===null&&typeof _ensureShowsLoaded==='function')await _ensureShowsLoaded();
+  if(typeof _loadVinTemplates==='function'){try{await _loadVinTemplates(ev);}catch(e){}}
+  if(typeof _trafOpEnsure==='function'){try{_trafOpEnsure(ev);}catch(e){}}
+}
+// envia uma agenda; completo=true reenvia tudo (a Function ainda pula o que está igual)
+async function _agendaSyncCal(a,completo){
+  var itens=_agendaSessoes(a.evento,a.tipo,a.sala).map(function(s){return _agendaItem(s,a.tipo);});
+  var todas=itens.map(function(x){return x.k;});
+  var prev=completo?null:_agendaHashes[a.id];
+  if(prev&&Object.keys(prev).length===todas.length&&itens.every(function(x){return prev[x.k]===x.h;}))return{semMudanca:true,iguais:todas.length};
+  var mud=prev?itens.filter(function(x){return prev[x.k]!==x.h;}):itens;
+  var body={acao:'sincronizar',evento:a.evento,tipo:a.tipo,sala:a.sala||'',eventos:mud,todas:todas};
+  var r=await _olgaCallFn(_AGENDA_FN,body);
+  if(r.faltam&&r.faltam.length){
+    var fm=new Set(r.faltam);
+    var r2=await _olgaCallFn(_AGENDA_FN,Object.assign({},body,{eventos:itens.filter(function(x){return fm.has(x.k);})}));
+    ['criados','atualizados','apagados'].forEach(function(k){r[k]=(r[k]||0)+(r2[k]||0);});
+    r.erros=(r.erros||[]).concat(r2.erros||[]);
+  }
+  if(!r.erros||!r.erros.length){var m={};itens.forEach(function(x){m[x.k]=x.h;});_agendaHashes[a.id]=m;}
+  return r;
+}
+// ── automático: chamado pelo listener quando este navegador grava (snapshot com escrita pendente)
+var _agendaAutoEvs=new Set(),_agendaAutoT=null,_agendaAutoRodando=false;
+window._agendaAuto=function(evs){
+  if(!evs||!evs.size||!_agendaPodeEnviar())return;
+  evs.forEach(function(e){_agendaAutoEvs.add(e);});
+  clearTimeout(_agendaAutoT);_agendaAutoT=setTimeout(_agendaAutoRun,8000);
+};
+async function _agendaAutoRun(){
+  if(_agendaAutoRodando){_agendaAutoT=setTimeout(_agendaAutoRun,5000);return;}
+  _agendaAutoRodando=true;
+  var evs=Array.from(_agendaAutoEvs);_agendaAutoEvs.clear();
+  try{
+    for(var i=0;i<evs.length;i++){
+      var ev=evs[i];
+      try{
+        var r=await _agendaListar(ev);
+        if(!r||!r.edita||!r.agendas||!r.agendas.length)continue;
+        await _agendaPrep(ev);
+        for(var j=0;j<r.agendas.length;j++){
+          try{await _agendaSyncCal(r.agendas[j],false);}catch(e){console.warn('agenda automática',r.agendas[j].id,e);}
+        }
+      }catch(e){console.warn('agenda automática',ev,e);}
+    }
+  }finally{_agendaAutoRodando=false;}
+}
+// ── janela "Google Agenda" (Grade e Grade de Projeção)
+function _agendaAbrir(tipo){
+  var evs=Array.from(tipo==='projecao'?activeEventsGrade2:activeEventsGrade).filter(Boolean).sort();
+  if(!evs.length){alert('Escolha um evento na grade primeiro.');return;}
+  var m=document.getElementById('agendaModal');
+  if(!m){
+    m=document.createElement('div');m.id='agendaModal';
+    m.setAttribute('onclick','if(_cliqueNoFundo(event))_agendaFechar()');
+    m.style.cssText='display:none;position:fixed;inset:0;z-index:6100;background:rgba(0,0,0,0.78);align-items:center;justify-content:center;padding:20px;';
+    document.body.appendChild(m);
+  }
+  var evAnt=_agendaUI&&_agendaUI.tipo===tipo&&evs.indexOf(_agendaUI.ev)!==-1?_agendaUI.ev:evs[0];
+  _agendaUI={tipo:tipo,ev:evAnt,evs:evs,ocupado:false};
+  m.style.display='flex';
+  _agendaRender(true);
+}
+function _agendaFechar(){if(_agendaUI&&_agendaUI.ocupado)return;var m=document.getElementById('agendaModal');if(m)m.style.display='none';}
+function _agendaMsg(t,erro){var el=document.getElementById('agendaMsg');if(el){el.textContent=t||'';el.style.color=erro?'var(--danger,#e5484d)':'var(--text-dim)';}}
+function _agendaSalas(ev){
+  var st=new Set();sessoesArr.forEach(function(s){if(s.evento===ev&&s.cinema&&s.date&&s.time)st.add(s.cinema);});
+  return Array.from(st).sort(function(a,b){return a.localeCompare(b,'pt-BR',{sensitivity:'base'});});
+}
+function _agendaQuando(iso){if(!iso)return'';var d=new Date(iso);return isNaN(d)?'':d.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});}
+async function _agendaRender(buscar){
+  var u=_agendaUI,m=document.getElementById('agendaModal');if(!u||!m)return;
+  var titulo=u.tipo==='projecao'?'Grade de Projeção':'Grade';
+  var evSel=u.evs.length>1?'<select class="sb-input" style="max-width:220px;" onchange="_agendaUI.ev=this.value;_agendaRender(true)">'+u.evs.map(function(e){return'<option'+(e===u.ev?' selected':'')+'>'+esc(e)+'</option>';}).join('')+'</select>':'<b>'+esc(u.ev)+'</b>';
+  var cab='<div class="sb-header"><span class="sb-title">Google Agenda · '+titulo+'</span><button onclick="_agendaFechar()" style="background:none;border:none;color:var(--text-muted);font-size:18px;cursor:pointer;line-height:1;">×</button></div>';
+  var shell=function(corpo){m.innerHTML='<div class="sb-wrap" style="max-width:780px;width:100%;">'+cab+'<div class="sb-body" style="gap:10px;">'+corpo+'</div></div>';};
+  if(buscar){
+    shell('<div style="font-family:var(--mono);font-size:11px;color:var(--text-dim);">Evento: '+evSel+'</div><div style="font-family:var(--mono);font-size:11px;color:var(--text-muted);padding:16px 0;">Carregando…</div>');
+    try{u.r=await _agendaListar(u.ev,true);}catch(e){shell('<div style="color:var(--danger,#e5484d);font-family:var(--mono);font-size:11px;">Não foi possível ler as agendas: '+esc(e.message)+'</div>');return;}
+  }
+  var r=u.r||{agendas:[]},pode=!!r.configura;
+  var mapa={};(r.agendas||[]).forEach(function(a){mapa[a.tipo+'|'+(a.sala||'')]=a;});
+  var linhas=u.tipo==='projecao'?_agendaSalas(u.ev).map(function(s){return{sala:s,nome:s};}):[{sala:'',nome:'Grade do evento (todas as salas)'}];
+  (r.agendas||[]).forEach(function(a){if(a.tipo===u.tipo&&a.tipo==='projecao'&&!linhas.some(function(l){return l.sala===a.sala;}))linhas.push({sala:a.sala,nome:a.sala+' (sem sessões agora)'});});
+  var html='<div style="font-family:var(--mono);font-size:11px;color:var(--text-dim);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">Evento: '+evSel+'</div>';
+  html+='<div style="font-size:12px;line-height:1.5;color:var(--text-dim);">'+(u.tipo==='projecao'
+    ?'Cada sala vira uma agenda no Google com as sessões dela e os dados da ficha de projeção (lente, som, legenda, KDM, CPL, duração, observações). '
+    :'O evento vira uma agenda no Google com todas as sessões da grade (sala, filmes, duração, mostra). ')
+    +'Escreva os e-mails de quem deve receber (separados por vírgula). A agenda se atualiza sozinha quando alguém muda sessões, cópias ou vinhetas no Flux.</div>';
+  if(!linhas.length)html+='<div style="font-family:var(--mono);font-size:11px;color:var(--text-muted);">Nenhuma sessão com sala, dia e hora neste evento.</div>';
+  html+='<div style="display:flex;flex-direction:column;gap:8px;max-height:50vh;overflow-y:auto;padding-right:4px;">';
+  linhas.forEach(function(l,i){
+    var a=mapa[u.tipo+'|'+l.sala],dest=a&&a.destinatarios?a.destinatarios.join(', '):'';
+    var st=a?('agenda criada'+(a.ultima_sync?' · '+(a.n_eventos||0)+' sessões · enviada '+_agendaQuando(a.ultima_sync):' · ainda não enviada')+(a.ultimo_erro?' · ⚠ '+a.ultimo_erro:'')):'sem agenda';
+    var links=a?' · <a href="https://calendar.google.com/calendar/r?cid='+encodeURIComponent(a.calendarId)+'" target="_blank" rel="noopener" style="color:var(--accent);">abrir no Google</a>'+(pode?' · <a href="#" onclick="_agendaRemover('+i+');return false;" style="color:var(--text-muted);">remover agenda</a>':''):'';
+    html+='<div style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;">'
+      +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap;"><b style="font-size:12px;">'+esc(l.nome)+'</b><span style="font-family:var(--mono);font-size:9px;color:var(--text-muted);">'+esc(st)+links+'</span></div>'
+      +'<div style="display:flex;gap:6px;align-items:center;"><input class="sb-input agenda-dest" data-i="'+i+'" value="'+esc(dest)+'" placeholder="e-mails de quem recebe" style="flex:1;font-family:var(--mono);font-size:11px;"'+(pode?'':' disabled')+'>'
+      +(pode&&i===0&&linhas.length>1?'<button class="print-btn" onclick="_agendaRepetir()" title="Copiar estes e-mails para todas as salas">↧ repetir em todas</button>':'')+'</div></div>';
+  });
+  html+='</div>';
+  html+='<details style="font-size:11px;color:var(--text-dim);line-height:1.5;"><summary style="cursor:pointer;">Como a pessoa vê a agenda no celular</summary>'
+    +'<div style="padding:6px 0 0 12px;">1. Ela recebe um e-mail do Google Agenda dizendo que a agenda foi compartilhada e clica para adicionar (ou abre o link "abrir no Google" logada na conta).<br>'
+    +'2. <b>Android</b> (app Google Agenda): menu ☰ → Configurações → tocar na agenda "OLGA Flux · …" (talvez em "Mostrar mais") → ligar <b>Sincronizar</b>.<br>'
+    +'3. <b>iPhone</b> (app Calendário): abrir calendar.google.com/calendar/syncselect no navegador, marcar a agenda e salvar; no app Google Agenda basta deixá-la marcada no menu.<br>'
+    +'O e-mail tem que ser de uma conta Google (Gmail ou e-mail da empresa no Google).</div></details>';
+  html+='<div id="agendaMsg" style="font-family:var(--mono);font-size:10px;color:var(--text-dim);min-height:14px;"></div>';
+  html+='<div style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;">'
+    +(pode?'<button class="print-btn" id="agendaBtnSalvar" onclick="_agendaSalvar(false)">Salvar e enviar</button>':'')
+    +'<button class="print-btn" id="agendaBtnSync" onclick="_agendaSalvar(true)">↻ Enviar tudo de novo</button>'
+    +'<button class="print-btn" onclick="_agendaFechar()">Fechar</button></div>';
+  u.linhas=linhas;
+  shell(html);
+}
+function _agendaRepetir(){var ins=document.querySelectorAll('#agendaModal .agenda-dest');if(!ins.length)return;var v=ins[0].value;ins.forEach(function(x){x.value=v;});}
+function _agendaEmails(v){return Array.from(new Set(String(v||'').split(/[\s,;]+/).map(function(x){return x.trim().toLowerCase();}).filter(function(x){return x.indexOf('@')>0;})));}
+async function _agendaSalvar(soEnviar){
+  var u=_agendaUI;if(!u||u.ocupado)return;
+  u.ocupado=true;
+  document.querySelectorAll('#agendaModal button').forEach(function(b){b.disabled=true;});
+  var tot={criados:0,atualizados:0,apagados:0,iguais:0},erros=[];
+  try{
+    var r=await _agendaListar(u.ev,true),mapa={};
+    (r.agendas||[]).forEach(function(a){mapa[a.tipo+'|'+(a.sala||'')]=a;});
+    if(!soEnviar&&r.configura){
+      var ins=document.querySelectorAll('#agendaModal .agenda-dest');
+      for(var i=0;i<ins.length;i++){
+        var l=u.linhas[+ins[i].getAttribute('data-i')];if(!l)continue;
+        var em=_agendaEmails(ins[i].value),a=mapa[u.tipo+'|'+l.sala];
+        var antes=(a&&a.destinatarios||[]).slice().sort().join(','),depois=em.slice().sort().join(',');
+        if(antes===depois&&(a||!em.length))continue;
+        _agendaMsg('Preparando a agenda '+(l.sala||'da grade')+'…');
+        var c=await _olgaCallFn(_AGENDA_FN,{acao:'configurar',evento:u.ev,tipo:u.tipo,sala:l.sala,destinatarios:em});
+        if(c.acl&&c.acl.erros&&c.acl.erros.length)erros=erros.concat(c.acl.erros);
+      }
+      r=await _agendaListar(u.ev,true);
+    }
+    var ags=(r.agendas||[]).filter(function(a){return a.tipo===u.tipo;});
+    if(!ags.length){_agendaMsg('Nenhuma agenda criada ainda: escreva ao menos um e-mail e clique em "Salvar e enviar".',true);}
+    else{
+      await _agendaPrep(u.ev);
+      for(var j=0;j<ags.length;j++){
+        _agendaMsg('Enviando '+(ags[j].sala||'a grade')+' ('+(j+1)+' de '+ags.length+')…');
+        try{
+          var x=await _agendaSyncCal(ags[j],true);
+          ['criados','atualizados','apagados','iguais'].forEach(function(k){tot[k]+=x[k]||0;});
+          if(x.erros&&x.erros.length)erros=erros.concat(x.erros);
+        }catch(e){erros.push((ags[j].sala||'grade')+': '+e.message);}
+      }
+    }
+    u.r=await _agendaListar(u.ev,true);
+  }catch(e){erros.push(e.message);}
+  u.ocupado=false;
+  _agendaRender(false);
+  var res='Pronto: '+tot.criados+' criadas, '+tot.atualizados+' atualizadas, '+tot.apagados+' apagadas, '+tot.iguais+' sem mudança.';
+  _agendaMsg(erros.length?res+' Problemas: '+erros.slice(0,3).join(' | '):res,!!erros.length);
+}
+async function _agendaRemover(i){
+  var u=_agendaUI;if(!u||u.ocupado)return;
+  var l=u.linhas&&u.linhas[i];if(!l)return;
+  if(!confirm('Apagar do Google a agenda "'+(l.sala||'Grade')+'" do evento '+u.ev+'?\nQuem recebeu deixa de ver essas sessões.'))return;
+  u.ocupado=true;_agendaMsg('Removendo…');
+  try{
+    await _olgaCallFn(_AGENDA_FN,{acao:'remover',evento:u.ev,tipo:u.tipo,sala:l.sala});
+    u.ocupado=false;await _agendaRender(true);_agendaMsg('Agenda removida.');
+  }catch(e){u.ocupado=false;_agendaMsg('Erro: '+e.message,true);}
 }
 
 function _cleanBuscaSessaoFilter(){
@@ -19322,6 +19609,7 @@ window.addEventListener('resize',function(){
 });
 function renderGrade(){
   if(_showsCache===null){_ensureShowsLoaded().then(function(){if(currentMode==='grade')renderGrade();});return;}
+  _agendaBtnVis();
   _gradeUpdateSelBar('grade');
   buildGradeDays();
   renderDayTabs();
@@ -22191,7 +22479,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 09/12/2026 às 16:17';
+  var sysUpdate='última atualização do sistema · 10/12/2026 às 10:55';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -33837,7 +34125,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 09/12/2026 às 16:17</span></div>
+<div id="page-footer"><span>última atualização · 10/12/2026 às 10:55</span></div>
 
 </div>
 

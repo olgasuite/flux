@@ -11392,7 +11392,7 @@ function _agendaFichaDesc(s){
   return L.join('<br>');
 }
 function _agendaSessoes(ev,tipo,sala,complexo){
-  return sessoesArr.filter(function(s){return s.evento===ev&&s.date&&s.time&&(sala?s.cinema===sala:(complexo?_getSalaComplexo(s.cinema)===complexo:tipo!=='projecao'));});
+  return sessoesArr.filter(function(s){return s.evento===ev&&s.date&&s.time&&(sala?s.cinema===sala:(complexo?_getSalaComplexo(s.cinema)===complexo:true));});
 }
 function _agendaItem(s,tipo){
   var ymd=s.date.toISOString().slice(0,10),ini=s.time.h*60+s.time.m,dur=Math.max(1,Math.round(_agendaDurSecs(s)/60)),tz=_agendaTz(s);
@@ -11470,16 +11470,12 @@ function _agendaAbrir(tipo){
     document.body.appendChild(m);
   }
   var evAnt=_agendaUI&&_agendaUI.tipo===tipo&&evs.indexOf(_agendaUI.ev)!==-1?_agendaUI.ev:evs[0];
-  _agendaUI={tipo:tipo,ev:evAnt,evs:evs,ocupado:false,fSala:tipo==='grade'?(gradeCinemaFilter||''):'',fComplexo:tipo==='grade'&&!gradeCinemaFilter?(gradeCinemaComplexoFilter||''):''};
+  _agendaUI={tipo:tipo,ev:evAnt,evs:evs,ocupado:false,fSala:(tipo==='grade'?gradeCinemaFilter:grade2CinemaFilter)||'',fComplexo:(tipo==='grade'?(gradeCinemaFilter?'':gradeCinemaComplexoFilter):(grade2CinemaFilter?'':grade2CinemaComplexoFilter))||''};
   m.style.display='flex';
   _agendaRender(true);
 }
 function _agendaFechar(){if(_agendaUI&&_agendaUI.ocupado)return;var m=document.getElementById('agendaModal');if(m)m.style.display='none';}
 function _agendaMsg(t,erro){var el=document.getElementById('agendaMsg');if(el){el.textContent=t||'';el.style.color=erro?'var(--danger,#e5484d)':'var(--text-dim)';}}
-function _agendaSalas(ev){
-  var st=new Set();sessoesArr.forEach(function(s){if(s.evento===ev&&s.cinema&&s.date&&s.time)st.add(s.cinema);});
-  return Array.from(st).sort(function(a,b){return a.localeCompare(b,'pt-BR',{sensitivity:'base'});});
-}
 function _agendaQuando(iso){if(!iso)return'';var d=new Date(iso);return isNaN(d)?'':d.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});}
 async function _agendaRender(buscar){
   var u=_agendaUI,m=document.getElementById('agendaModal');if(!u||!m)return;
@@ -11493,13 +11489,10 @@ async function _agendaRender(buscar){
   }
   var r=u.r||{agendas:[]},pode=!!r.configura;
   var mapa={};(r.agendas||[]).forEach(function(a){mapa[_agendaChave(a)]=a;});
-  var linhas=u.tipo==='projecao'?_agendaSalas(u.ev).map(function(s){return{sala:s,complexo:'',nome:s};}):[_agendaLinhaGrade(u.fSala,u.fComplexo,true)];
-  (r.agendas||[]).forEach(function(a){if(a.tipo!==u.tipo||linhas.some(function(l){return _agendaChave({tipo:u.tipo,sala:l.sala,complexo:l.complexo})===_agendaChave(a);}))return;linhas.push(a.tipo==='projecao'?{sala:a.sala,complexo:'',nome:a.sala+' (sem sessões agora)'}:_agendaLinhaGrade(a.sala||'',a.complexo||'',false));});
+  var linhas=[_agendaLinha(u.tipo,u.fSala,u.fComplexo,true)];
+  (r.agendas||[]).forEach(function(a){if(a.tipo!==u.tipo||linhas.some(function(l){return _agendaChave({tipo:u.tipo,sala:l.sala,complexo:l.complexo})===_agendaChave(a);}))return;linhas.push(_agendaLinha(a.tipo,a.sala||'',a.complexo||'',false));});
   var html='<div style="font-family:var(--mono);font-size:11px;color:var(--text-dim);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">Evento: '+evSel+'</div>';
-  html+='<div style="font-size:12px;line-height:1.5;color:var(--text-dim);">'+(u.tipo==='projecao'
-    ?'Cada sala vira uma agenda no Google com as sessões dela e os dados da ficha de projeção (lente, som, legenda, KDM, CPL, duração, observações). '
-    :(u.fSala||u.fComplexo?'A grade filtrada ('+(u.fSala||u.fComplexo)+') vira uma agenda no Google só com as sessões '+(u.fSala?'desta sala':'deste complexo')+' (sala, filmes, duração, mostra). Para o evento inteiro, tire o filtro antes de abrir esta janela. ':'O evento inteiro vira uma agenda no Google com todas as sessões da grade (sala, filmes, duração, mostra). Para uma sala ou complexo só, filtre a grade antes de abrir esta janela. '))
-    +'Escreva os e-mails de quem deve receber (separados por vírgula). A agenda se atualiza sozinha quando alguém muda sessões, cópias ou vinhetas no Flux.</div>';
+  html+='<div style="font-size:12px;line-height:1.5;color:var(--text-dim);">'+(u.fSala||u.fComplexo?'A grade filtrada ('+esc(u.fSala||u.fComplexo)+') vira uma agenda no Google só com as sessões '+(u.fSala?'desta sala':'deste complexo')+'. ':'O evento inteiro vira uma agenda no Google com todas as sessões. ')+(u.tipo==='projecao'?'Cada sessão leva os dados da ficha de projeção (lente, som, legenda, KDM, CPL, duração, observações). ':'Cada sessão leva sala, filmes, duração e mostra. ')+'Para outro recorte, mude o filtro de sala ou complexo antes de abrir esta janela. '+'Escreva os e-mails de quem deve receber (separados por vírgula). A agenda se atualiza sozinha quando alguém muda sessões, cópias ou vinhetas no Flux.</div>';
   if(!linhas.length)html+='<div style="font-family:var(--mono);font-size:11px;color:var(--text-muted);">Nenhuma sessão com sala, dia e hora neste evento.</div>';
   html+='<div style="display:flex;flex-direction:column;gap:8px;max-height:50vh;overflow-y:auto;padding-right:4px;">';
   linhas.forEach(function(l,i){
@@ -11526,7 +11519,7 @@ async function _agendaRender(buscar){
   shell(html);
 }
 function _agendaChave(a){return a.tipo+'|'+(a.sala||'')+'|'+(a.sala?'':(a.complexo||''));}
-function _agendaLinhaGrade(sala,complexo,atual){var n=sala?'Grade · sala '+sala:(complexo?'Grade · complexo '+complexo:'Grade do evento (todas as salas)');return{sala:sala||'',complexo:sala?'':(complexo||''),nome:n+(atual?'':' (outro filtro)')};}
+function _agendaLinha(tipo,sala,complexo,atual){var t=tipo==='projecao'?'Projeção':'Grade',n=sala?t+' · sala '+sala:(complexo?t+' · complexo '+complexo:t+' do evento (todas as salas)');return{sala:sala||'',complexo:sala?'':(complexo||''),nome:n+(atual?'':' (outro filtro)')};}
 function _agendaRepetir(){var ins=document.querySelectorAll('#agendaModal .agenda-dest');if(!ins.length)return;var v=ins[0].value;ins.forEach(function(x){x.value=v;});}
 function _agendaEmails(v){return Array.from(new Set(String(v||'').split(/[\s,;]+/).map(function(x){return x.trim().toLowerCase();}).filter(function(x){return x.indexOf('@')>0;})));}
 async function _agendaSalvar(soEnviar){
@@ -22481,7 +22474,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 10/12/2026 às 12:05';
+  var sysUpdate='última atualização do sistema · 10/12/2026 às 12:10';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -34127,7 +34120,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 10/12/2026 às 12:05</span></div>
+<div id="page-footer"><span>última atualização · 10/12/2026 às 12:10</span></div>
 
 </div>
 

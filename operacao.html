@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Operação da sessão · OLGA Flux</title>
+<style>
+  :root{color-scheme:dark;}
+  body{margin:0;background:#111214;color:#e9e9ea;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
+  .w{max-width:560px;margin:0 auto;padding:16px 14px 40px;}
+  .marca{font-family:ui-monospace,Consolas,monospace;font-size:11px;letter-spacing:.08em;color:#8a8b90;text-transform:uppercase;}
+  .ag{font-size:12px;color:#8a8b90;margin-top:6px;}
+  .cab{font-size:19px;font-weight:700;margin:4px 0 16px;line-height:1.3;}
+  .f{border:1px solid #2c2d31;border-radius:12px;padding:14px;margin-bottom:14px;background:#18191c;}
+  .t{font-weight:700;font-size:16px;}
+  .c{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:#8a8b90;margin:2px 0 6px;}
+  label{display:block;font-size:12px;color:#a6a7ab;margin:12px 0 5px;}
+  select,input[type=text],textarea{width:100%;box-sizing:border-box;font-size:17px;padding:11px 12px;border-radius:9px;border:1px solid #3a3b40;background:#0c0d0e;color:#e9e9ea;font-family:inherit;}
+  textarea{min-height:70px;resize:vertical;}
+  .dica{font-size:11px;color:#7d7e83;margin-top:4px;}
+  .ck{display:flex;align-items:center;gap:12px;font-size:17px;margin-top:14px;cursor:pointer;}
+  .ck input{width:26px;height:26px;accent-color:#3dba6e;}
+  button{width:100%;font-size:18px;padding:15px;border:0;border-radius:12px;background:#3dba6e;color:#06170c;font-weight:700;cursor:pointer;}
+  button:disabled{opacity:.55;}
+  .sec{background:#26272b;color:#e9e9ea;font-weight:600;}
+  .msg{margin:14px 0;font-size:14px;color:#b8b9bd;line-height:1.45;}
+  .err{color:#ff8a8a;}
+  .ok{color:#6ee09a;}
+  .pe{font-size:12px;color:#7d7e83;margin-top:18px;text-align:center;}
+  .pe a{color:#a6a7ab;}
+  .barra{position:sticky;bottom:0;background:linear-gradient(transparent,#111214 30%);padding-top:16px;}
+</style>
+</head>
+<body>
+<div class="w">
+  <div class="marca">OLGA Flux · operação da sessão</div>
+  <div id="ag" class="ag"></div>
+  <div id="cab" class="cab"></div>
+  <div id="corpo"><div class="msg">Carregando…</div></div>
+  <div id="pe" class="pe"></div>
+</div>
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
+
+const app = initializeApp({
+  apiKey: "AIzaSyDIBhcsqlK3QebTmbWMNqsN_rPPybREj64",
+  authDomain: "olga-suite.firebaseapp.com",
+  projectId: "olga-suite",
+  appId: "1:311816862566:web:1cc16ba1312f4437d7a6a7"
+});
+const auth = getAuth(app);
+const FN = 'https://us-central1-olga-suite.cloudfunctions.net/agendaOperacao';
+const q = new URLSearchParams(location.search), A = q.get('a') || '', O = q.get('o') || '';
+const LENTES = ['FLAT', 'FLAT 200', 'FLAT (C)', 'SCOPE', 'FULL'];
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+let dados = null;
+
+function corpo(html) { $('corpo').innerHTML = html; }
+function msg(t, cls) { const m = $('msg'); if (m) { m.className = 'msg ' + (cls || ''); m.textContent = t; } }
+
+async function api(body) {
+  const t = await auth.currentUser.getIdToken();
+  const r = await fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + t }, body: JSON.stringify(Object.assign({ a: A, o: O }, body)) });
+  let d = null; try { d = await r.json(); } catch (e) {}
+  if (!r.ok) { const e = new Error((d && d.error) || ('Erro ' + r.status)); e.status = r.status; throw e; }
+  return d;
+}
+
+function telaLogin(erro) {
+  $('cab').textContent = '';
+  corpo('<div class="msg">Entre com a conta Google (Gmail) que você passou para a coordenação.</div>' +
+    (erro ? '<div class="msg err">' + esc(erro) + '</div>' : '') +
+    '<button id="btnEntrar">Entrar com Google</button>');
+  $('btnEntrar').onclick = entrar;
+  $('pe').innerHTML = '';
+}
+async function entrar() {
+  const p = new GoogleAuthProvider();
+  p.setCustomParameters({ prompt: 'select_account' });
+  try { await signInWithPopup(auth, p); }
+  catch (e) {
+    const c = String(e.code || '');
+    if (/popup-blocked|operation-not-supported|popup/.test(c) && !/closed-by-user|cancelled/.test(c)) { await signInWithRedirect(auth, p); return; }
+    if (!/closed-by-user|cancelled/.test(c)) telaLogin(e.message);
+  }
+}
+
+function campoFilme(f, i, n) {
+  const v = f.v || {}, hv = f.hv || {};
+  const opts = LENTES.slice(); if (v.lente && opts.indexOf(v.lente) < 0) opts.push(v.lente);
+  const id = 'f' + i;
+  return '<div class="f" data-id="' + esc(f.id) + '">' +
+    '<div class="t">' + (n > 1 ? (i + 1) + '. ' : '') + esc(f.t || f.c) + '</div>' +
+    '<div class="c">' + esc(f.c) + (f.l ? ' · lente na ficha: ' + esc(f.l) : '') + '</div>' +
+    '<label for="' + id + 'l">Lente (cabine)</label>' +
+    '<select id="' + id + 'l" data-k="lente"><option value="">—</option>' + opts.map(l => '<option' + (l === v.lente ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>' +
+    (hv.lente && !v.lente ? '<div class="dica">Herdado: ' + esc(hv.lente) + '</div>' : '') +
+    '<label for="' + id + 'v">Volume</label>' +
+    '<input type="text" id="' + id + 'v" data-k="volume" inputmode="decimal" value="' + esc(v.volume) + '" placeholder="' + esc(hv.volume || '') + '">' +
+    (hv.volume && !v.volume ? '<div class="dica">Herdado: ' + esc(hv.volume) + '</div>' : '') +
+    '<label class="ck"><input type="checkbox" data-k="ingestado"' + (v.ingestado ? ' checked' : '') + '> Ingest feito</label>' +
+    (f.kdm ? '<label for="' + id + 'k">KDM</label><select id="' + id + 'k" data-k="kdm_recebido">' +
+      [['', '—'], ['sim', 'recebido'], ['nao', 'não recebido'], ['erro', 'com erro']].map(o => '<option value="' + o[0] + '"' + (v.kdm_recebido === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>' : '') +
+    '<label for="' + id + 'o">Obs</label>' +
+    '<textarea id="' + id + 'o" data-k="obs" placeholder="' + esc(hv.obs || '') + '">' + esc(v.obs) + '</textarea>' +
+    (f.por ? '<div class="dica">Última alteração: ' + esc(f.por) + (f.em ? ' · ' + esc(new Date(f.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })) : '') + '</div>' : '') +
+    '</div>';
+}
+
+function telaForm() {
+  const d = dados;
+  $('ag').textContent = d.agenda || '';
+  $('cab').textContent = d.cab || '';
+  if (!d.filmes || !d.filmes.length) { corpo('<div class="msg">Esta sessão não tem filmes para operar.</div>'); return; }
+  corpo(d.filmes.map((f, i) => campoFilme(f, i, d.filmes.length)).join('') +
+    '<div class="barra"><div id="msg" class="msg"></div><button id="btnSalvar">Salvar</button></div>');
+  $('btnSalvar').onclick = salvar;
+  $('pe').innerHTML = 'Conectado como ' + esc(d.email) + ' · <a href="#" id="lnkSair">trocar de conta</a>';
+  $('lnkSair').onclick = (e) => { e.preventDefault(); signOut(auth); };
+}
+
+async function carregar() {
+  corpo('<div class="msg">Carregando…</div>');
+  try { dados = await api({ acao: 'ler' }); telaForm(); }
+  catch (e) {
+    if (e.status === 403) {
+      corpo('<div class="msg err">' + esc(e.message) + '</div><button class="sec" id="btnOutra">Entrar com outra conta</button>');
+      $('btnOutra').onclick = async () => { await signOut(auth); };
+      return;
+    }
+    corpo('<div class="msg err">' + esc(e.message) + '</div>');
+  }
+}
+
+async function salvar() {
+  const b = $('btnSalvar'); b.disabled = true; msg('Salvando…');
+  const valores = {};
+  document.querySelectorAll('.f').forEach(el => {
+    const v = {};
+    el.querySelectorAll('[data-k]').forEach(c => { v[c.dataset.k] = c.type === 'checkbox' ? c.checked : c.value; });
+    valores[el.dataset.id] = v;
+  });
+  try {
+    const r = await api({ acao: 'salvar', valores });
+    const h = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    msg(r.gravados ? 'Salvo às ' + h + '. O Flux e a agenda já foram atualizados.' : 'Nada mudou.', 'ok');
+  } catch (e) { msg(e.message, 'err'); }
+  b.disabled = false;
+}
+
+if (!A || !O) { corpo('<div class="msg err">Link incompleto. Abra pelo evento da agenda.</div>'); }
+else {
+  getRedirectResult(auth).catch((e) => telaLogin(e.message));
+  onAuthStateChanged(auth, (u) => { if (u) carregar(); else telaLogin(); });
+}
+</script>
+</body>
+</html>

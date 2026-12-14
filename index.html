@@ -471,6 +471,10 @@ html[data-sem-bandeiras] .olga-flags{display:none!important;}
 .dash-ev-capa:hover img{transform:scale(1.03);}
 .dash-ev-sem{cursor:default;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:14px;text-align:center;font-family:var(--sans);font-size:15px;font-weight:600;line-height:1.3;}
 .dash-ev-sem small{font-family:var(--mono);font-size:9px;font-weight:400;opacity:.7;}
+.dash-ev-acoes{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:6px 12px 0;}
+.dash-ev-msg{flex-basis:100%;font-family:var(--mono);font-size:9px;color:var(--text-muted);}
+.dash-ev-msg:empty{display:none;}
+.dash-ev-msg.erro{color:var(--warn);}
 .dash-ev-info{padding:10px 12px 12px;display:flex;flex-direction:column;gap:6px;}
 .dash-ev-nome{font-family:var(--sans);font-size:13px;font-weight:600;color:var(--text);line-height:1.3;}
 .dash-ev-linha{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-family:var(--mono);font-size:10px;color:var(--text-dim);}
@@ -8918,29 +8922,84 @@ async function _cartazEnviar(f){
   if(!F.ev){_cartazCampoMsg(F.tipo==='e'?'Preencha o código do evento antes de enviar o cartaz.':'Sem evento definido: não dá para enviar o arquivo.',true);return;}
   if(!/^image\/(jpeg|png|webp)$/.test(f.type)){_cartazCampoMsg('Use JPEG, PNG ou WebP.',true);return;}
   if(f.size>_CAT_IMG_MAX){_cartazCampoMsg(f.name+' tem '+_catImgMB(f.size)+'; o limite é 6 MB.',true);return;}
+  var up;
+  try{up=await _cartazSubir(F.ev,F.tipo,f,function(t){_cartazCampoMsg(t);});}
+  catch(e){_cartazCampoMsg('Erro no envio: '+_cartazErroMsg(e),true);return;}
+  if(_cartazForm!==F){_cartazApagarUp(up);return;}   // o formulário foi fechado durante o envio
+  F.novos.push(up);
+  _cartazCampoSet(up.med,JSON.stringify(up));
+}
+function _cartazErroMsg(e){return e&&e.code==='storage/unauthorized'?'sem permissão para enviar imagens neste evento.':(e&&e.message||String(e));}
+// envia orig + med (1600 px) + thumb (480 px) para programacao/{ev}/{tipo}/{pasta}/; devolve o objeto up (falha: apaga o que subiu e lança)
+async function _cartazSubir(ev,tipo,f,msg){
   var pasta=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-  var base='programacao/'+F.ev+'/'+({p:'mostras',s:'submostras',x:'sessoes',e:'eventos'}[F.tipo])+'/'+pasta;
+  var base='programacao/'+ev+'/'+({p:'mostras',s:'submostras',x:'sessoes',e:'eventos'}[tipo])+'/'+pasta;
   var ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[f.type];
   var up={base:base,ext:ext},feitos=[];
   try{
-    _cartazCampoMsg('preparando '+f.name+'…');
+    msg('preparando '+f.name+'…');
     var bmp=await createImageBitmap(f,{imageOrientation:'from-image'});
     var med=await _catImgReduz(bmp,1600,0.85),thumb=await _catImgReduz(bmp,480,0.8);
     up.w=bmp.width;up.h=bmp.height;if(bmp.close)bmp.close();
     var cam=_catImgUpCaminhos(up,'cartaz');
-    _cartazCampoMsg('enviando '+f.name+' ('+_catImgMB(f.size)+')…');
+    msg('enviando '+f.name+' ('+_catImgMB(f.size)+')…');
     up.orig=await window._olgaStorage.enviar(cam[0],f,f.type);feitos.push(cam[0]);
     up.med=await window._olgaStorage.enviar(cam[1],med,'image/jpeg');feitos.push(cam[1]);
     up.thumb=await window._olgaStorage.enviar(cam[2],thumb,'image/jpeg');feitos.push(cam[2]);
   }catch(e){
     feitos.forEach(function(c){window._olgaStorage.apagar(c).catch(function(){});});
-    _cartazCampoMsg('Erro no envio: '+(e&&e.code==='storage/unauthorized'?'sem permissão para enviar imagens neste evento.':(e&&e.message||e)),true);
-    return;
+    throw e;
   }
-  if(_cartazForm!==F){_cartazApagarUp(up);return;}   // o formulário foi fechado durante o envio
   up.nome=f.name;up.bytes=f.size;up.em=new Date().toISOString();up.por=(window._olgaUser&&window._olgaUser.email)||'';
-  F.novos.push(up);
-  _cartazCampoSet(up.med,JSON.stringify(up));
+  return up;
+}
+// ── cartaz do evento direto pelo Dashboard (admin geral ou admin daquele evento) ──
+function _cartazPodeEvento(id){var u=window._olgaUser;return!!(u&&(u.role==='admin'||(u.admin_eventos||[]).indexOf(id)>=0));}
+var _dashEvCartazOcup={};
+function _dashEvCartazMsg(id,t,erro){
+  var el=document.querySelector('.dash-ev-msg[data-ev="'+(window.CSS&&CSS.escape?CSS.escape(id):id)+'"]');
+  if(el){el.textContent=t||'';el.classList.toggle('erro',!!erro);}
+  if(erro&&!el)alert(t);
+}
+function _dashEvCartazEscolher(id){
+  if(!_cartazPodeEvento(id)||_dashEvCartazOcup[id])return;
+  var inp=document.createElement('input');inp.type='file';inp.accept='image/jpeg,image/png,image/webp';
+  inp.onchange=function(){var f=inp.files&&inp.files[0];if(f)_dashEvCartazEnviar(id,f);};
+  inp.click();
+}
+async function _dashEvCartazGravar(id,cartaz,upStr){
+  var rec=(window._adminEventosFullCache||[]).find(function(x){return x.id===id;});
+  var antes=rec&&rec.data?{cartaz:rec.data.cartaz||'',cartaz_up:rec.data.cartaz_up||''}:{cartaz:'',cartaz_up:''};
+  await window._olgaEventos.saveField(id,{cartaz:cartaz,cartaz_up:upStr});
+  if(rec&&rec.data){rec.data.cartaz=cartaz;rec.data.cartaz_up=upStr;}
+  _cartazLiberar([{tipo:'e',id:id,d:antes}]);   // o arquivo anterior sai do Storage se ninguém mais usa
+  if(typeof renderDash==='function')renderDash();
+}
+async function _dashEvCartazEnviar(id,f){
+  if(!_cartazPodeEvento(id))return;
+  if(!window._olgaStorage){_dashEvCartazMsg(id,'Armazenamento indisponível. Recarregue a página.',true);return;}
+  if(!/^image\/(jpeg|png|webp)$/.test(f.type)){_dashEvCartazMsg(id,'Use JPEG, PNG ou WebP.',true);return;}
+  if(f.size>_CAT_IMG_MAX){_dashEvCartazMsg(id,f.name+' tem '+_catImgMB(f.size)+'; o limite é 6 MB.',true);return;}
+  _dashEvCartazOcup[id]=1;
+  var up=null;
+  try{
+    up=await _cartazSubir(id,'e',f,function(t){_dashEvCartazMsg(id,t);});
+    _dashEvCartazMsg(id,'gravando…');
+    await _dashEvCartazGravar(id,up.med,JSON.stringify(up));
+    _dashEvCartazMsg(id,'');
+  }catch(e){
+    if(up)_cartazApagarUp(up);
+    var m=e&&(e.code==='permission-denied'||e.code==='storage/unauthorized')?'sem permissão para mudar o cartaz deste evento.':_cartazErroMsg(e);
+    _dashEvCartazMsg(id,'Erro: '+m,true);
+  }finally{delete _dashEvCartazOcup[id];}
+}
+async function _dashEvCartazRemover(id){
+  if(!_cartazPodeEvento(id)||_dashEvCartazOcup[id])return;
+  if(!confirm('Remover o cartaz deste evento?'))return;
+  _dashEvCartazOcup[id]=1;
+  try{await _dashEvCartazGravar(id,'','');}
+  catch(e){_dashEvCartazMsg(id,'Erro: '+(e&&e.code==='permission-denied'?'sem permissão para mudar o cartaz deste evento.':(e&&e.message||e)),true);}
+  finally{delete _dashEvCartazOcup[id];}
 }
 // algum doc (mostra, submostra, sessão) ainda usa os arquivos desta pasta?
 // skip = {'p:<id>':1, 'x:<nome>':1, …}: docs recém-gravados ou excluídos (a cópia local pode estar atrasada)
@@ -22925,7 +22984,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 14/12/2026 10:47';
+  var sysUpdate='última atualização do sistema · 14/12/2026 12:36';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -22985,7 +23044,13 @@ function _dashEventosBloco(colBlock){
     var capa=ct
       ?'<button class="dash-ev-capa" title="Ampliar o cartaz" onclick="_cartazAbrir(\'e\',\''+_trafSafe(c.id)+'\')"><img src="'+esc(ct.thumb)+'" alt="Cartaz '+esc(nome)+'" loading="lazy" referrerpolicy="no-referrer"></button>'
       :'<div class="dash-ev-capa dash-ev-sem" style="background:'+cor.bg+';color:'+cor.text+';"><span>'+esc(nome)+'</span><small>sem cartaz</small></div>';
-    return'<div class="dash-ev-card">'+capa
+    var sid=_trafSafe(c.id);
+    var acoes=_cartazPodeEvento(c.id)
+      ?'<div class="dash-ev-acoes"><button class="print-btn" type="button" title="Enviar um arquivo de imagem (JPEG, PNG ou WebP, até 6 MB)" onclick="_dashEvCartazEscolher(\''+sid+'\')">↑ '+(ct?'Trocar cartaz':'Enviar cartaz')+'</button>'
+        +(ct?'<button class="print-btn danger" type="button" title="Remover o cartaz" onclick="_dashEvCartazRemover(\''+sid+'\')">×</button>':'')
+        +'<span class="dash-ev-msg" data-ev="'+esc(c.id)+'"></span></div>'
+      :'';
+    return'<div class="dash-ev-card">'+capa+acoes
       +'<div class="dash-ev-info">'
       +'<div class="dash-ev-nome">'+esc(nome)+'</div>'
       +'<div class="dash-ev-linha"><span class="dash-ev-cod" style="background:'+cor.bg+';color:'+cor.text+';">'+esc(ev)+'</span>'+(datas?'<span>'+esc(datas)+'</span>':'')+'</div>'
@@ -34733,7 +34798,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 14/12/2026 10:47</span></div>
+<div id="page-footer"><span>última atualização · 14/12/2026 12:36</span></div>
 
 </div>
 

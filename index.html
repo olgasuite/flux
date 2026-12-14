@@ -471,6 +471,8 @@ html[data-sem-bandeiras] .olga-flags{display:none!important;}
 .dash-ev-capa:hover img{transform:scale(1.03);}
 .dash-ev-sem{cursor:default;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:14px;text-align:center;font-family:var(--sans);font-size:15px;font-weight:600;line-height:1.3;}
 .dash-ev-sem small{font-family:var(--mono);font-size:9px;font-weight:400;opacity:.7;}
+.dash-ev-inativo{opacity:.5;transition:opacity .15s;}
+.dash-ev-inativo:hover,.dash-ev-inativo:focus-within{opacity:1;}
 .dash-ev-acoes{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:6px 12px 0;}
 .cartaz-ev-box{width:min(92vw,560px);}
 .cartaz-ev-corpo{display:flex;gap:16px;padding:16px;align-items:flex-start;}
@@ -23035,7 +23037,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 14/12/2026 13:22';
+  var sysUpdate='última atualização do sistema · 14/12/2026 14:04';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -23070,8 +23072,12 @@ function selectDashStat(key,scope){
 // Bloco "Eventos" do Dashboard: um card por evento ativo, com o cartaz (clique amplia)
 // e as informações do evento embaixo; rolagem lateral.
 function _dashEventosBloco(colBlock){
-  var evs=Array.from(activeEventsDash||[]);if(!evs.length)return'';
-  var full=window._adminEventosFullCache||[];
+  // todos os eventos que o usuário pode ver (o cache já vem filtrado pela permissão); os não marcados no topo ficam esmaecidos
+  var full=window._adminEventosFullCache||[],ativos=activeEventsDash||new Set();
+  var evs=[],vistos={};
+  full.forEach(function(e){var n=((e.data&&e.data.nome)||e.id||'').trim();if(n&&!vistos[n]){vistos[n]=1;evs.push(n);}});
+  ativos.forEach(function(n){if(!vistos[n]){vistos[n]=1;evs.push(n);}});
+  if(!evs.length)return'';
   function fmtD(v){var m=String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[3]+'/'+m[2]+'/'+m[1]:'';}
   var cards=evs.map(function(ev){
     var rec=full.find(function(e){return e.id===ev||(e.data&&e.data.nome===ev);});
@@ -23100,7 +23106,7 @@ function _dashEventosBloco(colBlock){
     if(_cartazPodeEvento(c.id)){
       acoes='<div class="dash-ev-acoes"><button class="print-btn" type="button" title="Enviar um arquivo ou colar o link da imagem" onclick="_dashEvCartazJanela(\''+sid+'\')">↑ '+(ct?'Trocar cartaz':'Enviar cartaz')+'</button></div>';
     }
-    return'<div class="dash-ev-card">'+capa+acoes
+    return'<div class="dash-ev-card'+(ativos.has(ev)?'':' dash-ev-inativo')+'"'+(ativos.has(ev)?'':' title="Evento não marcado no topo"')+'>'+capa+acoes
       +'<div class="dash-ev-info">'
       +'<div class="dash-ev-nome">'+esc(nome)+'</div>'
       +'<div class="dash-ev-linha"><span class="dash-ev-cod" style="background:'+cor.bg+';color:'+cor.text+';">'+esc(ev)+'</span>'+(datas?'<span>'+esc(datas)+'</span>':'')+'</div>'
@@ -34855,7 +34861,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 14/12/2026 13:22</span></div>
+<div id="page-footer"><span>última atualização · 14/12/2026 14:04</span></div>
 
 </div>
 

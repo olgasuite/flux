@@ -472,6 +472,10 @@ html[data-sem-bandeiras] .olga-flags{display:none!important;}
 .dash-ev-sem{cursor:default;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:14px;text-align:center;font-family:var(--sans);font-size:15px;font-weight:600;line-height:1.3;}
 .dash-ev-sem small{font-family:var(--mono);font-size:9px;font-weight:400;opacity:.7;}
 .dash-ev-acoes{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:6px 12px 0;}
+.dash-ev-painel{flex-basis:100%;display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:8px;border:1px solid var(--border);background:var(--surface2);}
+.dash-ev-painel-link{display:flex;gap:4px;width:100%;}
+.dash-ev-painel-link input{flex:1;min-width:0;font-size:11px;padding:3px 6px;}
+.dash-ev-dica{font-family:var(--mono);font-size:9px;color:var(--text-muted);line-height:1.4;}
 .dash-ev-msg{flex-basis:100%;font-family:var(--mono);font-size:9px;color:var(--text-muted);}
 .dash-ev-msg:empty{display:none;}
 .dash-ev-msg.erro{color:var(--warn);}
@@ -8985,6 +8989,7 @@ async function _dashEvCartazEnviar(id,f){
   try{
     up=await _cartazSubir(id,'e',f,function(t){_dashEvCartazMsg(id,t);});
     _dashEvCartazMsg(id,'gravando…');
+    delete _dashEvCartazAberto[id];
     await _dashEvCartazGravar(id,up.med,JSON.stringify(up));
     _dashEvCartazMsg(id,'');
   }catch(e){
@@ -8993,16 +8998,20 @@ async function _dashEvCartazEnviar(id,f){
     _dashEvCartazMsg(id,'Erro: '+m,true);
   }finally{delete _dashEvCartazOcup[id];}
 }
-async function _dashEvCartazLink(id){
+var _dashEvCartazAberto={};
+function _dashEvCartazPainel(id){
+  if(!_cartazPodeEvento(id))return;
+  if(_dashEvCartazAberto[id])delete _dashEvCartazAberto[id];else _dashEvCartazAberto[id]=1;
+  if(typeof renderDash==='function')renderDash();
+}
+async function _dashEvCartazLink(id,url){
   if(!_cartazPodeEvento(id)||_dashEvCartazOcup[id])return;
   var rec=(window._adminEventosFullCache||[]).find(function(x){return x.id===id;});
-  var atual=rec&&rec.data&&!_cartazUpParse(rec.data.cartaz_up)?(rec.data.cartaz||''):'';
-  var url=prompt('Link da imagem do cartaz (no Google Drive, compartilhe como “Qualquer pessoa com o link”):',atual);
-  if(url===null)return;url=url.trim();
-  if(!url){_dashEvCartazMsg(id,'Link vazio: nada foi alterado.',true);return;}
+  url=String(url||'').trim();
+  if(!url){_dashEvCartazMsg(id,'Cole o link da imagem.',true);return;}
   if(!/^https?:\/\//i.test(url)){_dashEvCartazMsg(id,'O link precisa começar com http:// ou https://.',true);return;}
-  if(rec&&rec.data&&rec.data.cartaz===url)return;
-  _dashEvCartazOcup[id]=1;
+  if(rec&&rec.data&&rec.data.cartaz===url){delete _dashEvCartazAberto[id];if(typeof renderDash==='function')renderDash();return;}
+  _dashEvCartazOcup[id]=1;delete _dashEvCartazAberto[id];
   try{_dashEvCartazMsg(id,'gravando…');await _dashEvCartazGravar(id,url,'');_dashEvCartazMsg(id,'');}
   catch(e){_dashEvCartazMsg(id,'Erro: '+(e&&e.code==='permission-denied'?'sem permissão para mudar o cartaz deste evento.':(e&&e.message||e)),true);}
   finally{delete _dashEvCartazOcup[id];}
@@ -9010,7 +9019,7 @@ async function _dashEvCartazLink(id){
 async function _dashEvCartazRemover(id){
   if(!_cartazPodeEvento(id)||_dashEvCartazOcup[id])return;
   if(!confirm('Remover o cartaz deste evento?'))return;
-  _dashEvCartazOcup[id]=1;
+  _dashEvCartazOcup[id]=1;delete _dashEvCartazAberto[id];
   try{await _dashEvCartazGravar(id,'','');}
   catch(e){_dashEvCartazMsg(id,'Erro: '+(e&&e.code==='permission-denied'?'sem permissão para mudar o cartaz deste evento.':(e&&e.message||e)),true);}
   finally{delete _dashEvCartazOcup[id];}
@@ -22999,7 +23008,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 14/12/2026 13:03';
+  var sysUpdate='última atualização do sistema · 14/12/2026 13:16';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -23060,12 +23069,20 @@ function _dashEventosBloco(colBlock){
       ?'<button class="dash-ev-capa" title="Ampliar o cartaz" onclick="_cartazAbrir(\'e\',\''+_trafSafe(c.id)+'\')"><img src="'+esc(ct.thumb)+'" alt="Cartaz '+esc(nome)+'" loading="lazy" referrerpolicy="no-referrer"></button>'
       :'<div class="dash-ev-capa dash-ev-sem" style="background:'+cor.bg+';color:'+cor.text+';"><span>'+esc(nome)+'</span><small>sem cartaz</small></div>';
     var sid=_trafSafe(c.id);
-    var acoes=_cartazPodeEvento(c.id)
-      ?'<div class="dash-ev-acoes"><button class="print-btn" type="button" title="Enviar um arquivo de imagem (JPEG, PNG ou WebP, até 6 MB)" onclick="_dashEvCartazEscolher(\''+sid+'\')">↑ '+(ct?'Trocar cartaz':'Enviar cartaz')+'</button>'
-        +'<button class="print-btn" type="button" title="Usar o link de uma imagem (site, Drive…)" onclick="_dashEvCartazLink(\''+sid+'\')">🔗 Link</button>'
-        +(ct?'<button class="print-btn danger" type="button" title="Remover o cartaz" onclick="_dashEvCartazRemover(\''+sid+'\')">×</button>':'')
-        +'<span class="dash-ev-msg" data-ev="'+esc(c.id)+'"></span></div>'
-      :'';
+    var acoes='';
+    if(_cartazPodeEvento(c.id)){
+      var aberto=!!_dashEvCartazAberto[c.id];
+      var linkAtual=ct&&!ct.up?ct.url:'';
+      acoes='<div class="dash-ev-acoes"><button class="print-btn'+(aberto?' btn-on':'')+'" type="button" title="Enviar um arquivo ou colar o link da imagem" onclick="_dashEvCartazPainel(\''+sid+'\')">↑ '+(ct?'Trocar cartaz':'Enviar cartaz')+'</button>'
+        +(aberto?'<div class="dash-ev-painel">'
+          +'<button class="print-btn" type="button" title="JPEG, PNG ou WebP, até 6 MB" onclick="_dashEvCartazEscolher(\''+sid+'\')">↑ Arquivo do computador</button>'
+          +'<div class="dash-ev-painel-link"><input class="prog-modal-input" type="url" placeholder="ou cole o link da imagem" value="'+esc(linkAtual)+'" onkeydown="if(event.key===\'Enter\'){event.preventDefault();_dashEvCartazLink(\''+sid+'\',this.value);}else if(event.key===\'Escape\'){_dashEvCartazPainel(\''+sid+'\');}">'
+          +'<button class="print-btn" type="button" onclick="_dashEvCartazLink(\''+sid+'\',this.previousElementSibling.value)">Usar link</button></div>'
+          +'<span class="dash-ev-dica">No Google Drive, compartilhe como “Qualquer pessoa com o link”.</span>'
+          +(ct?'<button class="print-btn danger" type="button" onclick="_dashEvCartazRemover(\''+sid+'\')">× Remover cartaz</button>':'')
+          +'</div>':'')
+        +'<span class="dash-ev-msg" data-ev="'+esc(c.id)+'"></span></div>';
+    }
     return'<div class="dash-ev-card">'+capa+acoes
       +'<div class="dash-ev-info">'
       +'<div class="dash-ev-nome">'+esc(nome)+'</div>'
@@ -34821,7 +34838,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 14/12/2026 13:03</span></div>
+<div id="page-footer"><span>última atualização · 14/12/2026 13:16</span></div>
 
 </div>
 

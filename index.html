@@ -22135,6 +22135,18 @@ function renderDash(){
             +'</div>';
           if(exp)g.codes.forEach(function(c){bodyHtml+=_ogFilmRow(c);});
         });
+      }else if(key.indexOf('p_eq_')===0){
+        var _eq=_dashEquipeFilmes(sessoes,key.slice(5));
+        title=_eq.cfg.titulo+' ('+_eq.grupos.length+')';
+        var _eqRow=function(nome,codes,estilo){
+          return'<div class="dsd-film-row" style="flex-wrap:wrap;'+(estilo||'')+'"><span class="dsd-film-title">'+esc(nome)+'</span>'
+            +'<span class="dsd-film-sess">'+codes.length+' filme'+(codes.length===1?'':'s')+'</span>'
+            +'<span class="dsd-extra" style="font-family:var(--sans);width:100%;">'+codes.map(function(c){return esc(filmDisplayTitle(c))+_filmFlags(c);}).join(' · ')+'</span></div>';
+        };
+        bodyHtml='';
+        _eq.grupos.forEach(function(g){bodyHtml+=_eqRow(g.nome,g.codes);});
+        if(_eq.sem.length)bodyHtml+=_eqRow(_eq.cfg.sem,_eq.sem,'opacity:.7;');
+        if(!bodyHtml)bodyHtml='<div style="padding:12px 0;color:var(--text-muted);font-family:var(--mono);font-size:11px;">Nenhum filme nas sessões do filtro.</div>';
       }else if(key==='p_acess'){
         var paArr=_progSessoes.filter(function(s){var _av=(s.acessibilidades||'').toString().trim();return _av!==''&&!/^n[ãa]o$/i.test(_av);});
         title='Sessões acessíveis ('+paArr.length+')';
@@ -22379,6 +22391,15 @@ function renderDash(){
   progBody+=statTile('p_orig_cop','prog',_icoGlobo,statsNum(_pOrig.cop.codes.length),'coproduções Brasil/exterior',_nGr(_pOrig.cop));
   progBody+=statTile('p_orig_est','prog',_icoGlobo,statsNum(_pOrig.est.codes.length),'filmes estrangeiros',_nGr(_pOrig.est));
   if(_pOrig.sem.codes.length)progBody+=statTile('p_orig_sem','prog',_icoGlobo,statsNum(_pOrig.sem.codes.length),'sem país informado','');
+  var _icoEq=function(d){return'<svg width="20" height="20" viewBox="0 0 24 24" style="stroke:currentColor;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round;" xmlns="http://www.w3.org/2000/svg">'+d+'</svg>';};
+  var _eqIcos={
+    dir:_icoEq('<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>'),
+    dist:_icoEq('<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>'),
+    prod:_icoEq('<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>')};
+  ['dir','dist','prod'].forEach(function(t){
+    var o=_dashEquipeFilmes(_progSessoes,t);
+    progBody+=statTile('p_eq_'+t,'prog',_eqIcos[t],statsNum(o.grupos.length),o.cfg.varios,_dashEquipeSub(o));
+  });
   progBody+='</div>';
   if(dashStatSelected&&dashStatSelected.scope==='prog'){progBody+=dashStatSelected.key==='p_paralelas'?parList:renderStatDetail(dashStatSelected.key,'prog',_progSessoes,{});}
   html+=colBlock('programacao',progLabel,progBody);
@@ -22635,7 +22656,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 14/12/2026 às 00:18';
+  var sysUpdate='última atualização do sistema · 14/12/2026 às 00:26';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -22851,6 +22872,64 @@ function _dashOrigemFilmes(sessoes){
       .sort(function(a,b){return(a.chave==='~')-(b.chave==='~')||b.codes.length-a.codes.length||cmp(a.nome,b.nome);});
   });
   return r;
+}
+// Dashboard › Programação: diretores, distribuidoras e produtoras dos filmes das sessões (Base de Filmes).
+// Nome agrupado sem maiúsculas/acentos/pontuação, mostrando a grafia mais usada. Diretor gravado como
+// "A, B e C" num texto só é separado (menos com parênteses, ex. "Coletivo (A, B)").
+// Distribuidora vazia usa a fonte da cópia (filmes.print_source, depois as fontes do Print Traffic):
+// no FRIO26, onde as duas existem, são sempre a mesma empresa (conferido em 14/12/2026).
+var _DASH_EQUIPE={
+  dir:{titulo:'Diretores',um:'diretor',varios:'diretores',sem:'Sem diretor informado'},
+  dist:{titulo:'Distribuidoras',um:'distribuidora',varios:'distribuidoras',sem:'Sem distribuidora informada'},
+  prod:{titulo:'Produtoras',um:'produtora',varios:'produtoras',sem:'Sem produtora informada'}};
+function _dashNomesLista(v){
+  var a=Array.isArray(v)?v:(v?[v]:[]);
+  return a.map(function(n){return String(n||'').trim();}).filter(function(n){return n&&!/^(-+|x|n\/?a)$/i.test(n);});
+}
+function _dashEquipeNomes(c,tipo){
+  var cm=(catalogoFilmesMap&&catalogoFilmesMap[c])||{};
+  if(tipo==='dir'){
+    var out=[];
+    // " e " só separa se o que vem depois tem mais de uma palavra ("Pedro de Oliveira e Silva" é uma pessoa)
+    _dashNomesLista(cm.director).forEach(function(n){
+      (n.indexOf('(')>=0?[n]:n.split(/\s*,\s*|\s*&\s*/)).forEach(function(x){
+        var pe=x.split(/\s+e\s+/);
+        (pe.length>1&&/\s/.test(pe[pe.length-1].trim())?pe:[x]).forEach(function(y){y=y.trim();if(y)out.push(y);});
+      });
+    });
+    return out;
+  }
+  if(tipo==='prod')return _dashNomesLista(cm.production_company);
+  var d=_dashNomesLista(cm.distribution_company);if(d.length)return d;
+  d=_dashNomesLista(cm.print_source);if(d.length)return d;
+  var pt=(typeof _ptDocs!=='undefined'&&_ptDocs&&_ptDocs[c])||null;
+  return pt?(pt.sources||[]).map(function(id){return((typeof _ptSources!=='undefined'&&_ptSources[id])||{}).nome||'';}).filter(Boolean):[];
+}
+function _dashEquipeFilmes(sessoes,tipo){
+  var cfg=_DASH_EQUIPE[tipo],vistos={},mapa={},sem=[];
+  var cmp=function(a,b){return a.localeCompare(b,'pt-BR',{sensitivity:'base'});};
+  (sessoes||[]).forEach(function(s){(s.filmes||[]).forEach(function(c){
+    if(vistos[c])return;vistos[c]=1;
+    var ks={},nomes=_dashEquipeNomes(c,tipo);
+    nomes.forEach(function(n){
+      var k=_ptChaveNome(n)||n.toLowerCase();if(ks[k])return;ks[k]=1;
+      var g=mapa[k]||(mapa[k]={codes:[],graf:{}});g.codes.push(c);g.graf[n]=(g.graf[n]||0)+1;
+    });
+    if(!nomes.length)sem.push(c);
+  });});
+  var byTit=function(a,b){return cmp(filmDisplayTitle(a),filmDisplayTitle(b));};
+  var grupos=Object.keys(mapa).map(function(k){
+    var g=mapa[k],nome=Object.keys(g.graf).sort(function(a,b){return g.graf[b]-g.graf[a]||cmp(a,b);})[0];
+    g.codes.sort(byTit);return{nome:nome,codes:g.codes};
+  }).sort(function(a,b){return b.codes.length-a.codes.length||cmp(a.nome,b.nome);});
+  sem.sort(byTit);
+  return{cfg:cfg,grupos:grupos,sem:sem,multi:grupos.filter(function(g){return g.codes.length>1;}).length};
+}
+function _dashEquipeSub(o){
+  var p=[];
+  if(o.multi)p.push(o.multi+' com mais de um filme');
+  if(o.sem.length)p.push(o.sem.length+' filme'+(o.sem.length===1?'':'s')+' sem '+o.cfg.um);
+  return p.join(' · ');
 }
 function progCountryDisplay(name){
   if(!name)return'';
@@ -34281,7 +34360,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 14/12/2026 às 00:18</span></div>
+<div id="page-footer"><span>última atualização · 14/12/2026 às 00:26</span></div>
 
 </div>
 
@@ -34838,6 +34917,7 @@ function olgaMobileHome(noStack,params){
   pTiles.push(pTile(_mpOrig.cop.codes.length,'coproduções',_mpGr(_mpOrig.cop)));
   pTiles.push(pTile(_mpOrig.est.codes.length,'filmes estrangeiros',_mpGr(_mpOrig.est)));
   if(_mpOrig.sem.codes.length)pTiles.push(pTile(_mpOrig.sem.codes.length,'sem país informado',''));
+  ['dir','dist','prod'].forEach(function(t){var o=_dashEquipeFilmes(_mpSess,t);pTiles.push(pTile(o.grupos.length,o.cfg.varios,_dashEquipeSub(o)));});
   html+=_mobHHead('Programação','programacao','olgaMobileProgramacao()','abrir módulo');
   html+='<div class="mob-stats" style="grid-template-columns:1fr 1fr;">'+pTiles.join('')+'</div>';
 

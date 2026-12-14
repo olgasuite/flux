@@ -8993,6 +8993,20 @@ async function _dashEvCartazEnviar(id,f){
     _dashEvCartazMsg(id,'Erro: '+m,true);
   }finally{delete _dashEvCartazOcup[id];}
 }
+async function _dashEvCartazLink(id){
+  if(!_cartazPodeEvento(id)||_dashEvCartazOcup[id])return;
+  var rec=(window._adminEventosFullCache||[]).find(function(x){return x.id===id;});
+  var atual=rec&&rec.data&&!_cartazUpParse(rec.data.cartaz_up)?(rec.data.cartaz||''):'';
+  var url=prompt('Link da imagem do cartaz (no Google Drive, compartilhe como “Qualquer pessoa com o link”):',atual);
+  if(url===null)return;url=url.trim();
+  if(!url){_dashEvCartazMsg(id,'Link vazio: nada foi alterado.',true);return;}
+  if(!/^https?:\/\//i.test(url)){_dashEvCartazMsg(id,'O link precisa começar com http:// ou https://.',true);return;}
+  if(rec&&rec.data&&rec.data.cartaz===url)return;
+  _dashEvCartazOcup[id]=1;
+  try{_dashEvCartazMsg(id,'gravando…');await _dashEvCartazGravar(id,url,'');_dashEvCartazMsg(id,'');}
+  catch(e){_dashEvCartazMsg(id,'Erro: '+(e&&e.code==='permission-denied'?'sem permissão para mudar o cartaz deste evento.':(e&&e.message||e)),true);}
+  finally{delete _dashEvCartazOcup[id];}
+}
 async function _dashEvCartazRemover(id){
   if(!_cartazPodeEvento(id)||_dashEvCartazOcup[id])return;
   if(!confirm('Remover o cartaz deste evento?'))return;
@@ -22985,7 +22999,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 14/12/2026 12:50';
+  var sysUpdate='última atualização do sistema · 14/12/2026 13:03';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -23048,6 +23062,7 @@ function _dashEventosBloco(colBlock){
     var sid=_trafSafe(c.id);
     var acoes=_cartazPodeEvento(c.id)
       ?'<div class="dash-ev-acoes"><button class="print-btn" type="button" title="Enviar um arquivo de imagem (JPEG, PNG ou WebP, até 6 MB)" onclick="_dashEvCartazEscolher(\''+sid+'\')">↑ '+(ct?'Trocar cartaz':'Enviar cartaz')+'</button>'
+        +'<button class="print-btn" type="button" title="Usar o link de uma imagem (site, Drive…)" onclick="_dashEvCartazLink(\''+sid+'\')">🔗 Link</button>'
         +(ct?'<button class="print-btn danger" type="button" title="Remover o cartaz" onclick="_dashEvCartazRemover(\''+sid+'\')">×</button>':'')
         +'<span class="dash-ev-msg" data-ev="'+esc(c.id)+'"></span></div>'
       :'';
@@ -34806,7 +34821,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 14/12/2026 12:50</span></div>
+<div id="page-footer"><span>última atualização · 14/12/2026 13:03</span></div>
 
 </div>
 

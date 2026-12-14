@@ -1209,6 +1209,12 @@ select:disabled{opacity:0.35;cursor:not-allowed;}
 .prog-sub-header{display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--surface2);border-bottom:1px solid var(--border);}
 .prog-sub-name{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:0.08em;color:var(--text);}
 .prog-sub-count{font-family:var(--mono);font-size:9px;color:var(--text-muted);margin-left:auto;}
+.prog-sub-pills{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 4px;}
+.prog-sub-pills-lbl{font-family:var(--mono);font-size:9px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--text-muted);margin-right:4px;}
+.prog-sub-pill{font-family:var(--mono);font-size:10px;padding:4px 10px;border:1px solid var(--border2);border-radius:2px;background:transparent;color:var(--text-dim);cursor:pointer;}
+.prog-sub-pill:hover{border-color:var(--accent);color:var(--accent);}
+.prog-sub-pill.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent);}
+.prog-sub-pill-n{opacity:.65;margin-left:2px;}
 .prog-sub-actions{display:flex;gap:2px;flex-shrink:0;}
 .prog-sub-desc{font-family:var(--sans);font-size:11px;color:var(--text-muted);padding:8px 14px;border-bottom:1px solid var(--border);line-height:1.5;}
 .prog-sess-row{display:flex;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid var(--border);cursor:pointer;transition:background 0.12s;}
@@ -8766,7 +8772,7 @@ function switchMode(mode,noPush){
   // reset catalogo search state when leaving the module
   if(currentMode==='catalogo'&&mode!=='catalogo'&&!_browserNav){_catResetState();}
   // reset programacao filters and batch whenever entering the module from outside
-  if(mode==='programacao'&&currentMode!=='programacao'){_progFiltroTitulo='';_progFiltroComplexo='';_progFiltroCinema='';_progFiltroData='';_progBatchSelected.clear();_progBatchMode=false;_progBatchBumpers=[];}
+  if(mode==='programacao'&&currentMode!=='programacao'){_progFiltroTitulo='';_progFiltroComplexo='';_progFiltroCinema='';_progFiltroData='';_progFiltroSub='';_progBatchSelected.clear();_progBatchMode=false;_progBatchBumpers=[];}
   document.getElementById('landing').style.display='none';
   document.getElementById('app').style.display='block';
   ['projecao','ficha','grade','grade2','sessoes','busca','vinhetas','ingest','cinemas','kdm','dash','receptivo','bilheteria','equipe','catalogo','triagem','programacao','paralelas','revista','legendagem','trafego','printtraffic','downloads'].forEach(function(m){
@@ -22656,7 +22662,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 14/12/2026 às 00:26';
+  var sysUpdate='última atualização do sistema · 14/12/2026 às 01:09';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -24177,19 +24183,19 @@ async function _showsPanelDelete(id){
 }
 var _progSessaoConvidadosTags=[],_progSessaoEvento='';
 var _progVinTemplates=[];
-var _progFiltroTitulo='',_progFiltroComplexo='',_progFiltroCinema='',_progFiltroData='',_progFiltroShow='';
+var _progFiltroTitulo='',_progFiltroComplexo='',_progFiltroCinema='',_progFiltroData='',_progFiltroShow='',_progFiltroSub=''; // '' = todas, id da submostra, '__sem__' = sem submostra
 var _progBatchSelected=new Set(),_progBatchMode=false,_progBatchBumpers=[];
 
 function buildProgramacaoFilters(){
   buildPills(document.getElementById('headerEventFilters'),eventColors,activeEventsProgramacao,function(){
-    _progFiltroTitulo='';_progFiltroComplexo='';_progFiltroCinema='';_progFiltroData='';_progFiltroShow='';
+    _progFiltroTitulo='';_progFiltroComplexo='';_progFiltroCinema='';_progFiltroData='';_progFiltroSub='';_progFiltroShow='';
     _progView={level:'landing',programId:null,sessaoNome:null};
     _progRender();
   });
 }
 
 function renderProgramacao(){
-  if(!_progSkipReset){_progView={level:'landing',programId:null,sessaoNome:null};_progFiltroTitulo='';_progFiltroComplexo='';_progFiltroCinema='';_progFiltroData='';_progFiltroShow='';_progBatchSelected.clear();_progBatchMode=false;_progBatchBumpers=[];}
+  if(!_progSkipReset){_progView={level:'landing',programId:null,sessaoNome:null};_progFiltroTitulo='';_progFiltroComplexo='';_progFiltroCinema='';_progFiltroData='';_progFiltroSub='';_progFiltroShow='';_progBatchSelected.clear();_progBatchMode=false;_progBatchBumpers=[];}
   _progSkipReset=false;
   var c=document.getElementById('programacao-container');
   c.innerHTML='<div style="padding:40px;text-align:center;color:var(--text-muted);font-family:var(--mono);font-size:11px;">Carregando…</div>';
@@ -24218,8 +24224,9 @@ function _progRender(){
 }
 function _progBack(){
   _progBatchSelected.clear();_progBatchMode=false;_progBatchBumpers=[];
-  _progFiltroTitulo='';_progFiltroComplexo='';_progFiltroCinema='';_progFiltroData='';_progFiltroShow='';
-  if(_progView.level==='sessao'){_progView.level='program';_progView.sessaoNome=null;_progRender();}
+  var _subVolta=_progFiltroSub; // voltar da sessão para a mostra mantém a submostra escolhida
+  _progFiltroTitulo='';_progFiltroComplexo='';_progFiltroCinema='';_progFiltroData='';_progFiltroSub='';_progFiltroShow='';
+  if(_progView.level==='sessao'){_progFiltroSub=_subVolta;_progView.level='program';_progView.sessaoNome=null;_progRender();}
   else{_progView={level:'landing',programId:null,sessaoNome:null};_progRender();}
 }
 function _progBarEvChange(){
@@ -24233,7 +24240,7 @@ function _progBarMostraChange(){
 }
 function _progGoProgram(id){
   _progBatchSelected.clear();_progBatchMode=false;_progBatchBumpers=[];
-  _progFiltroTitulo='';_progFiltroComplexo='';_progFiltroCinema='';_progFiltroData='';
+  _progFiltroTitulo='';_progFiltroComplexo='';_progFiltroCinema='';_progFiltroData='';_progFiltroSub='';
   _progView={level:'program',programId:id,sessaoNome:null};
   if(!_browserNav){
     var st={olga:'programacao',progLevel:'program',progProgramId:id};
@@ -24379,6 +24386,7 @@ function _progApplyFilters(sessions){
       if(!s.filmes.some(function(c){var f=filmesMap[c],cm=catalogoFilmesMap&&catalogoFilmesMap[c]||{};return _ss(f&&f.titulo).includes(t)||_ss(cm.title_pt).includes(t)||_ss(cm.original_title).includes(t)||_ss(cm.english_title).includes(t)||_ss(cm.system_name).includes(t)||_ss(f&&f.idioma).includes(t)||(cm.director&&cm.director.some(function(d){return _ss(d).includes(t);}));}))return false;
     }
     if(_progFiltroShow&&s.show_id!==_progFiltroShow)return false;
+    if(_progFiltroSub&&(_progFiltroSub==='__sem__'?!!s.subprogram_id:s.subprogram_id!==_progFiltroSub))return false;
     if(_progFiltroComplexo&&_getSalaComplexo(s.cinema)!==_progFiltroComplexo)return false;
     if(_progFiltroCinema&&s.cinema!==_progFiltroCinema)return false;
     if(_progFiltroData){var dk=s.date?s.date.toISOString().slice(0,10):'';if(dk!==_progFiltroData)return false;}
@@ -24677,6 +24685,25 @@ function _progRenderProgram(programId){
   var html='<div class="prog-module-wrap">';
   html+='<div class="prog-prog-title">'+esc(prog.data.name||programId)+'</div>';
   if(prog.data.program_description)html+='<div class="prog-prog-desc">'+esc(prog.data.program_description)+'</div>';
+  // Pílulas das submostras: clicar mostra só aquela, clicar de novo volta a todas. A contagem
+  // respeita os outros filtros (texto, programa, complexo, sala, data), menos o da própria submostra.
+  if(_progFiltroSub&&_progFiltroSub!=='__sem__'&&!subs.some(function(x){return x.id===_progFiltroSub;}))_progFiltroSub='';
+  if(subs.length>1||(subs.length&&sessSemSub.length)){
+    var _subSalvo=_progFiltroSub;_progFiltroSub='';
+    var _nSub=function(arr){return _progApplyFilters(arr).length;};
+    var _pill=function(val,nome,n){
+      var on=_subSalvo===val;
+      return'<button class="prog-sub-pill'+(on?' on':'')+'" aria-pressed="'+on+'" onclick="_progFiltroSub=('+(on?'\'\'':'\''+_trafSafe(val)+'\'')+');_progRender();">'+esc(nome)+' <span class="prog-sub-pill-n">'+n+'</span></button>';
+    };
+    var _pills=subs.map(function(sub){
+      return _pill(sub.id,sub.data.name||sub.id,_nSub(sessoesArr.filter(function(s){return s.subprogram_id===sub.id&&s.evento===ev&&activeEventsProgramacao.has(s.evento);})));
+    });
+    if(sessSemSub.length)_pills.push(_pill('__sem__','sem submostra',_nSub(sessSemSub)));
+    _progFiltroSub=_subSalvo;
+    html+='<div class="prog-sub-pills"><span class="prog-sub-pills-lbl">Submostras</span>'
+      +'<button class="prog-sub-pill'+(_progFiltroSub?'':' on')+'" aria-pressed="'+!_progFiltroSub+'" onclick="_progFiltroSub=\'\';_progRender();">todas</button>'
+      +_pills.join('')+'</div>';
+  }
   // Filter bar
   html+='<div class="prog-filter-bar">';
   html+='<input type="text" placeholder="título, diretor, idioma…" value="'+esc(_progFiltroTitulo)+'" oninput="_progFiltroTitulo=this.value;var _pos=this.selectionStart;_progRender();var _ni=document.querySelector(\'.prog-filter-bar input[type=text]\');if(_ni){_ni.focus();try{_ni.setSelectionRange(_pos,_pos);}catch(e){}}">';
@@ -24701,6 +24728,7 @@ function _progRenderProgram(programId){
   html+='</div>';
   // Subprogram boxes
   subs.forEach(function(sub){
+    if(_progFiltroSub&&_progFiltroSub!==sub.id)return;
     var sessSub=sessoesArr.filter(function(s){return s.subprogram_id===sub.id&&s.evento===ev&&activeEventsProgramacao.has(s.evento);});
     var sessSubF=_progApplyFilters(sessSub);
     var safeSid=sub.id.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
@@ -24717,7 +24745,7 @@ function _progRenderProgram(programId){
   // Sessões sem submostra
   var totalSubs=subs.length;
   var sessSemSubF=_progApplyFilters(sessSemSub);
-  if(sessSemSubF.length||canEdit){
+  if((sessSemSubF.length||canEdit)&&(!_progFiltroSub||_progFiltroSub==='__sem__')){
     html+='<div class="prog-sub-block'+(totalSubs?' prog-sub-block-nosub':'')+'"><div class="prog-sub-header">';
     html+=(totalSubs?'<span class="prog-sub-name" style="opacity:0.55;font-style:italic;">sem submostra</span>':'<span class="prog-sub-name">Sessões</span>');
     html+='<span class="prog-sub-count">'+sessSemSubF.length+' '+(sessSemSubF.length===1?'sessão':'sessões')+'</span>';
@@ -31637,7 +31665,9 @@ window.addEventListener('popstate',function(e){
       rebuildPillsForMode('programacao');
     }
     var lvl=e.state&&e.state.progLevel;
-    _progFiltroTitulo='';_progFiltroComplexo='';_progFiltroCinema='';_progFiltroData='';
+    // sessão → a mesma mostra (voltar do navegador) mantém a submostra escolhida
+    var _subVoltaNav=(_progView.level==='sessao'&&lvl==='program'&&_progView.programId===((e.state&&e.state.progProgramId)||null))?_progFiltroSub:'';
+    _progFiltroTitulo='';_progFiltroComplexo='';_progFiltroCinema='';_progFiltroData='';_progFiltroSub=_subVoltaNav;
     _progBatchSelected.clear();_progBatchMode=false;_progBatchBumpers=[];
     _progView={
       level:lvl||'landing',
@@ -34360,7 +34390,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 14/12/2026 às 00:26</span></div>
+<div id="page-footer"><span>última atualização · 14/12/2026 às 01:09</span></div>
 
 </div>
 

@@ -442,6 +442,14 @@ select:disabled{opacity:0.3;cursor:not-allowed;}
 .prog-country-flag{font-size:13px;margin-right:2px;}
 .prog-country-name{font-family:var(--mono);font-size:9px;font-weight:500;color:var(--text-muted);}
 .prog-country-plain{font-family:var(--mono);font-size:10px;font-weight:500;color:var(--text-dim);}
+html[data-sem-bandeiras] .olga-flags{display:none!important;}
+.olga-desc-col{display:flex;align-items:flex-start;gap:6px;cursor:pointer;}
+.olga-desc-col .olga-desc-seta{flex-shrink:0;font-size:10px;line-height:inherit;color:var(--text-dim);transition:transform .15s;display:inline-block;}
+.olga-desc-col:hover .olga-desc-seta{color:var(--text);}
+.olga-desc-col.aberto .olga-desc-seta{transform:rotate(90deg);}
+.olga-desc-col .olga-desc-txt{flex:1;min-width:0;white-space:pre-line;}
+.olga-desc-col.fechado .olga-desc-txt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.theme-toggle.bandeiras-off{opacity:.55;text-decoration:line-through;}
 .olga-flags{display:inline-flex;align-items:center;gap:3px;margin-left:6px;vertical-align:middle;white-space:nowrap;}
 .olga-flags-lg{gap:5px;margin-left:10px;}
 .olga-flag{display:inline-block;width:16px;height:12px;border-radius:1px;box-shadow:0 0 0 1px rgba(0,0,0,0.18);object-fit:cover;}
@@ -7108,6 +7116,7 @@ window.addEventListener('DOMContentLoaded',function(){
   <button class="logo" onclick="goHome()" title="Página inicial">OLGA · Flux</button>
   <input type="file" id="fileInput" accept=".xlsx,.xls" style="display:none">
   <div id="headerEventFilters"></div>
+  <button class="theme-toggle" id="bandeirasToggle" onclick="toggleBandeiras()" style="display:none" title="Mostrar/ocultar as bandeiras dos países neste módulo">Bandeiras</button>
   <button class="theme-toggle" id="themeToggle" onclick="toggleTheme()" title="Alternar esquema de cores">Tema</button>
   <div class="zoom-controls">
     <button class="zoom-btn" onclick="changeZoom(-1)" title="Diminuir zoom">−</button>
@@ -8717,11 +8726,39 @@ function _olgaLoadPlanilha(buffer,filename){
 }
 window._olgaLoadPlanilha=_olgaLoadPlanilha;
 
+// Bandeiras por módulo: a escolha vale para o módulo inteiro e fica guardada neste navegador.
+var _semBand={};try{_semBand=JSON.parse(localStorage.getItem('olgaSemBandeiras')||'{}')||{};}catch(e){_semBand={};}
+function _bandeirasAplicar(){
+  var m=currentMode,off=!!(m&&_semBand[m]);
+  if(off)document.documentElement.setAttribute('data-sem-bandeiras','');else document.documentElement.removeAttribute('data-sem-bandeiras');
+  var b=document.getElementById('bandeirasToggle');
+  if(b){b.style.display=m?'':'none';b.classList.toggle('bandeiras-off',off);b.title=off?'Bandeiras ocultas neste módulo: clique para mostrar':'Clique para ocultar as bandeiras dos países neste módulo';}
+}
+function toggleBandeiras(){
+  if(!currentMode)return;
+  if(_semBand[currentMode])delete _semBand[currentMode];else _semBand[currentMode]=true;
+  try{localStorage.setItem('olgaSemBandeiras',JSON.stringify(_semBand));}catch(e){}
+  _bandeirasAplicar();
+}
+// Texto curatorial recolhível: uma linha visível + setinha para expandir.
+var _descAberta=new Set();
+function _descColHtml(cls,txt,key){
+  if(!txt)return'';
+  if(String(txt).length<=110&&!/\n/.test(txt))return'<div class="'+cls+'">'+esc(txt)+'</div>';
+  var ab=_descAberta.has(key);
+  return'<div class="'+cls+' olga-desc-col '+(ab?'aberto':'fechado')+'" data-k="'+esc(key)+'" onclick="_descColToggle(this)" title="'+(ab?'Recolher':'Expandir')+' o texto"><span class="olga-desc-seta">▸</span><span class="olga-desc-txt">'+esc(txt)+'</span></div>';
+}
+function _descColToggle(el){
+  try{var sel=window.getSelection();if(sel&&String(sel).length&&el.contains(sel.anchorNode))return;}catch(e){}
+  var k=el.getAttribute('data-k'),ab=!el.classList.contains('aberto');
+  if(ab)_descAberta.add(k);else _descAberta.delete(k);
+  el.classList.toggle('aberto',ab);el.classList.toggle('fechado',!ab);el.title=(ab?'Recolher':'Expandir')+' o texto';
+}
 function goHome(){
   if(currentMode){
     var _src=activeEventsForMode(currentMode);
     if(_src&&_src!==activeEventsLanding){activeEventsLanding.clear();_src.forEach(function(e){activeEventsLanding.add(e);});}
-    currentMode=null;
+    currentMode=null;_bandeirasAplicar();
     ['projecao','ficha','grade','grade2','sessoes','busca','vinhetas','ingest','cinemas','kdm','dash','receptivo','bilheteria','equipe','catalogo','triagem','programacao','paralelas','revista','legendagem','trafego','printtraffic','downloads'].forEach(function(m){
       var cap=m==='grade2'?'Grade2':m==='projecao'?'Projecao':m==='sessoes'?'Sessoes':m==='vinhetas'?'Vinhetas':m==='programacao'?'Programacao':m==='kdm'?'KDM':m==='triagem'?'Triagem':m.charAt(0).toUpperCase()+m.slice(1);
       document.getElementById('tab'+cap).classList.remove('active');
@@ -8764,7 +8801,7 @@ function switchMode(mode,noPush){
       _gradeSelMode[currentMode]=false;_gradeSelSessions[currentMode].clear();
     }
   }
-  currentMode=mode;
+  currentMode=mode;_bandeirasAplicar();
   if(mode==='dash'&&!_browserNav)_dashRecolherTudo();
   if(!noPush&&!_browserNav)history.pushState({olga:mode},'');
   // always collapse the busca filter panel when leaving busca
@@ -22662,7 +22699,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 14/12/2026 às 01:09';
+  var sysUpdate='última atualização do sistema · 14/12/2026 01:20';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -24684,7 +24721,7 @@ function _progRenderProgram(programId){
   }
   var html='<div class="prog-module-wrap">';
   html+='<div class="prog-prog-title">'+esc(prog.data.name||programId)+'</div>';
-  if(prog.data.program_description)html+='<div class="prog-prog-desc">'+esc(prog.data.program_description)+'</div>';
+  if(prog.data.program_description)html+=_descColHtml('prog-prog-desc',prog.data.program_description,'p:'+programId);
   // Pílulas das submostras: clicar mostra só aquela, clicar de novo volta a todas. A contagem
   // respeita os outros filtros (texto, programa, complexo, sala, data), menos o da própria submostra.
   if(_progFiltroSub&&_progFiltroSub!=='__sem__'&&!subs.some(function(x){return x.id===_progFiltroSub;}))_progFiltroSub='';
@@ -24738,7 +24775,7 @@ function _progRenderProgram(programId){
     html+='<div class="prog-sub-block"><div class="prog-sub-header"><span class="prog-sub-name">'+esc(sub.data.name||sub.id)+'</span>'+_subFlags+'<span class="prog-sub-count">'+sessSubF.length+' '+(sessSubF.length===1?'sessão':'sessões')+'</span>';
     if(canEdit&&!vinOnly){html+='<div class="prog-sub-actions"><button class="prog-btn-icon" title="Editar" onclick="openProgSubprogramModal(\''+safeSid+'\',\''+safePid+'\')">✎</button><button class="prog-btn-icon" title="Duplicar" onclick="duplicateSubprogram(\''+safeSid+'\')">⧉</button><button class="prog-btn-icon prog-btn-del" title="Excluir" onclick="deleteSubprogram(\''+safeSid+'\',\''+esc(sub.data.name||sub.id)+'\')">×</button><button class="prog-btn-icon" title="Adicionar sessão" onclick="openProgSessaoModal(null,\''+safePid+'\',\''+safeSid+'\')">＋</button></div>';}
     html+='</div>';
-    if(sub.data.subprogram_description)html+='<div class="prog-sub-desc">'+esc(sub.data.subprogram_description)+'</div>';
+    if(sub.data.subprogram_description)html+=_descColHtml('prog-sub-desc',sub.data.subprogram_description,'s:'+sub.id);
     html+=_progRenderSessionsGrouped(sessSubF,programId,canEdit,vinOnly);
     html+='</div>';
   });
@@ -34390,7 +34427,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 14/12/2026 às 01:09</span></div>
+<div id="page-footer"><span>última atualização · 14/12/2026 01:20</span></div>
 
 </div>
 

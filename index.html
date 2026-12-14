@@ -449,7 +449,6 @@ html[data-sem-bandeiras] .olga-flags{display:none!important;}
 .olga-desc-col.aberto .olga-desc-seta{transform:rotate(90deg);}
 .olga-desc-col .olga-desc-txt{flex:1;min-width:0;white-space:pre-line;}
 .olga-desc-col.fechado .olga-desc-txt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.bandeiras-btn{margin-left:auto;}
 .bandeiras-btn.bandeiras-off{opacity:.55;text-decoration:line-through;}
 .olga-flags{display:inline-flex;align-items:center;gap:3px;margin-left:6px;vertical-align:middle;white-space:nowrap;}
 .olga-flags-lg{gap:5px;margin-left:10px;}
@@ -8728,18 +8727,37 @@ window._olgaLoadPlanilha=_olgaLoadPlanilha;
 
 // Bandeiras por módulo: a escolha vale para o módulo inteiro e fica guardada neste navegador.
 var _semBand={};try{_semBand=JSON.parse(localStorage.getItem('olgaSemBandeiras')||'{}')||{};}catch(e){_semBand={};}
-// Módulos com bandeiras: o botão fica na barra do próprio módulo (mode-bar), no fim.
+// Módulos com bandeiras: o botão fica na barra do próprio módulo, junto dos outros botões e com a
+// mesma classe deles, e só aparece quando a tela do módulo tem bandeiras de fato (.olga-flags).
 var _BAND_BARRAS={programacao:'barProgramacao',catalogo:'barCatalogo',triagem:'barTriagem',busca:'barBusca',dash:'barDash'};
 function _bandeirasAplicar(){
   var m=currentMode,off=!!(m&&_semBand[m]);
-  if(off)document.documentElement.setAttribute('data-sem-bandeiras','');else document.documentElement.removeAttribute('data-sem-bandeiras');
-  var bid=m&&_BAND_BARRAS[m],bar=bid&&document.getElementById(bid);
-  if(!bar)return;
-  var b=bar.querySelector('.bandeiras-btn');
-  if(!b){b=document.createElement('button');b.type='button';b.className='print-btn bandeiras-btn';b.textContent='Bandeiras';b.onclick=toggleBandeiras;bar.appendChild(b);}
-  b.classList.toggle('bandeiras-off',off);
-  b.title=off?'Bandeiras ocultas neste módulo: clique para mostrar':'Clique para ocultar as bandeiras dos países neste módulo';
+  var temAttr=document.documentElement.hasAttribute('data-sem-bandeiras');
+  if(off&&!temAttr)document.documentElement.setAttribute('data-sem-bandeiras','');else if(!off&&temAttr)document.documentElement.removeAttribute('data-sem-bandeiras');
+  _bandeirasSync();
 }
+function _bandeirasSync(){
+  var m=currentMode,bid=m&&_BAND_BARRAS[m],bar=bid&&document.getElementById(bid);
+  document.querySelectorAll('.bandeiras-btn').forEach(function(x){if(!bar||!bar.contains(x))x.remove();});
+  if(!bar)return;
+  var pan=document.getElementById(m+'-panel');
+  var tem=!!(pan&&pan.querySelector('.olga-flags'));
+  var b=bar.querySelector('.bandeiras-btn');
+  if(!tem){if(b)b.remove();return;}
+  // onde pôr: junto dos botões de ação da página (Programação › mostra), senão no fim da barra
+  var alvo=bar.querySelector('.prog-header-actions')||bar.querySelector('#progBarDynamic')||bar;
+  var irmaos=Array.prototype.filter.call(alvo.children,function(x){return x.tagName==='BUTTON'&&!x.classList.contains('bandeiras-btn')&&!/back-btn/.test(x.className);});
+  var ref=irmaos.filter(function(x){return /ghost/.test(x.className);})[0]||irmaos[irmaos.length-1];
+  var cls=(ref?ref.className.replace(/\bbandeiras-[a-z]+\b/g,'').trim():'print-btn')+' bandeiras-btn';
+  if(!b||b.parentNode!==alvo){if(b)b.remove();b=document.createElement('button');b.type='button';b.textContent='Bandeiras';b.onclick=toggleBandeiras;alvo.appendChild(b);}
+  var off=!!_semBand[m];
+  var cFinal=cls+(off?' bandeiras-off':'');
+  if(b.className!==cFinal)b.className=cFinal;
+  var t=off?'Bandeiras ocultas neste módulo: clique para mostrar':'Clique para ocultar as bandeiras dos países neste módulo';
+  if(b.title!==t)b.title=t;
+}
+// As telas são redesenhadas o tempo todo: reavalia (com folga) depois de cada mudança no DOM.
+(function(){var _t=null;try{new MutationObserver(function(){if(_t)return;_t=setTimeout(function(){_t=null;try{_bandeirasSync();}catch(e){}},120);}).observe(document.documentElement,{childList:true,subtree:true});}catch(e){}})();
 function toggleBandeiras(){
   if(!currentMode)return;
   if(_semBand[currentMode])delete _semBand[currentMode];else _semBand[currentMode]=true;
@@ -22705,7 +22723,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 14/12/2026 01:27';
+  var sysUpdate='última atualização do sistema · 14/12/2026 01:31';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -34433,7 +34451,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 14/12/2026 01:27</span></div>
+<div id="page-footer"><span>última atualização · 14/12/2026 01:31</span></div>
 
 </div>
 

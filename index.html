@@ -463,6 +463,21 @@ html[data-sem-bandeiras] .olga-flags{display:none!important;}
 .cartaz-janela-msg{font-family:var(--mono);font-size:10px;color:var(--text-muted);margin-right:auto;}
 .cartaz-janela-msg.erro{color:var(--warn);}
 .cartaz-campo{display:flex;gap:12px;align-items:flex-start;}
+/* Dashboard › Eventos: cards com cartaz, rolagem lateral */
+.dash-ev-row{display:flex;gap:16px;overflow-x:auto;padding:4px 2px 12px;scroll-snap-type:x proximity;}
+.dash-ev-card{flex:0 0 220px;scroll-snap-align:start;display:flex;flex-direction:column;border:1px solid var(--border);background:var(--surface);}
+.dash-ev-capa{display:block;width:100%;aspect-ratio:2/3;padding:0;border:none;border-bottom:1px solid var(--border);background:var(--surface2);cursor:zoom-in;overflow:hidden;}
+.dash-ev-capa img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .2s;}
+.dash-ev-capa:hover img{transform:scale(1.03);}
+.dash-ev-sem{cursor:default;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:14px;text-align:center;font-family:var(--sans);font-size:15px;font-weight:600;line-height:1.3;}
+.dash-ev-sem small{font-family:var(--mono);font-size:9px;font-weight:400;opacity:.7;}
+.dash-ev-info{padding:10px 12px 12px;display:flex;flex-direction:column;gap:6px;}
+.dash-ev-nome{font-family:var(--sans);font-size:13px;font-weight:600;color:var(--text);line-height:1.3;}
+.dash-ev-linha{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-family:var(--mono);font-size:10px;color:var(--text-dim);}
+.dash-ev-cod{padding:1px 6px;border-radius:3px;font-size:9px;font-weight:600;}
+.dash-ev-nums{display:flex;flex-wrap:wrap;gap:4px 10px;font-family:var(--mono);font-size:10px;color:var(--text-muted);}
+.dash-ev-nums b{color:var(--text);font-weight:600;}
+.dash-ev-texto{font-family:var(--sans);font-size:11px;color:var(--text-muted);line-height:1.5;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;}
 .cartaz-campo-img{width:72px;height:auto;display:block;border:1px solid var(--border);cursor:zoom-in;flex:none;}
 .cartaz-campo-vazio{width:72px;aspect-ratio:2/3;display:flex;align-items:center;justify-content:center;text-align:center;border:1px dashed var(--border);color:var(--text-muted);font-family:var(--mono);font-size:9px;flex:none;}
 .cartaz-campo-dir{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;}
@@ -8187,7 +8202,7 @@ function _dashSessListGroupedBySub(sess,subs){
 }
 var dashKdmCinemaFilter='',dashKdmStatusSelected=null;
 var dashLegStatusSelected=null;
-var _dashBlocksOpen={global:false,bilheteria:false,days:false,selecao:false,programacao:false,controle:false,kdm:false,legendagem:false,trafego:false};
+var _dashBlocksOpen={eventos:false,global:false,bilheteria:false,days:false,selecao:false,programacao:false,controle:false,kdm:false,legendagem:false,trafego:false};
 // Dashboard sempre abre com todos os blocos recolhidos (bloco só abre se estiver marcado true);
 // pelo voltar do navegador (_browserNav) volta como estava (07/12/2026)
 function _dashRecolherTudo(){
@@ -8820,6 +8835,7 @@ function _cartazDoc(tipo,id){
   if(tipo==='p'){var p=(_progData.programs||[]).find(function(x){return x.id===id;});return p?{d:p.data,titulo:p.data.name||id}:null;}
   if(tipo==='s'){var u=(_progData.subprograms||[]).find(function(x){return x.id===id;});return u?{d:u.data,titulo:u.data.name||id}:null;}
   if(tipo==='f'&&_cartazForm)return{d:_cartazForm,titulo:'pré-visualização'};
+  if(tipo==='e'){var e=(window._adminEventosFullCache||[]).find(function(x){return x.id===id||(x.data&&x.data.nome===id);});return e?{d:e.data,titulo:e.data.nome_exibicao||e.data.nome||e.id}:null;}
   var x=sessoesMap[id];return x?{d:x,titulo:x.name||x.nome}:null;
 }
 function _cartazLinkHtml(tipo,id){
@@ -8875,7 +8891,7 @@ async function _cartazCopiarLink(){
 var _cartazForm=null;
 function _cartazCampoInit(tipo,ev,d){
   _cartazForm={tipo:tipo,ev:ev||'',cartaz:(d&&d.cartaz)||'',cartaz_up:(d&&d.cartaz_up)||'',ini:{cartaz:(d&&d.cartaz)||'',cartaz_up:(d&&d.cartaz_up)||''},novos:[]};
-  ['p','s','x'].forEach(function(t){if(t!==tipo){var o=document.getElementById('cartazCampo_'+t);if(o)o.innerHTML='';}});
+  ['p','s','x','e'].forEach(function(t){if(t!==tipo){var o=document.getElementById('cartazCampo_'+t);if(o)o.innerHTML='';}});
   _cartazCampoRender();
 }
 function _cartazCampoRender(msg,erro){
@@ -8898,11 +8914,12 @@ function _cartazCampoMsg(t,erro){var F=_cartazForm;var el=F&&document.getElement
 async function _cartazEnviar(f){
   var F=_cartazForm;if(!F||!f)return;
   if(!window._olgaStorage){_cartazCampoMsg('Armazenamento indisponível. Recarregue a página.',true);return;}
-  if(!F.ev){_cartazCampoMsg('Sem evento definido: não dá para enviar o arquivo.',true);return;}
+  if(!F.ev&&F.tipo==='e')F.ev=((document.getElementById('eventoCodigo')||{}).value||'').trim();
+  if(!F.ev){_cartazCampoMsg(F.tipo==='e'?'Preencha o código do evento antes de enviar o cartaz.':'Sem evento definido: não dá para enviar o arquivo.',true);return;}
   if(!/^image\/(jpeg|png|webp)$/.test(f.type)){_cartazCampoMsg('Use JPEG, PNG ou WebP.',true);return;}
   if(f.size>_CAT_IMG_MAX){_cartazCampoMsg(f.name+' tem '+_catImgMB(f.size)+'; o limite é 6 MB.',true);return;}
   var pasta=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-  var base='programacao/'+F.ev+'/'+({p:'mostras',s:'submostras',x:'sessoes'}[F.tipo])+'/'+pasta;
+  var base='programacao/'+F.ev+'/'+({p:'mostras',s:'submostras',x:'sessoes',e:'eventos'}[F.tipo])+'/'+pasta;
   var ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[f.type];
   var up={base:base,ext:ext},feitos=[];
   try{
@@ -8926,12 +8943,21 @@ async function _cartazEnviar(f){
   _cartazCampoSet(up.med,JSON.stringify(up));
 }
 // algum doc (mostra, submostra, sessão) ainda usa os arquivos desta pasta?
-// skipTipo/skipId: o doc recém-gravado (a cópia local pode ainda não ter o valor novo)
-function _cartazEmUso(base,skipTipo,skipId){
+// skip = {'p:<id>':1, 'x:<nome>':1, …}: docs recém-gravados ou excluídos (a cópia local pode estar atrasada)
+function _cartazEmUso(base,skip){
+  skip=skip||{};
   function usa(d){var u=d&&_cartazUpParse(d.cartaz_up);return!!(u&&u.base===base&&d.cartaz===u.med);}
-  return(_progData.programs||[]).some(function(x){return!(skipTipo==='p'&&x.id===skipId)&&usa(x.data);})
-    ||(_progData.subprograms||[]).some(function(x){return!(skipTipo==='s'&&x.id===skipId)&&usa(x.data);})
-    ||(sessoesArr||[]).some(function(x){return!(skipTipo==='x'&&x.nome===skipId)&&usa(x);});
+  return(_progData.programs||[]).some(function(x){return!skip['p:'+x.id]&&usa(x.data);})
+    ||(_progData.subprograms||[]).some(function(x){return!skip['s:'+x.id]&&usa(x.data);})
+    ||(sessoesArr||[]).some(function(x){return!skip['x:'+x.nome]&&usa(x);})
+    ||(window._adminEventosFullCache||[]).some(function(x){return!skip['e:'+x.id]&&usa(x.data);});
+}
+// exclusão: apaga do Storage os cartazes enviados destes docs [{tipo,id,d}] que nenhum outro doc usa
+function _cartazLiberar(itens){
+  var skip={},bases={};
+  (itens||[]).forEach(function(i){skip[i.tipo+':'+i.id]=1;});
+  (itens||[]).forEach(function(i){var u=i.d&&_cartazUpParse(i.d.cartaz_up);if(u&&u.base&&i.d.cartaz===u.med)bases[u.base]=u;});
+  Object.keys(bases).forEach(function(b){if(!_cartazEmUso(b,skip))_cartazApagarUp(bases[b]);});
 }
 function _cartazApagarUp(up){
   if(!up||!up.base||!window._olgaStorage)return;
@@ -8943,7 +8969,8 @@ function _cartazCampoConfirmar(id){
   var F=_cartazForm;if(!F)return;_cartazForm=null;
   var fica=_cartazUpParse(F.cartaz_up),ficaBase=fica&&F.cartaz===fica.med?fica.base:'';
   var cand=F.novos.slice(),ini=_cartazUpParse(F.ini.cartaz_up);if(ini)cand.push(ini);
-  cand.forEach(function(up){if(up&&up.base&&up.base!==ficaBase&&!_cartazEmUso(up.base,F.tipo,id))_cartazApagarUp(up);});
+  var sk={};sk[F.tipo+':'+id]=1;
+  cand.forEach(function(up){if(up&&up.base&&up.base!==ficaBase&&!_cartazEmUso(up.base,sk))_cartazApagarUp(up);});
 }
 // formulário fechado sem salvar: apaga os arquivos enviados nele
 function _cartazCampoDescartar(){
@@ -10688,6 +10715,7 @@ async function _apDelete(){
       if(docId!==ex.nome)await window._olgaRegistry.unregister('sessoes',docId);
     }
     window._logFirestoreEdit&&window._logFirestoreEdit('delete',ex.nome,{},'programacao','sessoes');
+    _cartazLiberar([{tipo:'x',id:ex.nome,d:ex}]);
     closeApModal();
     await window._olgaSessoes.reload();
     renderParalelas();
@@ -11066,6 +11094,7 @@ function deleteSessoesBatch(){
       try{await window._olgaSessoes.remove(sid);if(window._olgaRegistry)await window._olgaRegistry.register('sessoes',sid);}
       catch(e){errs.push(sel[i].nome+': '+e.message);}
     }
+    _cartazLiberar(sel.map(function(x){return{tipo:'x',id:x.nome,d:x};}));
     _sessoesBatchSelected.clear();
     _sessoesBatchToggleMode(false);
     if(window._olgaLoadFirestore)await window._olgaLoadFirestore();
@@ -22447,7 +22476,7 @@ function renderDash(){
   if(dashStatSelected&&dashStatSelected.scope==='global'){
     globalBody+=renderStatDetail(dashStatSelected.key,'global',allEvSessoes,gs);
   }
-  var html=colBlock('global','Números do evento',globalBody);
+  var html=_dashEventosBloco(colBlock)+colBlock('global','Números do evento',globalBody);
 
   // ── BLOCO: Bilheteria ─────────────────────────────────────────────
   if(!window._olgaHasRestricao('dashboard.bilheteria')){
@@ -22896,7 +22925,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 14/12/2026 10:31';
+  var sysUpdate='última atualização do sistema · 14/12/2026 10:47';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -22928,6 +22957,45 @@ function selectDashStat(key,scope){
   renderDash();
 }
 
+// Bloco "Eventos" do Dashboard: um card por evento ativo, com o cartaz (clique amplia)
+// e as informações do evento embaixo; rolagem lateral.
+function _dashEventosBloco(colBlock){
+  var evs=Array.from(activeEventsDash||[]);if(!evs.length)return'';
+  var full=window._adminEventosFullCache||[];
+  function fmtD(v){var m=String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[3]+'/'+m[2]+'/'+m[1]:'';}
+  var cards=evs.map(function(ev){
+    var rec=full.find(function(e){return e.id===ev||(e.data&&e.data.nome===ev);});
+    var d=(rec&&rec.data)||{},id=rec?rec.id:ev;
+    return{ev:ev,id:id,d:d,ini:d.data_inicio||''};
+  }).sort(function(a,b){return(b.ini||'').localeCompare(a.ini||'')||a.ev.localeCompare(b.ev,'pt-BR');});
+  var body='<div class="dash-ev-row">'+cards.map(function(c){
+    var d=c.d,ev=c.ev,cor=eventColors[ev]||{bg:'var(--surface2)',text:'var(--text-dim)'};
+    var nome=d.nome_exibicao||d.nome||ev;
+    var ct=_cartazDe(d);
+    var sess=(sessoesArr||[]).filter(function(s){return s.evento===ev;});
+    var sessF=sess.filter(function(s){return!_sessaoEParalela(s);});
+    var filmes=new Set(),salas=new Set();
+    sessF.forEach(function(s){(s.filmes||[]).forEach(function(f){filmes.add(f);});if(s.cinema)salas.add(s.cinema);});
+    var mostras=((_progData&&_progData.programs)||[]).filter(function(p){return p.data&&p.data.event_id===ev&&!p.data.auto;}).length;
+    var ini=fmtD(d.data_inicio),fim=fmtD(d.data_fim);
+    var datas=ini&&fim?(ini===fim?ini:ini.slice(0,5)+(ini.slice(6)!==fim.slice(6)?'/'+ini.slice(6):'')+' a '+fim):(ini||fim);
+    var nums=[[mostras,'mostra','mostras'],[sessF.length,'sessão','sessões'],[filmes.size,'filme','filmes'],[salas.size,'sala','salas']]
+      .filter(function(n){return n[0];}).map(function(n){return'<span><b>'+n[0]+'</b> '+(n[0]===1?n[1]:n[2])+'</span>';}).join('');
+    var acesso=d.tipo_acesso==='gratuito'?'Gratuito':d.tipo_acesso==='pago'?'Pago':'';
+    var capa=ct
+      ?'<button class="dash-ev-capa" title="Ampliar o cartaz" onclick="_cartazAbrir(\'e\',\''+_trafSafe(c.id)+'\')"><img src="'+esc(ct.thumb)+'" alt="Cartaz '+esc(nome)+'" loading="lazy" referrerpolicy="no-referrer"></button>'
+      :'<div class="dash-ev-capa dash-ev-sem" style="background:'+cor.bg+';color:'+cor.text+';"><span>'+esc(nome)+'</span><small>sem cartaz</small></div>';
+    return'<div class="dash-ev-card">'+capa
+      +'<div class="dash-ev-info">'
+      +'<div class="dash-ev-nome">'+esc(nome)+'</div>'
+      +'<div class="dash-ev-linha"><span class="dash-ev-cod" style="background:'+cor.bg+';color:'+cor.text+';">'+esc(ev)+'</span>'+(datas?'<span>'+esc(datas)+'</span>':'')+'</div>'
+      +((d.estados&&d.estados.length)||acesso?'<div class="dash-ev-linha">'+(d.estados&&d.estados.length?'<span>'+esc(d.estados.join(' · '))+'</span>':'')+(acesso?'<span>'+acesso+'</span>':'')+'</div>':'')
+      +(nums?'<div class="dash-ev-nums">'+nums+'</div>':'')
+      +(d.texto_curatorial?'<div class="dash-ev-texto" title="'+esc(d.texto_curatorial)+'">'+esc(d.texto_curatorial)+'</div>':'')
+      +'</div></div>';
+  }).join('')+'</div>';
+  return colBlock('eventos','Eventos <span class="dash-days-badge">'+cards.length+'</span>',body,'dash-collapse-block-eventos');
+}
 function toggleDashBlock(key){
   _dashBlocksOpen[key]=!(_dashBlocksOpen[key]===true);
   renderDash();
@@ -25322,7 +25390,9 @@ async function deleteProgram(id,label){
       var sid=sess[i]._docId||sess[i].nome;
       try{await window._olgaSessoes.remove(sid);if(window._olgaRegistry)await window._olgaRegistry.register('sessoes',sid);}catch(e){}
     }
+    var _cLib=[{tipo:'p',id:id,d:(_progData.programs.find(function(x){return x.id===id;})||{}).data}].concat(sess.map(function(x){return{tipo:'x',id:x.nome,d:x};}));
     _progData.programs=_progData.programs.filter(function(x){return x.id!==id;});
+    _cartazLiberar(_cLib);
     if(sess.length&&window._olgaLoadFirestore)await window._olgaLoadFirestore();
     _progRender();
   }catch(e){alert('Erro: '+e.message);}
@@ -25474,7 +25544,9 @@ async function deleteSubprogram(id,label){
     for(var i=0;i<sess.length;i++){
       try{await window._olgaSessoes.saveField(sess[i]._docId||sess[i].nome,{program_id:'',subprogram_id:''});sess[i].program_id='';sess[i].subprogram_id='';}catch(e){}
     }
+    var _cSub=(_progData.subprograms.find(function(x){return x.id===id;})||{}).data;
     _progData.subprograms=_progData.subprograms.filter(function(x){return x.id!==id;});
+    _cartazLiberar([{tipo:'s',id:id,d:_cSub}]);
     _progRender();
   }catch(e){alert('Erro: '+e.message);}
 }
@@ -25923,6 +25995,7 @@ async function deleteProgSessao(nome){
       if(_delSessDocId&&_delSessDocId!==_delSessNome)await window._olgaRegistry.unregister('sessoes',_delSessDocId);
     }
     window._logFirestoreEdit&&window._logFirestoreEdit('delete',nome,{},'programacao','sessoes');
+    _cartazLiberar([{tipo:'x',id:_delSessNome,d:s}]);
     await window._olgaSessoes.reload();
     if(typeof renderCatDetail==='function'&&window._catCode)renderCatDetail();
     _progRender();
@@ -27097,6 +27170,7 @@ function openEventoModal(id){
   _eventoRenderSalas(); // salas filtradas pelos estados marcados
   document.getElementById('eventoTextoCuratorial').value=d.texto_curatorial||'';
   document.getElementById('eventoApoios').value=d.apoios||'';
+  _cartazCampoInit('e',id||'',d);
   // Tipo de acesso (pago/gratuito) — sem default pra não atribuir valor errado a registros antigos
   var _evTipoAcesso=(d.tipo_acesso||'').toLowerCase();
   document.querySelectorAll('input[name="eventoTipoAcesso"]').forEach(function(r){r.checked=(r.value===_evTipoAcesso);});
@@ -27151,7 +27225,7 @@ function _eventoCorSync(skipHex){
   var pv=document.getElementById('eventoCorPreview');
   if(pv){pv.style.background=bg;pv.style.color=txt;}
 }
-function closeEventoModal(){document.getElementById('eventoModal').style.display='none';}
+function closeEventoModal(){_cartazCampoDescartar();document.getElementById('eventoModal').style.display='none';}
 function _eventoGetEstados(){
   var checks=document.querySelectorAll('#eventoEstadosList input[type=checkbox]');
   var arr=[];checks.forEach(function(c){if(c.checked)arr.push(c.value);});return arr;
@@ -27191,6 +27265,8 @@ async function saveEvento(){
     apoios:(document.getElementById('eventoApoios').value||'').trim()
   };
   var prev=_adminEventos&&_adminEventos.find(function(e){return e.id===id;});
+  var _cDados=_cartazCampoDados();
+  if(_cDados&&(_cDados.cartaz||(prev&&prev.data&&prev.data.cartaz))){data.cartaz=_cDados.cartaz;data.cartaz_up=_cDados.cartaz_up;}
   if(_eventoCorAtual&&_eventoCorAtual.bg){
     data.cor={bg:_eventoCorAtual.bg,text:_eventoCorAtual.text||_eventoCorTextoFor(_eventoCorAtual.bg)};
   }
@@ -27257,6 +27333,11 @@ async function saveEvento(){
       window._logFirestoreEdit&&window._logFirestoreEdit('individual',id,{salas_alteradas:_salaChanges.length},'eventos','cinemas');
       if(typeof renderCinemas==='function')renderCinemas();
     }
+    if(data.cartaz!==undefined){
+      var _fe=(window._adminEventosFullCache||[]).find(function(e){return e.id===id;});
+      if(_fe)_fe.data=Object.assign({},_fe.data,{cartaz:data.cartaz,cartaz_up:data.cartaz_up});
+    }
+    _cartazCampoConfirmar(id);
     closeEventoModal();
     _equipeInvalidateRender();
   }catch(e){
@@ -27319,7 +27400,14 @@ async function deleteEvento(id,label){
     if(log){var e=document.createElement('div');e.textContent='✓ '+stageLabel+': '+count;log.appendChild(e);log.scrollTop=log.scrollHeight;}
   }
   try{
+    var _cLibEv=[];
+    var _evRecC=(window._adminEventosFullCache||[]).find(function(e){return e.id===id;});
+    if(_evRecC)_cLibEv.push({tipo:'e',id:id,d:_evRecC.data});
+    ((_progData&&_progData.programs)||[]).forEach(function(p){if((p.data&&p.data.event_id)===id)_cLibEv.push({tipo:'p',id:p.id,d:p.data});});
+    ((_progData&&_progData.subprograms)||[]).forEach(function(p){if((p.data&&p.data.event_id)===id)_cLibEv.push({tipo:'s',id:p.id,d:p.data});});
+    (sessoesArr||[]).forEach(function(x){if((x.evento||'')===id)_cLibEv.push({tipo:'x',id:x.nome,d:x});});
     var result=await window._olgaCascadeDeleteEvento(id,_onStep);
+    try{_cartazLiberar(_cLibEv);}catch(e){console.warn('cartazes do evento:',e);}
     window._logFirestoreEdit&&window._logFirestoreEdit('delete',id,{cascade:result},'eventos','eventos');
     // limpa o evento de toda estrutura em memória pra pills e dropdowns sumirem na hora
     try{delete eventColors[id];}catch(e){}
@@ -34561,6 +34649,7 @@ function _sxcPrint(){
         <label style="font-family:var(--mono);font-size:8px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:var(--text-muted);">Texto curatorial</label>
         <textarea id="eventoTextoCuratorial" rows="6" style="font-family:var(--sans);font-size:12px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:8px 10px;outline:none;resize:vertical;line-height:1.5;" placeholder="Texto de abertura do evento — aparecerá na primeira página da revista, ao lado do título do evento."></textarea>
       </div>
+      <div class="prog-modal-field" id="cartazCampo_e"></div>
       <div style="display:flex;flex-direction:column;gap:4px;">
         <label style="font-family:var(--mono);font-size:8px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:var(--text-muted);">Realização · Patrocínio · Apoio · Edital</label>
         <textarea id="eventoApoios" rows="4" style="font-family:var(--sans);font-size:12px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:8px 10px;outline:none;resize:vertical;line-height:1.5;" placeholder="Anote livremente: realização, patrocínio, apoio, edital etc. do evento."></textarea>
@@ -34644,7 +34733,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 14/12/2026 10:31</span></div>
+<div id="page-footer"><span>última atualização · 14/12/2026 10:47</span></div>
 
 </div>
 

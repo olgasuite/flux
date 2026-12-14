@@ -3955,6 +3955,14 @@ mark{background:rgba(255,186,32,0.28);color:var(--accent);border-radius:2px;padd
 .batch-mode input[type=radio]:checked+label{background:var(--accent);color:var(--on-accent);border-color:var(--accent);}
 .batch-modal-ftr{display:flex;align-items:center;gap:8px;padding:14px 20px;border-top:1px solid var(--border);}
 .batch-progress{font-family:var(--mono);font-size:10px;color:var(--text-muted);flex:1;}
+/* campos de lote: vazio = "mantém o atual" em cinza (estado, não instrução); mexido = destaque + "· vai mudar" */
+.batch-fld select.batch-vazio{color:var(--text-muted)!important;font-style:italic;}
+.batch-fld select.batch-vazio option{color:var(--text);font-style:normal;}
+.batch-fld input::placeholder,.batch-fld textarea::placeholder{font-style:italic;color:var(--text-muted);opacity:.8;}
+.batch-fld.batch-muda select,.batch-fld.batch-muda input:not([type=radio]):not([type=checkbox]),.batch-fld.batch-muda textarea,.batch-fld.batch-muda .cat-tag-input-wrap{border-color:var(--accent)!important;}
+.batch-fld.batch-muda>.batch-fld-label::after,.batch-fld.batch-muda>label::after{content:' · vai mudar';color:var(--accent);text-transform:none;letter-spacing:0;font-weight:600;}
+.batch-resumo{font-family:var(--mono);font-size:10px;color:var(--text-muted);line-height:1.5;}
+.batch-resumo b{color:var(--accent);}
 /* equipe log */
 .log-export-section{margin-top:28px;padding:20px;border:1px solid var(--border);background:var(--surface);}
 .log-export-title{font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:var(--text-muted);margin-bottom:12px;}
@@ -10884,7 +10892,7 @@ async function openSessoesBatchEdit(){
     var _tmplLoads=evs.filter(function(e){return _vinTemplatesCache[e]===undefined;}).map(function(e){return _loadVinTemplates(e);});
     if(_tmplLoads.length)await Promise.all(_tmplLoads);
   }catch(e){}
-  var tmplOpts='<option value="">— não alterar —</option>';
+  var tmplOpts='<option value="">mantém o atual</option>';
   evs.forEach(function(ev){
     (_vinTemplatesCache[ev]||[]).forEach(function(t,i){
       tmplOpts+='<option value="'+esc(ev)+'::'+i+'">'+esc(ev)+' — '+esc(t.name||'Template '+(i+1))+'</option>';
@@ -10892,9 +10900,9 @@ async function openSessoesBatchEdit(){
   });
   // Mostras e submostras disponíveis (filtradas pelos eventos das sessões)
   var allProgs=(_progData&&_progData.programs||[]).filter(function(p){return!p.data.auto&&(!evs.length||evs.indexOf(p.data.event_id)>=0);});
-  var progOpts='<option value="">— não alterar —</option><option value="__none__">— remover (sem mostra) —</option>'+allProgs.map(function(p){return'<option value="'+esc(p.id)+'">'+esc(p.data.name||p.id)+'</option>';}).join('');
+  var progOpts='<option value="">mantém o atual</option><option value="__none__">— remover (sem mostra) —</option>'+allProgs.map(function(p){return'<option value="'+esc(p.id)+'">'+esc(p.data.name||p.id)+'</option>';}).join('');
   var allSubs=(_progData&&_progData.subprograms||[]);
-  var subOpts='<option value="">— não alterar —</option><option value="__none__">— remover (sem submostra) —</option>'+allSubs.map(function(s){return'<option value="'+esc(s.id)+'">'+esc(s.data.name||s.id)+'</option>';}).join('');
+  var subOpts='<option value="">mantém o atual</option><option value="__none__">— remover (sem submostra) —</option>'+allSubs.map(function(s){return'<option value="'+esc(s.id)+'">'+esc(s.data.name||s.id)+'</option>';}).join('');
   // Salas: restringe pela UF dos eventos das sessões selecionadas.
   // Se algum evento não tiver `estados` cadastrado, ou se nenhum estado for derivado,
   // mostra todas as salas (fallback seguro).
@@ -10908,26 +10916,26 @@ async function openSessoesBatchEdit(){
     .filter(function(c){return!ufSet.size||(c.estado&&ufSet.has(c.estado));})
     .map(function(c){return c.sala;}).filter(Boolean).sort();
   var ufLabel=ufSet.size?' · '+Array.from(ufSet).sort().join('/'):'';
-  var salaOpts='<option value="">— não alterar —</option>'+salas.map(function(s){return'<option value="'+esc(s)+'">'+esc(s)+'</option>';}).join('');
-  var simNaoOpts='<option value="">— não alterar —</option><option value="Sim">Sim</option><option value="Não">Não</option>';
-  function fld(label,inp){return'<div style="display:flex;flex-direction:column;gap:4px;"><label style="font-family:var(--mono);font-size:9px;color:var(--text-muted);letter-spacing:0.08em;text-transform:uppercase;">'+label+'</label>'+inp+'</div>';}
+  var salaOpts='<option value="">mantém o atual</option>'+salas.map(function(s){return'<option value="'+esc(s)+'">'+esc(s)+'</option>';}).join('');
+  var simNaoOpts='<option value="">mantém o atual</option><option value="Sim">Sim</option><option value="Não">Não</option>';
+  function fld(label,inp){return'<div class="batch-fld" style="display:flex;flex-direction:column;gap:4px;"><label style="font-family:var(--mono);font-size:9px;color:var(--text-muted);letter-spacing:0.08em;text-transform:uppercase;">'+label+'</label>'+inp+'</div>';}
   var html='<div style="display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--border);">'
     +'<span style="font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:0.18em;text-transform:uppercase;color:var(--accent);">Editar em lote · '+sel.length+' sessão(ões)</span>'
     +'<button onclick="closeSessoesBatchEdit()" style="background:none;border:none;color:var(--text-muted);font-size:18px;cursor:pointer;">×</button>'
     +'</div>'
     +'<div style="padding:18px 20px;display:flex;flex-direction:column;gap:14px;max-height:60vh;overflow-y:auto;">'
-    +'<div style="font-family:var(--mono);font-size:10px;color:var(--text-muted);">Campos com "— não alterar —" são ignorados. Apenas campos preenchidos serão aplicados.</div>'
+    +'<div class="batch-resumo"></div>'
     +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">'
     +fld('Sala (cinema)'+ufLabel,'<select id="sbeVenue" class="cat-input">'+salaOpts+'</select>')
     +fld('Mostra','<select id="sbeProgram" class="cat-input">'+progOpts+'</select>')
     +fld('Submostra','<select id="sbeSubprogram" class="cat-input">'+subOpts+'</select>')
-    +fld('Nome da sessão (substitui)','<input id="sbeName" class="cat-input" placeholder="deixe vazio para não alterar">')
+    +fld('Nome da sessão (substitui)','<input id="sbeName" class="cat-input" placeholder="mantém o atual">')
     +fld('Apresentação','<select id="sbeApresentacao" class="cat-input">'+simNaoOpts+'</select>')
     +fld('Debate','<select id="sbeDebate" class="cat-input">'+simNaoOpts+'</select>')
     +fld('Para convidados','<select id="sbeForGuests" class="cat-input">'+simNaoOpts+'</select>')
     +fld('Leg. eletrônica','<select id="sbeLegElet" class="cat-input">'+simNaoOpts+'</select>')
     +fld('Acessibilidade','<select id="sbeAcess" class="cat-input">'+simNaoOpts+'</select>')
-    +fld('Ingressos reservados','<input id="sbeReserved" class="cat-input" type="number" min="0" placeholder="ex: 30">')
+    +fld('Ingressos reservados','<input id="sbeReserved" class="cat-input" type="number" min="0" placeholder="mantém o atual">')
     +fld('Template de vinhetas','<select id="sbeTemplate" class="cat-input">'+tmplOpts+'</select>')
     +'</div>'
     +'<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);">Template de vinhetas substitui as vinhetas atuais das sessões do evento correspondente.</div>'
@@ -10942,6 +10950,7 @@ async function openSessoesBatchEdit(){
   if(!modal){modal=document.createElement('div');modal.id='sessoesBatchEditModal';modal.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,0.78);z-index:700;display:flex;align-items:center;justify-content:center;padding:20px;';document.body.appendChild(modal);}
   modal.innerHTML='<div style="background:var(--surface);border:1px solid var(--border);width:100%;max-width:760px;max-height:90vh;display:flex;flex-direction:column;color:var(--text);">'+html+'</div>';
   modal.style.display='flex';
+  _batchMarcaTudo(modal);
 }
 function closeSessoesBatchEdit(){var m=document.getElementById('sessoesBatchEditModal');if(m)m.style.display='none';}
 async function executeSessoesBatchEdit(){
@@ -15045,7 +15054,7 @@ var _COPIA_STATUS=['','Solicitado','Em trânsito','Recebido','Convertendo','AGUA
 function _copiaStLabel(v){return v||'Não solicitado';}
 function _copiaStOpts(cur){var l=_COPIA_STATUS.slice();if(cur&&l.indexOf(cur)<0)l.push(cur);return l.map(function(v){return[v,_copiaStLabel(v)+(v&&_COPIA_STATUS.indexOf(v)<0?' (antigo)':'')];});}
 function _copiaStSelect(id,cls,cur,naoAlterar){
-  return'<select class="'+cls+'" id="'+id+'">'+(naoAlterar?'<option value="__nao_alterar__">— não alterar</option>':'')+
+  return'<select class="'+cls+'" id="'+id+'">'+(naoAlterar?'<option value="__nao_alterar__">mantém o atual</option>':'')+
     _copiaStOpts(cur).map(function(o){return'<option value="'+esc(o[0])+'"'+(!naoAlterar&&o[0]===(cur||'')?' selected':'')+'>'+esc(o[1])+'</option>';}).join('')+'</select>';
 }
 // ── Etapa 3 (07/12/2026): a cópia tem dois eixos ──────────────────────────────
@@ -15081,7 +15090,7 @@ function _copiaOptsSelect(id,cls,opts,cur){
 }
 function _copiaEntSelect(id,cls,cur){return _copiaOptsSelect(id,cls,_copiaEntOpts(cur),cur);}
 function _copiaTecSelect(id,cls,cur){return _copiaOptsSelect(id,cls,_copiaTecOpts(cur),cur);}
-// opções dos formulários em lote: '' = não alterar, '__vazio__' = Não pedida / Aguardando
+// opções dos formulários em lote: '' = mantém o atual, '__vazio__' = Não pedida / Aguardando
 function _copiaEixoLoteOpts(eixo){return(eixo==='ent'?_COPIA_ENTREGA:_copiaTecOpts('')).map(function(o){return[o[0]||'__vazio__',o[1]];});}
 function _copiaEixoLoteVal(v){return v==='__vazio__'?'':v;}
 // grava um eixo (ou os dois) e o status calculado. O eixo que não mudou só é gravado se ainda não
@@ -20849,6 +20858,35 @@ function openBatchModal(source){
   document.getElementById('batchModal').style.display='block';
 }
 function closeBatchModal(){document.getElementById('batchModal').style.display='none';}
+// Formulários em lote (todos: #batchModal e lote de sessões): campo vazio mostra "mantém o atual" em
+// cinza; campo mexido ganha "· vai mudar"; o resumo no topo lista o que vai mudar em todos os selecionados.
+function _batchFldMuda(f){
+  var tw=f.querySelector('.cat-tag-input-wrap');
+  if(tw){var t=[];try{t=JSON.parse(tw.getAttribute('data-tags')||'[]');}catch(e){}return t.length>0;}
+  var el=f.querySelector('select,textarea,input:not([type=radio]):not([type=checkbox])');if(!el)return false;
+  if(el.tagName==='SELECT'){var vz=!el.value||el.value==='__nao_alterar__';el.classList.toggle('batch-vazio',vz);return !vz;}
+  return el.value.trim()!=='';
+}
+function _batchMarcaTudo(root){
+  if(!root)return;
+  var nomes=[];
+  root.querySelectorAll('.batch-fld').forEach(function(f){
+    var m=_batchFldMuda(f);f.classList.toggle('batch-muda',m);
+    if(m){var l=f.querySelector('.batch-fld-label,label');nomes.push(((l&&l.textContent)||'').trim());}
+  });
+  var r=root.querySelector('.batch-resumo');
+  if(!r){var b=root.querySelector('#batchModalBody');if(!b||!b.firstChild)return;r=document.createElement('div');r.className='batch-resumo batch-full';b.insertBefore(r,b.firstChild);}
+  r.innerHTML=nomes.length?'Vai mudar em todos os selecionados: <b>'+nomes.map(esc).join(' · ')+'</b>'
+    :'Só muda o que você preencher. O que está em <i>mantém o atual</i> continua como já está em cada um.';
+}
+(function(){
+  function alvo(e){return e.target&&e.target.closest?e.target.closest('#batchModal,#sessoesBatchEditModal'):null;}
+  ['input','change','click','keyup'].forEach(function(t){
+    document.addEventListener(t,function(e){var r=alvo(e);if(r)setTimeout(function(){_batchMarcaTudo(r);},0);});
+  });
+  function obs(){var b=document.getElementById('batchModalBody');if(b)new MutationObserver(function(){_batchMarcaTudo(document.getElementById('batchModal'));}).observe(b,{childList:true});}
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',obs);else obs();
+})();
 
 function _batchModeToggle(field){
   return'<div class="batch-mode">'
@@ -20869,17 +20907,17 @@ function _buildBatchForm(){
     return'<div class="batch-fld'+(full?' batch-full':'')+'"><div class="batch-fld-label">'+label+'</div>'+catTagInp('bf_'+id,[])+_batchModeToggle(id)+'</div>';
   }
   function ta(id,label){
-    return'<div class="batch-fld batch-full"><div class="batch-fld-label">'+label+'</div><textarea class="batch-fld-inp batch-fld-ta" id="bf_'+id+'" placeholder="deixe vazio para não alterar"></textarea></div>';
+    return'<div class="batch-fld batch-full"><div class="batch-fld-label">'+label+'</div><textarea class="batch-fld-inp batch-fld-ta" id="bf_'+id+'" placeholder="mantém o atual"></textarea></div>';
   }
   function sel(id,label,opts){
     var o=opts.map(function(v){var vv=Array.isArray(v)?v[0]:v,vl=Array.isArray(v)?v[1]:v;return'<option value="'+vv+'">'+vl+'</option>';}).join('');
-    return'<div class="batch-fld"><div class="batch-fld-label">'+label+'</div><select class="batch-fld-inp" id="bf_'+id+'"><option value="">— não alterar</option>'+o+'</select></div>';
+    return'<div class="batch-fld"><div class="batch-fld-label">'+label+'</div><select class="batch-fld-inp" id="bf_'+id+'"><option value="">mantém o atual</option>'+o+'</select></div>';
   }
   var statusVals=[...new Set((filmesArr||[]).map(function(f){return f.status;}).filter(Boolean))].sort();
-  return inp('title_pt','Título PT','deixe vazio para não alterar')
-    +inp('original_title','Título Original','deixe vazio para não alterar')
-    +inp('english_title','Título EN','deixe vazio para não alterar')
-    +inp('year','Ano','deixe vazio para não alterar')
+  return inp('title_pt','Título PT','mantém o atual')
+    +inp('original_title','Título Original','mantém o atual')
+    +inp('english_title','Título EN','mantém o atual')
+    +inp('year','Ano','mantém o atual')
     +tagInp('director','Direção')
     +tagInp('genre','Gênero')
     +tagInp('countries','País')
@@ -20896,8 +20934,8 @@ function _buildBatchForm(){
     +tagInp('director_filmography','Filmografia do diretor',true)
     +tagInp('keywords','Palavras-chave',true)
     +tagInp('responsaveis','Responsáveis',true)
-    +inp('screener','Screener URL','deixe vazio para não alterar',true)
-    +inp('contact_email','Email de contato','deixe vazio para não alterar',true);
+    +inp('screener','Screener URL','mantém o atual',true)
+    +inp('contact_email','Email de contato','mantém o atual',true);
 }
 
 function _getBatchMode(field){
@@ -21012,16 +21050,16 @@ function _buildBatchCopiasForm(){
   var lentes=[...new Set(filmesArr.map(function(x){return x.lente;}).filter(Boolean))].sort();
   var sons=[...new Set(filmesArr.map(function(x){return x.som;}).filter(Boolean))].sort();
   function dl(id,arr){return'<datalist id="bfcdl_'+id+'">'+arr.map(function(v){return'<option value="'+v.replace(/"/g,'&quot;')+'">';}).join('')+'</datalist>';}
-  function inp(id,label){return'<div class="batch-fld"><div class="batch-fld-label">'+label+'</div><input class="batch-fld-inp" id="bfc_'+id+'" placeholder="deixe vazio para não alterar"></div>';}
-  function inpDl(id,label,arr){return'<div class="batch-fld"><div class="batch-fld-label">'+label+'</div><input class="batch-fld-inp" id="bfc_'+id+'" list="bfcdl_'+id+'" placeholder="deixe vazio para não alterar" autocomplete="off">'+dl(id,arr)+'</div>';}
-  function kdmSel(){return'<div class="batch-fld"><div class="batch-fld-label">KDM</div><select class="batch-fld-inp" id="bfc_kdm"><option value="">— não alterar</option><option value="Sim">Sim</option><option value="Não">Não</option></select></div>';}
+  function inp(id,label){return'<div class="batch-fld"><div class="batch-fld-label">'+label+'</div><input class="batch-fld-inp" id="bfc_'+id+'" placeholder="mantém o atual"></div>';}
+  function inpDl(id,label,arr){return'<div class="batch-fld"><div class="batch-fld-label">'+label+'</div><input class="batch-fld-inp" id="bfc_'+id+'" list="bfcdl_'+id+'" placeholder="mantém o atual" autocomplete="off">'+dl(id,arr)+'</div>';}
+  function kdmSel(){return'<div class="batch-fld"><div class="batch-fld-label">KDM</div><select class="batch-fld-inp" id="bfc_kdm"><option value="">mantém o atual</option><option value="Sim">Sim</option><option value="Não">Não</option></select></div>';}
   function exFmtSel(){
     var opts=['DCP','arquivo','35mm','16mm','Super 8mm','HDCAM','Outro'];
-    return'<div class="batch-fld"><div class="batch-fld-label">Formato de exibição</div><select class="batch-fld-inp" id="bfc_exhibition_format"><option value="">— não alterar</option>'+opts.map(function(o){return'<option value="'+esc(o)+'">'+esc(o)+'</option>';}).join('')+'</select></div>';
+    return'<div class="batch-fld"><div class="batch-fld-label">Formato de exibição</div><select class="batch-fld-inp" id="bfc_exhibition_format"><option value="">mantém o atual</option>'+opts.map(function(o){return'<option value="'+esc(o)+'">'+esc(o)+'</option>';}).join('')+'</select></div>';
   }
-  function ta(id,label){return'<div class="batch-fld batch-full"><div class="batch-fld-label">'+label+'</div><textarea class="batch-fld-inp batch-fld-ta" id="bfc_'+id+'" placeholder="deixe vazio para não alterar"></textarea></div>';}
-  function legExibSel(){var opts=['ORIGINAL','ELETRÔNICA EM PORTUGUÊS','ELETRÔNICA EM INGLÊS','ELETRÔNICA LSE','PRODUZIR VF'];return'<div class="batch-fld"><div class="batch-fld-label">Legenda de exibição</div><select class="batch-fld-inp" id="bfc_legenda_exibicao"><option value="">— não alterar</option>'+opts.map(function(o){return'<option value="'+esc(o)+'">'+esc(o)+'</option>';}).join('')+'</select></div>';}
-  function eixoSel(id,label,eixo){return'<div class="batch-fld"><div class="batch-fld-label">'+label+'</div><select class="batch-fld-inp" id="bfc_'+id+'"><option value="">— não alterar</option>'+_copiaEixoLoteOpts(eixo).map(function(o){return'<option value="'+esc(o[0])+'">'+esc(o[1])+'</option>';}).join('')+'</select></div>';}
+  function ta(id,label){return'<div class="batch-fld batch-full"><div class="batch-fld-label">'+label+'</div><textarea class="batch-fld-inp batch-fld-ta" id="bfc_'+id+'" placeholder="mantém o atual"></textarea></div>';}
+  function legExibSel(){var opts=['ORIGINAL','ELETRÔNICA EM PORTUGUÊS','ELETRÔNICA EM INGLÊS','ELETRÔNICA LSE','PRODUZIR VF'];return'<div class="batch-fld"><div class="batch-fld-label">Legenda de exibição</div><select class="batch-fld-inp" id="bfc_legenda_exibicao"><option value="">mantém o atual</option>'+opts.map(function(o){return'<option value="'+esc(o)+'">'+esc(o)+'</option>';}).join('')+'</select></div>';}
+  function eixoSel(id,label,eixo){return'<div class="batch-fld"><div class="batch-fld-label">'+label+'</div><select class="batch-fld-inp" id="bfc_'+id+'"><option value="">mantém o atual</option>'+_copiaEixoLoteOpts(eixo).map(function(o){return'<option value="'+esc(o[0])+'">'+esc(o[1])+'</option>';}).join('')+'</select></div>';}
   return eixoSel('entrega','Status de recebimento','ent')+eixoSel('tecnico','Status técnico','tec')
     +kdmSel()
     +inpDl('lente','Lente',lentes)
@@ -22597,7 +22635,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 12/12/2026 às 14:36';
+  var sysUpdate='última atualização do sistema · 14/12/2026 às 00:18';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -34243,7 +34281,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 12/12/2026 às 14:36</span></div>
+<div id="page-footer"><span>última atualização · 14/12/2026 às 00:18</span></div>
 
 </div>
 
@@ -36707,10 +36745,10 @@ function openTriagemBatchModal(){
   document.getElementById('batchModal').style.display='block';
 }
 function _buildTriagemBatchForm(){
-  function inp(id,label,ph,full){return'<div class="batch-fld'+(full?' batch-full':'')+'"><div class="batch-fld-label">'+label+'</div><input class="batch-fld-inp" id="trbf_'+id+'" placeholder="'+(ph||'deixe vazio para não alterar')+'"></div>';}
+  function inp(id,label,ph,full){return'<div class="batch-fld'+(full?' batch-full':'')+'"><div class="batch-fld-label">'+label+'</div><input class="batch-fld-inp" id="trbf_'+id+'" placeholder="'+(ph||'mantém o atual')+'"></div>';}
   function tagInp(id,label,full){return'<div class="batch-fld'+(full?' batch-full':'')+'"><div class="batch-fld-label">'+label+'</div>'+catTagInp('trbf_'+id,[])+'<div class="batch-mode"><input type="radio" name="trbm_'+id+'" id="trbm_'+id+'_rep" value="replace" checked><label for="trbm_'+id+'_rep">Substituir</label><input type="radio" name="trbm_'+id+'" id="trbm_'+id+'_add" value="add"><label for="trbm_'+id+'_add">Adicionar</label></div></div>';}
-  function ta(id,label){return'<div class="batch-fld batch-full"><div class="batch-fld-label">'+label+'</div><textarea class="batch-fld-inp batch-fld-ta" id="trbf_'+id+'" placeholder="deixe vazio para não alterar"></textarea></div>';}
-  function sel(id,label,opts){var o=opts.map(function(v){var vv=Array.isArray(v)?v[0]:v,vl=Array.isArray(v)?v[1]:v;return'<option value="'+vv+'">'+vl+'</option>';}).join('');return'<div class="batch-fld"><div class="batch-fld-label">'+label+'</div><select class="batch-fld-inp" id="trbf_'+id+'"><option value="">— não alterar</option>'+o+'</select></div>';}
+  function ta(id,label){return'<div class="batch-fld batch-full"><div class="batch-fld-label">'+label+'</div><textarea class="batch-fld-inp batch-fld-ta" id="trbf_'+id+'" placeholder="mantém o atual"></textarea></div>';}
+  function sel(id,label,opts){var o=opts.map(function(v){var vv=Array.isArray(v)?v[0]:v,vl=Array.isArray(v)?v[1]:v;return'<option value="'+vv+'">'+vl+'</option>';}).join('');return'<div class="batch-fld"><div class="batch-fld-label">'+label+'</div><select class="batch-fld-inp" id="trbf_'+id+'"><option value="">mantém o atual</option>'+o+'</select></div>';}
   return sel('selecao','Situação',_SIT_TRI.filter(function(o){return o[0];}))
     +inp('film_type','Metragem','curta / média / longa')
     +inp('original_language','Idioma original')
@@ -38085,6 +38123,11 @@ textarea.pt-in{resize:vertical;}
 .pt-res .v{word-break:break-word;}
 .pt-res a{color:var(--accent);word-break:break-all;}
 .ficha-links{display:flex;gap:6px;flex-wrap:wrap;}
+.pt-table .pt-cb{width:26px;text-align:center;padding-left:6px;padding-right:2px;}
+.pt-table .pt-cb input{width:14px;height:14px;cursor:pointer;accent-color:var(--accent);}
+.pt-lote{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 8px;font-family:var(--mono);font-size:11px;color:var(--text-dim);}
+#printtraffic-container .pt-lote select.traf-input{min-width:0;}
+.pt-lote-h{font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);border-bottom:1px solid var(--border);padding-bottom:4px;margin-top:6px;}
 /* o select global do Flux tem min-width:280px (e os temas trocam a borda): anular aqui dentro */
 #printtraffic-container select.pt-in{min-width:0;padding:5px 8px;}
 #printtraffic-container select.pt-in.pt-w{width:120px;}
@@ -38454,6 +38497,8 @@ function _trafPrimeiroVisivel(pref){var ord=[pref,'interno','operacao'];for(var 
    da Legendagem) — mudar aqui muda lá e vice-versa. */
 var _ptEv='',_ptSel=null,_ptView='filmes',_ptDocs={},_ptSources={},_ptUnsub=null,_ptKey='',_ptSrcUnsub=null,_ptDirty=false,_ptChatFoco=false;
 var _ptFiltro={copia:'',invoice:'',legenda:''};
+// edição em lote: códigos marcados na lista (só do evento aberto); busca guardada para sobreviver ao redesenho
+var _ptLote=new Set(),_ptBuscaQ='';
 var _PT_COPIA=_copiaStOpts('');
 var _PT_INV=[['nao_solicitado','Não solicitado'],['solicitado','Solicitado'],['recebido','Recebido'],['encaminhado','Encaminhado'],['pago','Pago']];
 var _PT_MAT=[['pendente','Pendente'],['solicitado','Solicitado'],['recebido','Recebido'],['aprovado','Aprovado'],['liberado','Liberado']];
@@ -38683,10 +38728,142 @@ function _ptAcervoResumoHtml(c){
   return h;
 }
 window._ptFiltrar=function(k,v){_ptFiltro[k]=v;renderPrintTraffic();};
+function _ptBuscaStr(c){
+  var ids=(_ptDoc(c).sources||[]).filter(Boolean);
+  return(filmDisplayTitle(c)+' '+c+' '+ids.map(function(i){return(_ptSources[i]||{}).nome||'';}).join(' ')).toLowerCase();
+}
 window._ptBusca=function(v){
-  v=(v||'').toLowerCase().trim();
+  _ptBuscaQ=v||'';v=_ptBuscaQ.toLowerCase().trim();
   document.querySelectorAll('#printtraffic-container tr[data-busca]').forEach(function(tr){tr.style.display=!v||tr.getAttribute('data-busca').indexOf(v)>=0?'':'none';});
 };
+
+/* ── Edição em lote ─────────────────────────────────────────────────
+   Marca filmes na lista (um a um, todos os visíveis ou todos de uma fonte) e aplica só os campos
+   preenchidos. Recebimento/previsão/devolução valem para TODAS as versões do filme; formato só para
+   a cópia principal (é o mesmo campo do Acervo Técnico). Valores, legenda, materiais e observações
+   ficam fora (são de cada filme). Cada filme ganha uma linha automática no histórico. */
+window._ptLoteMarca=function(c,on){if(on)_ptLote.add(c);else _ptLote.delete(c);renderPrintTraffic();};
+window._ptLoteTodos=function(on){
+  document.querySelectorAll('#printtraffic-container tr[data-cod]').forEach(function(tr){
+    if(tr.style.display==='none')return;var c=tr.getAttribute('data-cod');if(on)_ptLote.add(c);else _ptLote.delete(c);
+  });
+  renderPrintTraffic();
+};
+window._ptLoteFonte=function(id){
+  if(!id)return;
+  _ptFilmes().forEach(function(f){if((_ptDoc(f.codigo).sources||[]).indexOf(id)>=0)_ptLote.add(f.codigo);});
+  renderPrintTraffic();
+};
+window._ptLoteLimpar=function(){_ptLote.clear();renderPrintTraffic();};
+function _ptPathSet(o,path,v){var ks=path.split('.');ks.slice(0,-1).forEach(function(k){o=o[k]=o[k]||{};});o[ks[ks.length-1]]=v;}
+function _ptLoteForm(){
+  function fld(label,ctl,full){return'<div class="batch-fld'+(full?' batch-full':'')+'"><div class="batch-fld-label">'+label+'</div>'+ctl+'</div>';}
+  function sel(id,opts){return'<select class="batch-fld-inp" id="ptl_'+id+'"><option value="">mantém o atual</option>'+opts.map(function(o){return'<option value="'+esc(o[0])+'">'+esc(o[1])+'</option>';}).join('')+'</select>';}
+  function inp(id,attrs){return'<input class="batch-fld-inp" id="ptl_'+id+'"'+(attrs||'')+' placeholder="mantém o atual">';}
+  function grupo(t){return'<div class="batch-full pt-lote-h">'+t+'</div>';}
+  return grupo('Fonte da cópia')+
+    fld('Fonte (do cadastro)',inp('fonte',' list="ptSrcList" autocomplete="off"')+
+      '<div class="batch-mode"><input type="radio" name="ptl_fonte_modo" id="ptl_fm_add" value="add" checked><label for="ptl_fm_add">Adicionar às fontes do filme</label><input type="radio" name="ptl_fonte_modo" id="ptl_fm_rep" value="replace"><label for="ptl_fm_rep">Substituir todas</label></div>',true)+
+    grupo('Cópia · vale para todas as versões do filme')+
+    fld('Status de recebimento',sel('entrega',_copiaEixoLoteOpts('ent')))+
+    fld('Formato (só a cópia principal)',sel('formato',_PT_FORMATOS))+
+    fld('Previsão de chegada',inp('previsao',' type="date"'))+
+    fld('Data de devolução',inp('devolucao',' type="date"'))+
+    grupo('Despesas e invoice')+
+    fld('Screenings',inp('screenings',' type="number" min="0" step="1"'))+
+    fld('Status da invoice',sel('invoice_status',_PT_INV))+
+    fld('Link da invoice',inp('invoice_link'),true)+
+    fld('Link do recibo',inp('recibo_link'),true)+
+    fld('Destino do pagamento',inp('pagamento_destino',' list="ptPaisList" autocomplete="off"'))+
+    grupo('Histórico')+
+    fld('Mensagem no histórico de cada filme','<textarea class="batch-fld-inp batch-fld-ta" id="ptl_msg" placeholder="opcional"></textarea>',true)+
+    '<div class="batch-full traf-muted" style="font-size:10px;">O formato e o status de recebimento são os mesmos do Acervo Técnico. Cada filme ganha uma linha automática no histórico dizendo o que mudou em lote.</div>';
+}
+window._ptLoteAbrir=function(){
+  if(!_ptCanEdit()||!_ptLote.size)return;
+  var n=_ptLote.size;
+  document.getElementById('batchModalTitle').textContent='Print Traffic · editar '+n+' filme'+(n!==1?'s':'');
+  document.getElementById('batchProgress').textContent='';
+  var b=document.getElementById('batchSaveBtn');b.disabled=false;b.onclick=_ptLoteSalvar;
+  document.getElementById('batchModalBody').innerHTML=_ptLoteForm();
+  document.getElementById('batchModal').style.display='block';
+};
+async function _ptLoteSalvar(){
+  if(!_ptCanEdit())return;
+  var codes=Array.from(_ptLote).filter(function(c){return !!filmesMap[c];});if(!codes.length)return;
+  function v(id){var el=document.getElementById('ptl_'+id);return el?el.value.trim():'';}
+  var prog=document.getElementById('batchProgress'),btn=document.getElementById('batchSaveBtn');
+  var fonteNome=v('fonte'),fonteId='',mEl=document.querySelector('input[name="ptl_fonte_modo"]:checked'),fonteModo=mEl?mEl.value:'add';
+  if(fonteNome){
+    fonteId=Object.keys(_ptSources).find(function(k){return _ptChaveNome(_ptSources[k].nome)===_ptChaveNome(fonteNome);})||'';
+    if(!fonteId){prog.textContent='"'+fonteNome+'" não está no cadastro de fontes. Cadastre na aba "Cadastro de fontes" e tente de novo.';return;}
+  }
+  var ent=v('entrega'),prev=v('previsao'),dev=v('devolucao'),fmt=v('formato'),scr=v('screenings'),inv=v('invoice_status'),
+      invL=v('invoice_link'),recL=v('recibo_link'),dest=v('pagamento_destino'),msg=v('msg');
+  if(scr!==''&&!(Number(scr)>=0)){prog.textContent='Screenings precisa ser um número.';return;}
+  var mud=[];
+  if(fonteId)mud.push('Fonte '+(fonteModo==='replace'?'= ':'+ ')+(_ptSources[fonteId].nome||''));
+  if(ent)mud.push('Recebimento → '+_copiaEntLabel(_copiaEixoLoteVal(ent)));
+  if(fmt)mud.push('Formato → '+fmt);
+  if(prev)mud.push('Previsão → '+_trafBr(prev));
+  if(dev)mud.push('Devolução → '+_trafBr(dev));
+  if(scr!=='')mud.push('Screenings → '+Number(scr));
+  if(inv)mud.push('Invoice → '+_ptLabel(_PT_INV,inv));
+  if(invL)mud.push('Link da invoice');
+  if(recL)mud.push('Link do recibo');
+  if(dest)mud.push('Destino do pagamento → '+dest);
+  if(!mud.length&&!msg){prog.textContent='Nada para mudar: preencha ao menos um campo.';return;}
+  var tits=codes.map(function(c){return filmDisplayTitle(c);}).sort(function(a,b){return a.localeCompare(b,undefined,{sensitivity:'base'});});
+  if(!confirm('Aplicar em '+codes.length+' filme'+(codes.length!==1?'s':'')+':\n'+(mud.length?mud.join('\n'):'(só a mensagem no histórico)')+(mud.length&&msg?'\n+ mensagem no histórico':'')+
+    '\n\n'+tits.slice(0,25).map(function(t){return'• '+t;}).join('\n')+(tits.length>25?'\n… e mais '+(tits.length-25):'')))return;
+  _olgaPreBackup('printtraffic-batch-edit',codes.map(function(c){
+    return{codigo:c,printtraffic:_ptDocs[c]||null,copias:_versoesDoFilme(c).map(function(x){return{codigo:x.codigo,entrega:x.entrega==null?null:x.entrega,status:x.status||'',exhibition_format:x.exhibition_format||''};})};
+  }));
+  btn.disabled=true;
+  var u=window._olgaUser||{},autor=u.name||u.email||'',email=(u.email||'').toLowerCase(),agora=new Date(),errors=[];
+  for(var i=0;i<codes.length;i++){
+    var c=codes[i],d=_ptDoc(c),f=filmesMap[c],ev=(f&&f.evento)||_ptEv,vers=_versoesDoFilme(c);
+    prog.textContent='Gravando '+(i+1)+'/'+codes.length+': '+filmDisplayTitle(c);
+    try{
+      var p={};
+      if(fonteId){
+        var ids=(d.sources||[]).filter(Boolean);
+        if(fonteModo==='replace'){p.sources=[fonteId];p.source_principal=fonteId;}
+        else if(ids.indexOf(fonteId)<0){ids.push(fonteId);p.sources=ids;if(!d.source_principal||ids.indexOf(d.source_principal)<0)p.source_principal=fonteId;}
+      }
+      if(scr!=='')p.screenings=Number(scr);
+      if(inv)p.invoice_status=inv;
+      if(invL)p.invoice_link=invL;
+      if(recL)p.recibo_link=recL;
+      if(dest)p.pagamento_destino=dest;
+      vers.forEach(function(x){
+        if(prev)_ptPathSet(p,_ptVPath(c,x.codigo,'copia_previsao'),prev);
+        if(dev)_ptPathSet(p,_ptVPath(c,x.codigo,'copia_devolucao'),dev);
+      });
+      if(Object.keys(p).length){
+        p.event_name=ev;p.festival_code=c;p.updated_by=email;p.updated_at=agora.toISOString();
+        await window._olgaPT.save(c,p);
+        window._logFirestoreEdit&&window._logFirestoreEdit('lote',c,p,'printtraffic','printtraffic');
+      }
+      if(ent)for(var j=0;j<vers.length;j++)await _copiaSalvarEixos(vers[j].codigo,{entrega:_copiaEixoLoteVal(ent)},'printtraffic','lote');
+      if(fmt){
+        var cp=_copiaPorId(c);
+        if(cp&&(cp.exhibition_format||'')!==fmt){
+          var old=cp.exhibition_format||'';
+          await window._olgaCopias.save(c,{exhibition_format:fmt},{exhibition_format:old});
+          cp.exhibition_format=fmt;
+          window._logFirestoreEdit&&window._logFirestoreEdit('lote',c,{exhibition_format:fmt},'printtraffic','copias');
+        }
+      }
+      if(mud.length)await window._olgaPT.addMsg(c,ev,{autor:autor,email:email,em:agora.toISOString(),texto:'Em lote ('+codes.length+' filme'+(codes.length!==1?'s':'')+'): '+mud.join(' · '),auto:true});
+      if(msg)await window._olgaPT.addMsg(c,ev,{autor:autor,email:email,em:new Date(agora.getTime()+1).toISOString(),texto:msg});
+    }catch(e){errors.push(filmDisplayTitle(c)+': '+e.message);}
+  }
+  btn.disabled=false;
+  prog.textContent=errors.length?'Concluído com '+errors.length+' erro(s): '+errors.slice(0,3).join('; ')+(errors.length>3?' …':''):'Concluído: '+codes.length+' filme'+(codes.length!==1?'s':'')+' atualizado'+(codes.length!==1?'s':'')+'.';
+  renderPrintTraffic();
+  if(!errors.length)setTimeout(closeBatchModal,1500);
+}
 
 function _ptListaHtml(){
   var films=_ptFilmes();
@@ -38716,15 +38893,30 @@ function _ptListaHtml(){
   }
   var h='<div class="pt-resumo">'+films.length+' filme(s) · cópias recebidas '+nCop+'/'+nCopTot+' · invoices pagas '+nPago+' · legendas OK '+nLeg+' · despesas '+esc(_ptFmtTotal(tot))+'</div>'+
     '<div class="traf-muted" style="font-size:10px;margin:2px 0 6px;">Materiais: '+_PT_MATS.map(function(x){return'<b>'+x[2]+'</b> '+esc(x[1]);}).join(' · ')+'</div>'+
-    '<div class="traf-filtros"><input class="traf-input" style="min-width:220px;" placeholder="buscar filme, código ou fonte" oninput="_ptBusca(this.value)">'+
+    '<div class="traf-filtros"><input class="traf-input" style="min-width:220px;" placeholder="buscar filme, código ou fonte" value="'+esc(_ptBuscaQ)+'" oninput="_ptBusca(this.value)">'+
     sel('copia',_COPIA_ENTREGA.map(function(o){return[o[0]||'__nao__',o[1]];}).concat([['CAIU','CAIU']]))+sel('invoice',_PT_INV)+sel('legenda',_LEG_STATUS.map(function(o){return[o||'—',o||'—'];}))+'</div>';
-  h+='<div style="overflow-x:auto;"><table class="traf-table pt-table"><thead><tr><th>Filme</th><th>Fonte da cópia</th><th>Cópia</th><th>Invoice</th><th>Materiais</th><th>Legenda</th><th style="text-align:right;">Despesas</th><th>Histórico</th></tr></thead><tbody>';
+  // edição em lote (só no computador, para quem edita o módulo)
+  var can=_ptCanEdit(),q=_ptBuscaQ.toLowerCase().trim();
+  _ptLote.forEach(function(x){if(!filmesMap[x]||filmesMap[x].evento!==_ptEv)_ptLote.delete(x);});
+  if(can){
+    var fontes={};
+    films.forEach(function(f){(_ptDoc(f.codigo).sources||[]).filter(Boolean).forEach(function(id){if(_ptSources[id])fontes[id]=(fontes[id]||0)+1;});});
+    var fids=Object.keys(fontes).sort(function(a,b){return(_ptSources[a].nome||'').localeCompare(_ptSources[b].nome||'',undefined,{sensitivity:'base'});});
+    h+='<div class="pt-lote">'+
+      (fids.length?'<select class="traf-input" onchange="this.blur();_ptLoteFonte(this.value)"><option value="">selecionar por fonte…</option>'+fids.map(function(id){return'<option value="'+esc(id)+'">'+esc(_ptSources[id].nome||'')+' ('+fontes[id]+')</option>';}).join('')+'</select>':'')+
+      (_ptLote.size?'<span><b>'+_ptLote.size+'</b> selecionado'+(_ptLote.size!==1?'s':'')+'</span><button class="print-btn" onclick="_ptLoteAbrir()">Editar em lote</button><button class="print-btn pt-tab-off" onclick="_ptLoteLimpar()">Limpar seleção</button>'
+        :'<span class="traf-muted">marque os filmes para editar vários de uma vez</span>')+'</div>';
+  }
+  var vis=shown.filter(function(f){return !q||_ptBuscaStr(f.codigo).indexOf(q)>=0;});
+  var todosMarc=vis.length&&vis.every(function(f){return _ptLote.has(f.codigo);});
+  h+='<div style="overflow-x:auto;"><table class="traf-table pt-table"><thead><tr>'+(can?'<th class="pt-cb"><input type="checkbox" title="marcar/desmarcar todos os filmes visíveis"'+(todosMarc?' checked':'')+' onclick="_ptLoteTodos(this.checked)"></th>':'')+'<th>Filme</th><th>Fonte da cópia</th><th>Cópia</th><th>Invoice</th><th>Materiais</th><th>Legenda</th><th style="text-align:right;">Despesas</th><th>Histórico</th></tr></thead><tbody>';
   shown.forEach(function(f){
     var c=f.codigo,d=_ptDoc(c),ids=(d.sources||[]).filter(Boolean);
     var pr=_ptSources[d.source_principal]||(ids[0]&&_ptSources[ids[0]])||null;
     var hist=d.historico||[],ult=hist.length?hist.reduce(function(a,b){return(b.em||'')>(a.em||'')?b:a;}):null;
-    var busca=(filmDisplayTitle(c)+' '+c+' '+ids.map(function(i){return(_ptSources[i]||{}).nome||'';}).join(' ')).toLowerCase();
-    h+='<tr class="pt-tr" data-busca="'+esc(busca)+'" onclick="_ptAbrir(\''+_trafSafe(c)+'\')">'+
+    var busca=_ptBuscaStr(c);
+    h+='<tr class="pt-tr" data-busca="'+esc(busca)+'" data-cod="'+esc(c)+'"'+(q&&busca.indexOf(q)<0?' style="display:none"':'')+' onclick="_ptAbrir(\''+_trafSafe(c)+'\')">'+
+      (can?'<td class="pt-cb" onclick="event.stopPropagation()"><input type="checkbox" data-cod="'+esc(c)+'"'+(_ptLote.has(c)?' checked':'')+' onchange="_ptLoteMarca(this.dataset.cod,this.checked)"></td>':'')+
       '<td><b>'+esc(filmDisplayTitle(c))+'</b>'+_ptExcessoSelo(c)+'<div class="traf-muted">'+esc(stripEvPrefix(c,f.evento))+'</div></td>'+
       '<td>'+(pr?esc(pr.nome||''):'<span class="traf-muted">—</span>')+(ids.length>1?' <span class="traf-muted">+'+(ids.length-1)+'</span>':'')+'</td>'+
       '<td>'+_versoesDoFilme(c).map(function(v){

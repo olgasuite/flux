@@ -3915,10 +3915,22 @@ mark{background:rgba(255,186,32,0.28);color:var(--accent);border-radius:2px;padd
 .foto-chip.on.sem{border-style:dashed;color:var(--warn,#d97706);}
 .foto-n{font-family:var(--mono);font-size:9px;font-weight:600;color:var(--text-dim);white-space:nowrap;}
 .foto-mono{font-family:var(--mono);font-size:9px;letter-spacing:.04em;}
-.foto-tab-wrap{overflow-x:auto;padding:0 24px;}
+.foto-tab-wrap{padding:0 24px;}   /* sem overflow: senão o cabeçalho sticky prende na caixa e cobre as linhas */
 .foto-tab{width:100%;border-collapse:collapse;font-size:12px;}
 .foto-tab th{position:sticky;top:52px;background:var(--surface);font-family:var(--mono);font-size:9px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);text-align:left;padding:7px 8px;border-bottom:1px solid var(--border2);z-index:5;}
-.foto-tab td{padding:6px 8px;border-bottom:1px solid var(--border);color:var(--text);vertical-align:top;}
+.foto-tab td{padding:6px 8px;border-bottom:1px solid var(--border);color:var(--text);vertical-align:middle;}
+.foto-tab th{box-shadow:0 1px 0 var(--border2);}
+.foto-m-fots{display:flex;flex-wrap:wrap;gap:4px 14px;margin:2px 0 4px;}
+.foto-m-fot{display:inline-flex;gap:5px;align-items:center;font-size:12px;color:var(--text);cursor:pointer;}
+.mob-foto-bar{display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px 0;align-items:center;}
+.mob-foto-busca{flex:1;min-width:0;height:34px;padding:0 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-size:13px;}
+.mob-foto-row{padding:10px 16px;border-bottom:1px solid var(--border);cursor:pointer;-webkit-tap-highlight-color:transparent;}
+.mob-foto-l1{display:flex;gap:6px;align-items:center;font-family:var(--mono);font-size:10px;color:var(--text-dim);}
+.mob-foto-tit{font-size:14px;font-weight:600;color:var(--text);margin-top:3px;}
+.mob-foto-sub{font-family:var(--mono);font-size:10px;color:var(--text-muted);}
+.mob-foto-head{padding:14px 16px 0;}
+.mob-foto-corpo{padding:0 16px 40px;}
+.mob-foto-corpo .foto-m-grid{grid-template-columns:repeat(2,1fr);gap:8px;}
 .foto-tab tr{cursor:pointer;}
 .foto-tab tbody tr:hover td{background:var(--surface2);}
 .foto-tab tr.foto-tab-novodia td{border-top:2px solid var(--border2);}
@@ -3928,7 +3940,7 @@ mark{background:rgba(255,186,32,0.28);color:var(--accent);border-radius:2px;padd
 .foto-hoje{color:var(--accent);font-weight:600;}
 .foto-dias{display:flex;flex-wrap:wrap;gap:4px;padding:0 24px 10px;}
 .foto-dia-n{font-size:9px;opacity:.8;}
-.foto-grade{display:grid;gap:0 6px;margin:0 24px;overflow-x:auto;}
+.foto-grade{display:grid;gap:0 6px;margin:0 24px;}
 .foto-gh{font-family:var(--mono);font-size:10px;font-weight:600;color:var(--text);padding:6px 4px;border-bottom:1px solid var(--border2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:sticky;top:52px;background:var(--bg,var(--surface));z-index:5;}
 .foto-gcol{position:relative;}
 .foto-gh-hora{position:absolute;left:0;font-family:var(--mono);font-size:9px;color:var(--text-muted);transform:translateY(-1px);}
@@ -4744,15 +4756,27 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       snap.forEach(function(d) { arr.push({ id: d.id, data: d.data() }); });
       return arr;
     },
+    // cada gravação em /usuarios refaz a lista de fotógrafos (fotografia_equipe/lista) — ver _fotoEquipeAtualizar
     save: async function(id, data) {
       await setDoc(doc(db, 'usuarios', id), data);
+      if (window._fotoEquipeAtualizar) window._fotoEquipeAtualizar();
     },
     saveField: async function(id, partial) {
       await setDoc(doc(db, 'usuarios', id), partial, {merge:true});
+      if (window._fotoEquipeAtualizar) window._fotoEquipeAtualizar();
     },
     remove: async function(id) {
       await deleteDoc(doc(db, 'usuarios', id));
+      if (window._fotoEquipeAtualizar) window._fotoEquipeAtualizar();
     }
+  };
+
+  // Lista de fotógrafos (quem tem o papel Fotógrafo), legível por todo membro: fotografia_equipe/lista
+  window._olgaFotoEquipe = {
+    listen: function(cb){
+      return onSnapshot(doc(db,'fotografia_equipe','lista'),function(d){ cb(d.exists()?d.data():null); },function(e){ console.warn('snapshot fotografia_equipe:',e); });
+    },
+    save: async function(data){ await setDoc(doc(db,'fotografia_equipe','lista'),data); }
   };
 
   // API templates de papel
@@ -7366,6 +7390,7 @@ window.addEventListener('DOMContentLoaded',function(){
   <span class="foto-vistas"><button class="print-btn foto-vista-btn" data-v="lista" onclick="_fotoVistaSet('lista')">Lista</button><button class="print-btn foto-vista-btn" data-v="grade" onclick="_fotoVistaSet('grade')">Grade</button><button class="print-btn foto-vista-btn" data-v="tabela" onclick="_fotoVistaSet('tabela')">Tabela</button></span>
   <button class="print-btn" onclick="_fotoHoje()" style="margin-left:6px;">Hoje</button>
   <button class="print-btn" onclick="_fotoNovaCat()" style="margin-left:6px;" title="Categoria de fotos fora das sessões (festas, bastidores…)">+ Categoria</button>
+  <button class="print-btn" onclick="_fotoCobAbrir()" style="margin-left:6px;" title="Lista das sessões a cobrir, por fotógrafo, para imprimir ou mandar">⎙ Lista de cobertura</button>
   <select id="fotoFot" style="min-width:170px;margin-left:8px;" onchange="_fotoSet('fot',this.value)"></select>
   <select id="fotoConv" style="min-width:150px;margin-left:4px;" onchange="_fotoSet('conv',this.value)"><option value="">Convidados: todas</option><option value="com">Com convidados</option><option value="sem">Sem convidados</option></select>
   <select id="fotoCx" style="min-width:150px;margin-left:4px;" onchange="_fotoSet('cx',this.value)"></select>
@@ -23162,7 +23187,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 14/12/2026 19:55';
+  var sysUpdate='última atualização do sistema · 14/12/2026 20:09';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -35043,7 +35068,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 14/12/2026 19:55</span></div>
+<div id="page-footer"><span>última atualização · 14/12/2026 20:09</span></div>
 
 </div>
 
@@ -35216,6 +35241,7 @@ var _mobIconPaths = {
   'lock':'<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
   'ticket':'<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/>',
   'clapperboard':'<path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1-.3 2.1.3 2.4 1.3Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 3.8"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+  'camera':'<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
   'book-open':'<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
 };
 
@@ -35293,6 +35319,10 @@ function _mobDispatch(frame){
   else if(v==='trafego-hd')_mobRenderTrafHd(p);
   else if(v==='printtraffic')_mobRenderPT(p);
   else if(v==='printtraffic-filme')_mobRenderPTFilme(p);
+  else if(v==='fotografia')_mobRenderFotografia(p,true);
+  else if(v==='fotografia-item')_mobRenderFotoItem(p);
+  else if(v==='fotografia-novacat')_mobRenderFotoNovaCat();
+  else if(v==='fotografia-lista')_mobRenderFotoLista();
 }
 
 function olgaMobileInit(){
@@ -35449,6 +35479,8 @@ function _mobGetDias(filtroEvs,filtroSala){
 
 /* ── HOME ─────────────────────────────────────────────────────── */
 function _mobUpdateTabbar(){
+  // fora das telas de Fotografia, desliga os listeners dela (custo de leituras)
+  if(typeof _fotoParar==='function'&&typeof _mobFotoNaTela==='function'&&!_mobFotoNaTela()&&(Object.keys(_fotoUnsubs).length||_fotoEquipeUnsub))_fotoParar();
   var root=(_mobStack[0]&&_mobStack[0].view)||'home';
   var active=root==='modulos'?'mobTabMods':'mobTabHome';
   ['mobTabHome','mobTabMods','mobTabWeb'].forEach(function(id){
@@ -35687,10 +35719,12 @@ function olgaMobileModulos(noStack){
     {titulo:'Público e convidados',cards:[
       {mod:'bilheteria', icon:'ticket',        label:'Bilheteria',  sub:'Ingressos e acesso',   fn:'olgaMobileBilheteria()'},
       {mod:'receptivo',  icon:'monitor',       label:'Receptivo',   sub:'Gestão de convidados', fn:'olgaMobileReceptivo()'},
-      {mod:'catalogo',   icon:'book-open',     label:'Revista',     sub:'Leitura digital',      fn:'olgaMobileRevista()'}
+      {mod:'catalogo',   icon:'book-open',     label:'Revista',     sub:'Leitura digital',      fn:'olgaMobileRevista()'},
+      {foto:1,           icon:'camera',        label:'Fotografia',  sub:'Cobertura e fotos',    fn:'olgaMobileFotografia()'}
     ]}
   ];
   function _mobCardOk(c){
+    if(c.foto)return typeof _fotoTemAcesso==='function'&&_fotoTemAcesso();   // autorização especial, não depende dos módulos
     if(!_mobHasModule(c.mod))return false;
     if(c.semMod&&_mobHasModule(c.semMod))return false;   // Sessões só aparece para quem não tem a Ficha de projeção (mesma tela)
     if(c.traf&&typeof _trafVisivel==='function'&&!_trafVisivel(c.traf))return false;
@@ -39323,9 +39357,40 @@ function _fotoDurMin(s){var t=0;(s.filmes||[]).forEach(function(c){var f=_copiaN
 function _fotoBaseDoc(s){var b=_fotoBaseDoc0(s);if(!s._cat)b.sessao=s.nome;return b;}
 function _fotoBaseDoc0(s){return{event_name:s.evento||'',atualizado_em:new Date().toISOString(),atualizado_por:(window._olgaUser&&window._olgaUser.email)||''};}
 function _fotoErro(e){return e&&(e.code==='storage/unauthorized'||e.code==='permission-denied')?'sem permissão neste evento':(e&&e.message||String(e));}
+// ── lista de fotógrafos: quem tem o template Fotógrafo (papel padrão ou papel por evento) ──
+// Só admin e admin de evento leem /usuarios; eles regravam fotografia_equipe/lista (que todo membro lê)
+// a cada gravação em /usuarios e ao abrir o módulo. eventos null = todos os eventos.
+var _fotoEquipe=null,_fotoEquipeUnsub=null,_fotoEquipeT=null,_fotoEquipeFeito=false;
+function _fotoEhFotografo(p){return !!(p&&p.role_template==='fotografo');}
+function _fotoFotografosEv(ev){return((_fotoEquipe&&_fotoEquipe.pessoas)||[]).filter(function(p){return !p.eventos||!ev||p.eventos.indexOf(ev)!==-1;});}
+window._fotoEquipeAtualizar=function(){
+  var u=window._olgaUser;if(!u||!window._olgaFotoEquipe||!(u.role==='admin'||(u.admin_eventos||[]).length))return;
+  clearTimeout(_fotoEquipeT);
+  _fotoEquipeT=setTimeout(async function(){
+    try{
+      var us=await window._olgaUsuarios.list(),pessoas=[];
+      us.forEach(function(x){
+        var d=x.data||{};if(d.ativo===false||d.role==='admin')return;
+        var evs=null,tem=false;
+        if(_fotoEhFotografo(d)){tem=true;evs=(d.eventos&&d.eventos.length)?d.eventos.filter(function(e){return e!=='_nenhum';}):null;}
+        var pe=d.por_evento||{},evPe=Object.keys(pe).filter(function(ev){return _fotoEhFotografo(pe[ev]);});
+        if(evPe.length){if(!tem){tem=true;evs=evPe;}else if(evs)evs=evs.concat(evPe.filter(function(e){return evs.indexOf(e)===-1;}));}
+        if(tem&&(!evs||evs.length))pessoas.push({email:x.id,nome:(d.name||x.id).trim(),eventos:evs});
+      });
+      pessoas.sort(function(a,b){return a.nome.localeCompare(b.nome,'pt-BR',{sensitivity:'base'});});
+      if(_fotoEquipe&&JSON.stringify(_fotoEquipe.pessoas||[])===JSON.stringify(pessoas))return;
+      await window._olgaFotoEquipe.save({pessoas:pessoas,atualizado_em:new Date().toISOString(),atualizado_por:u.email||''});
+    }catch(e){console.warn('lista de fotógrafos:',e);}
+  },800);
+};
 // ── escuta (um listener por evento marcado; desligado ao sair do módulo) ──
 function _fotoSync(){
   if(!window._olgaFoto)return;
+  if(!_fotoEquipeUnsub&&window._olgaFotoEquipe)_fotoEquipeUnsub=window._olgaFotoEquipe.listen(function(d){
+    _fotoEquipe=d;
+    if(!_fotoEquipeFeito){_fotoEquipeFeito=true;window._fotoEquipeAtualizar();}   // admin confere a lista uma vez por carga
+    _fotoRefresh();
+  });
   var want={};_userEvSel.forEach(function(ev){want[ev]=1;});
   Object.keys(_fotoUnsubs).forEach(function(ev){
     if(want[ev])return;
@@ -39342,12 +39407,18 @@ function _fotoSync(){
         Object.keys(_fotoDocs).forEach(function(k){if(_fotoDocs[k].event_name===ev)delete _fotoDocs[k];});
         Object.keys(m).forEach(function(k){_fotoDocs[k]=m[k];});
       }
-      if(currentMode==='fotografia')_fotoRenderTudo();
+      _fotoRefresh();
     });
   });
 }
+// redesenha onde o módulo estiver aberto (computador ou celular)
+function _fotoRefresh(){
+  if(currentMode==='fotografia')_fotoRenderTudo();
+  else if(window._mobileActive&&typeof _mobFotoRefresh==='function')_mobFotoRefresh();
+}
 function _fotoParar(){
   Object.keys(_fotoUnsubs).forEach(function(ev){try{_fotoUnsubs[ev]();}catch(e){}});
+  if(_fotoEquipeUnsub){try{_fotoEquipeUnsub();}catch(e){}_fotoEquipeUnsub=null;}
   _fotoUnsubs={};_fotoDocs={};_fotoErroEv={};
   _fotoFechar();
 }
@@ -39417,6 +39488,7 @@ function _fotoSelects(){
     if(s.show_id&&!progs[s.show_id])progs[s.show_id]=_sessShowName(s)||s.show_id;
     _fotoNomes(_fotoDoc(s)).forEach(function(n){nomes[n]=1;});
   });
+  _userEvSel.forEach(function(ev){_fotoFotografosEv(ev).forEach(function(p){nomes[p.nome]=1;});});
   enche('fotoCx','Todos os complexos',ord(cxs),'cx');
   enche('fotoSala','Todas as salas',ord(salas),'sala');
   enche('fotoProg','Todos os programas',ord(progs),'prog');
@@ -39571,43 +39643,50 @@ async function _fotoMarcar(nome,on){
   catch(e){alert('Não foi possível gravar: '+_fotoErro(e));}
 }
 // ── janela da sessão: cobertura + fotos ──
+// corpo da janela da sessão/categoria (computador e celular): convidados, editar categoria, cobertura, envio e fotos
+function _fotoCorpoHtml(s,mob){
+  var d=_fotoDoc(s)||{},coord=_fotoCoordena(s.evento),conv=_fotoTemConv(s);
+  var equipe=_fotoFotografosEv(s.evento).map(function(p){return p.nome;}),atuais=_fotoNomes(d);
+  var extras=atuais.filter(function(n){return equipe.indexOf(n)===-1;});
+  var cob=coord
+    ?'<div class="foto-m-cob"><label class="foto-m-chk"><input type="checkbox" id="fotoMCob"'+(d.cobrir?' checked':'')+'> Precisa de cobertura</label>'
+      +'<label class="prog-modal-label">Fotógrafo(s)</label>'
+      +(equipe.length?'<div class="foto-m-fots">'+equipe.map(function(n){return'<label class="foto-m-fot"><input type="checkbox" name="fotoMFot" value="'+esc(n)+'"'+(atuais.indexOf(n)!==-1?' checked':'')+'> '+esc(n)+'</label>';}).join('')+'</div>'
+        :'<div class="foto-m-dica">Ninguém com o papel Fotógrafo neste evento. Dê o papel em Administração.</div>')
+      +'<input class="prog-modal-input" id="fotoMNomes" value="'+esc(extras.join(', '))+'" placeholder="outros, fora da lista (separe por vírgula)" style="margin-top:6px;">'
+      +'<label class="prog-modal-label">Observação</label><input class="prog-modal-input" id="fotoMObs" value="'+esc(d.obs||'')+'" placeholder="ex.: fotos do debate, chegada no tapete">'
+      +'<div style="margin-top:8px;"><button class="print-btn primary" onclick="_fotoSalvarCob()">Salvar cobertura</button> <span class="foto-m-msg" id="fotoMCobMsg"></span></div></div>'
+    :'<div class="foto-m-cob">'+(d.cobrir?'<span class="foto-chip on">📷 Precisa de cobertura'+(_fotoNomes(d).length?' · '+esc(_fotoNomes(d).join(', ')):'')+'</span>':'<span class="foto-m-dica">Sem marcação de cobertura.</span>')+(d.obs?'<div class="foto-m-obs">'+esc(d.obs)+'</div>':'')+'</div>';
+  return (conv?'<div class="foto-m-conv">★ Convidados: '+esc(_fotoConvTxt(s))+'</div>':'')
+    +(s._cat&&_fotoPodeEditarCat(s)?'<details class="foto-m-cob"><summary class="foto-m-chk">Editar categoria</summary>'+_fotoCatCampos(d)
+      +'<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><button class="print-btn primary" onclick="_fotoCatSalvar()">Salvar</button>'
+      +'<button class="print-btn danger" onclick="_fotoCatExcluir()">Excluir categoria</button><span class="foto-m-msg" id="fotoCatMsg"></span></div></details>':'')
+    +cob
+    +'<div class="foto-m-sec">Fotos</div>'
+    +'<div class="foto-m-up"><input type="file" id="fotoMFile" multiple accept="image/jpeg,image/png,image/webp" style="display:none" onchange="_fotoEnviar(this.files);this.value=\'\'">'
+    +'<button class="print-btn primary" onclick="document.getElementById(\'fotoMFile\').click()">↑ Enviar fotos</button>'
+    +'<span class="foto-m-dica">'+(mob?'da galeria ou da câmera':'ou arraste as fotos para esta janela')+' · JPEG, PNG ou WebP, até 6 MB cada</span></div>'
+    +'<div class="foto-m-up"><input class="prog-modal-input" id="fotoMLink" placeholder="ou cole o link de um álbum (Flickr, Google Fotos, Drive…)" style="flex:1;min-width:'+(mob?'100%':'220px')+';">'
+    +'<input class="prog-modal-input" id="fotoMLeg" placeholder="legenda / crédito (opcional)" style="'+(mob?'flex:1;min-width:0;':'width:220px;')+'">'
+    +'<button class="print-btn" onclick="_fotoLink()">+ Link</button></div>'
+    +'<div class="foto-m-msg" id="fotoMMsg"></div>'
+    +'<div id="fotoMFotos"></div>';
+}
+// abre a sessão/categoria no lugar certo (janela no computador, tela no celular)
+function _fotoAbrirItem(id){if(window._mobileActive&&typeof olgaMobileFotoItem==='function')olgaMobileFotoItem(id);else _fotoAbrir(id);}
 function _fotoAbrir(nome){
   var s=_fotoSess(nome);if(!s)return;
   _fotoAberta=nome;
   var m=document.getElementById('fotoModal');
   if(!m){m=document.createElement('div');m.id='fotoModal';m.className='foto-modal';m.onclick=function(e){if(_cliqueNoFundo(e))_fotoFechar();};document.body.appendChild(m);}
-  var d=_fotoDoc(s)||{},coord=_fotoCoordena(s.evento),conv=_fotoTemConv(s);
   var filmes=(s.filmes||[]).map(filmDisplayTitle).filter(Boolean);
-  var nomes={};Object.keys(_fotoDocs).forEach(function(k){_fotoNomes(_fotoDocs[k]).forEach(function(n){nomes[n]=1;});});
-  var u=window._olgaUser||{};if(u.name)nomes[u.name]=1;
-  var cob=coord
-    ?'<div class="foto-m-cob"><label class="foto-m-chk"><input type="checkbox" id="fotoMCob"'+(d.cobrir?' checked':'')+'> Precisa de cobertura</label>'
-      +'<label class="prog-modal-label">Fotógrafo(s) <span class="foto-m-dica">separe por vírgula; opcional</span></label>'
-      +'<input class="prog-modal-input" id="fotoMNomes" list="fotoMNomesDL" value="'+esc(_fotoNomes(d).join(', '))+'" placeholder="quem vai cobrir">'
-      +'<datalist id="fotoMNomesDL">'+Object.keys(nomes).sort().map(function(n){return'<option value="'+esc(n)+'">';}).join('')+'</datalist>'
-      +'<label class="prog-modal-label">Observação</label><input class="prog-modal-input" id="fotoMObs" value="'+esc(d.obs||'')+'" placeholder="ex.: fotos do debate, chegada no tapete">'
-      +'<div style="margin-top:8px;"><button class="print-btn primary" onclick="_fotoSalvarCob()">Salvar cobertura</button> <span class="foto-m-msg" id="fotoMCobMsg"></span></div></div>'
-    :'<div class="foto-m-cob">'+(d.cobrir?'<span class="foto-chip on">📷 Precisa de cobertura'+(_fotoNomes(d).length?' · '+esc(_fotoNomes(d).join(', ')):'')+'</span>':'<span class="foto-m-dica">Sem marcação de cobertura.</span>')+(d.obs?'<div class="foto-m-obs">'+esc(d.obs)+'</div>':'')+'</div>';
   m.innerHTML='<div class="foto-m-box" ondragover="event.preventDefault();this.classList.add(\'foto-drop\')" ondragleave="if(!this.contains(event.relatedTarget))this.classList.remove(\'foto-drop\')" ondrop="event.preventDefault();this.classList.remove(\'foto-drop\');_fotoEnviar(event.dataTransfer.files)">'
     +'<div class="foto-m-head"><div><div class="foto-m-sub">'+_fotoEvTag(s)+' <span class="foto-mono">'+esc(_fotoCod(s))+'</span> · '+esc(s.date?s.date.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit'}):'')+' · '+esc(s.time?s.time.str:'')+' · '+esc(_sessaoLocal(s))+'</div>'
     +'<div class="foto-m-tit">'+esc(_dashSessTitulo(s))+'</div>'
     +(filmes.length&&_dashSessTemNome(s)?'<div class="foto-m-dica">'+esc(filmes.join(' · '))+'</div>':'')
     +(_gradeProgName(s)?'<div class="foto-m-dica">'+esc(_gradeProgName(s))+'</div>':'')+'</div>'
     +'<button class="foto-m-x" onclick="_fotoFechar()" title="Fechar">×</button></div>'
-    +(conv?'<div class="foto-m-conv">★ Convidados: '+esc(_fotoConvTxt(s))+'</div>':'')
-    +(s._cat&&_fotoPodeEditarCat(s)?'<details class="foto-m-cob"><summary class="foto-m-chk">Editar categoria</summary>'+_fotoCatCampos(d)
-      +'<div style="margin-top:8px;display:flex;gap:8px;align-items:center;"><button class="print-btn primary" onclick="_fotoCatSalvar()">Salvar</button>'
-      +'<button class="print-btn danger" onclick="_fotoCatExcluir()">Excluir categoria</button><span class="foto-m-msg" id="fotoCatMsg"></span></div></details>':'')
-    +cob
-    +'<div class="foto-m-sec">Fotos</div>'
-    +'<div class="foto-m-up"><input type="file" id="fotoMFile" multiple accept="image/jpeg,image/png,image/webp" style="display:none" onchange="_fotoEnviar(this.files);this.value=\'\'">'
-    +'<button class="print-btn primary" onclick="document.getElementById(\'fotoMFile\').click()">↑ Enviar fotos</button>'
-    +'<span class="foto-m-dica">ou arraste as fotos para esta janela · JPEG, PNG ou WebP, até 6 MB cada</span></div>'
-    +'<div class="foto-m-up"><input class="prog-modal-input" id="fotoMLink" placeholder="ou cole o link de um álbum (Flickr, Google Fotos, Drive…)" style="flex:1;min-width:220px;">'
-    +'<input class="prog-modal-input" id="fotoMLeg" placeholder="legenda / crédito (opcional)" style="width:220px;">'
-    +'<button class="print-btn" onclick="_fotoLink()">+ Link</button></div>'
-    +'<div class="foto-m-msg" id="fotoMMsg"></div>'
-    +'<div id="fotoMFotos"></div></div>';
+    +_fotoCorpoHtml(s,false)+'</div>';
   m.style.display='flex';
   _fotoModalFotos();
   if(!_fotoEscH){_fotoEscH=function(e){if(e.key==='Escape'&&_fotoAberta&&!document.getElementById('fotoVer'))_fotoFechar();};document.addEventListener('keydown',_fotoEscH);}
@@ -39648,12 +39727,12 @@ async function _fotoCatCriar(){
   var doc=Object.assign({event_name:ev,tipo:'categoria',criado_por:u.email||'',atualizado_em:new Date().toISOString(),atualizado_por:u.email||'',fotos:[]},c);
   try{await window._olgaFoto.save(id,doc);}catch(e){_fotoCatMsg('Erro: '+_fotoErro(e),true);return;}
   _fotoDocs[id]=doc;   // o snapshot confirma; abre já a categoria para subir as fotos
-  _fotoRenderTudo();_fotoAbrir(id);
+  _fotoRenderTudo();_fotoAbrirItem(id);
 }
 async function _fotoCatSalvar(){
   var s=_fotoSess(_fotoAberta);if(!s||!s._cat||!_fotoPodeEditarCat(s))return;
   var c=_fotoCatLer();if(!c.nome){_fotoCatMsg('O nome não pode ficar vazio.',true);return;}
-  try{await window._olgaFoto.save(s.nome,Object.assign({atualizado_em:new Date().toISOString(),atualizado_por:(window._olgaUser&&window._olgaUser.email)||''},c));_fotoAbrir(s.nome);}
+  try{await window._olgaFoto.save(s.nome,Object.assign({atualizado_em:new Date().toISOString(),atualizado_por:(window._olgaUser&&window._olgaUser.email)||''},c));_fotoAbrirItem(s.nome);}
   catch(e){_fotoCatMsg('Erro: '+_fotoErro(e),true);}
 }
 async function _fotoCatExcluir(){
@@ -39664,6 +39743,7 @@ async function _fotoCatExcluir(){
     await window._olgaFoto.remove(s.nome);
     ups.forEach(function(p){if(p.base)_catImgUpCaminhos(p,'foto').forEach(function(c){window._olgaStorage.apagar(c).catch(function(){});});});
     _fotoFechar();
+    if(window._mobileActive&&_mobFotoNaTela())olgaMobileBack();
   }catch(e){_fotoCatMsg('Erro: '+_fotoErro(e),true);}
 }
 function _fotoFechar(){_fotoAberta=null;var m=document.getElementById('fotoModal');if(m){m.style.display='none';m.innerHTML='';}}
@@ -39715,7 +39795,8 @@ async function _fotoCopiarTodos(){
 }
 async function _fotoSalvarCob(){
   var s=_fotoSess(_fotoAberta);if(!s||!_fotoCoordena(s.evento))return;
-  var nomes=document.getElementById('fotoMNomes').value.split(/[,;]+/).map(function(x){return x.trim();}).filter(Boolean);
+  var nomes=Array.from(document.querySelectorAll('input[name="fotoMFot"]:checked')).map(function(x){return x.value;});
+  document.getElementById('fotoMNomes').value.split(/[,;]+/).map(function(x){return x.trim();}).filter(Boolean).forEach(function(n){if(nomes.indexOf(n)===-1)nomes.push(n);});
   var cob=document.getElementById('fotoMCob').checked;
   if(nomes.length&&!cob)cob=true;   // delegar alguém já marca a cobertura
   var msg=document.getElementById('fotoMCobMsg');
@@ -39777,6 +39858,196 @@ async function _fotoRemover(fid){
     if(p.tipo!=='link'&&p.base)_catImgUpCaminhos(p,'foto').forEach(function(c){window._olgaStorage.apagar(c).catch(function(e){console.warn('apagar foto:',e);});});
     _fotoMsg('Removido.');
   }catch(e){_fotoMsg('Erro: '+_fotoErro(e),true);}
+}
+function _fotoOrdena(a,b){var ka=_fotoDiaKey(a),kb=_fotoDiaKey(b);if(ka!==kb)return ka<kb?-1:1;var t=_fotoMin(a)-_fotoMin(b);return t||_sessaoLocal(a).localeCompare(_sessaoLocal(b),'pt-BR');}
+/* ── LISTA DE COBERTURA (para entregar ao fotógrafo) ──
+   Itens marcados "a cobrir" da lista dada, agrupados por fotógrafo (sem fotógrafo por último) e por dia.
+   Saídas: impressão/PDF, texto (WhatsApp), CSV. */
+function _fotoCobGrupos(lista,quem,passado){
+  var hoje=_fotoHojeKey(),g={};
+  lista.filter(function(s){var d=_fotoDoc(s),k=_fotoDiaKey(s);return d&&d.cobrir&&(passado||k>=hoje||k==='0000-00-00');}).sort(_fotoOrdena).forEach(function(s){
+    var ns=_fotoNomes(_fotoDoc(s));(ns.length?ns:['(sem fotógrafo)']).forEach(function(n){if(quem&&n!==quem)return;(g[n]=g[n]||[]).push(s);});
+  });
+  return Object.keys(g).sort(function(a,b){if(a==='(sem fotógrafo)')return 1;if(b==='(sem fotógrafo)')return -1;return a.localeCompare(b,'pt-BR',{sensitivity:'base'});}).map(function(n){return{nome:n,itens:g[n]};});
+}
+function _fotoCobDiaTxt(s){return s.date?s.date.toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit'}):'sem data';}
+function _fotoCobEvs(grupos){var e={};grupos.forEach(function(g){g.itens.forEach(function(s){if(s.evento)e[s.evento]=1;});});return Object.keys(e).sort().join(', ');}
+function _fotoCobTexto(grupos){
+  var t='LISTA DE COBERTURA FOTOGRÁFICA'+(_fotoCobEvs(grupos)?' · '+_fotoCobEvs(grupos):'')+'\n';
+  grupos.forEach(function(g){
+    t+='\n*'+g.nome+'* ('+g.itens.length+')\n';var dia='';
+    g.itens.forEach(function(s){
+      var dd=_fotoCobDiaTxt(s);if(dd!==dia){t+='\n_'+dd+'_\n';dia=dd;}
+      var d=_fotoDoc(s)||{};
+      t+='• '+(s.time?s.time.str:'--:--')+' · '+(_sessaoLocal(s)||'—')+' — '+_dashSessTitulo(s)+(s._cat?' (categoria)':'')+'\n';
+      if(_fotoTemConv(s))t+='   ★ Convidados: '+_fotoConvTxt(s)+'\n';
+      if(d.obs)t+='   Obs.: '+d.obs+'\n';
+    });
+  });
+  return t;
+}
+function _fotoCobCSV(grupos){
+  var q=function(v){v=String(v==null?'':v);return /[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
+  var l=[['Fotógrafo','Data','Hora','Local','Sessão','Título','Convidados','Observação','Evento'].join(';')];
+  grupos.forEach(function(g){g.itens.forEach(function(s){var d=_fotoDoc(s)||{};
+    l.push([g.nome,s.date?s.date.toLocaleDateString('pt-BR'):'',s.time?s.time.str:'',_sessaoLocal(s),_fotoCod(s),_dashSessTitulo(s),_fotoTemConv(s)?_fotoConvTxt(s):'',d.obs||'',s.evento||''].map(q).join(';'));});});
+  return '﻿'+l.join('\r\n');
+}
+function _fotoCobPrintHtml(grupos){
+  var e=function(v){return esc(v);};
+  var h='<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Lista de cobertura</title><style>'
+    +'body{font-family:Arial,Helvetica,sans-serif;font-size:11pt;color:#111;margin:18mm 14mm;}h1{font-size:15pt;margin:0 0 2px;}h2{font-size:13pt;margin:0 0 8px;border-bottom:2px solid #111;padding-bottom:4px;}'
+    +'.sub{color:#555;font-size:9pt;margin-bottom:14px;}.g{page-break-after:always;}.g:last-child{page-break-after:auto;}h3{font-size:10.5pt;margin:12px 0 4px;text-transform:capitalize;}'
+    +'table{width:100%;border-collapse:collapse;}td{border-bottom:1px solid #ccc;padding:4px 6px;vertical-align:top;font-size:10pt;}td.h{width:44px;font-weight:bold;white-space:nowrap;}td.l{width:30%;}'
+    +'.cv{font-weight:bold;}.ob{color:#444;font-style:italic;}.ck{width:18px;}</style></head><body>';
+  grupos.forEach(function(g){
+    h+='<div class="g"><h1>Lista de cobertura fotográfica</h1><div class="sub">'+e(_fotoCobEvs(grupos))+' · gerada em '+new Date().toLocaleString('pt-BR')+'</div><h2>'+e(g.nome)+' · '+g.itens.length+' '+(g.itens.length===1?'item':'itens')+'</h2>';
+    var dia=null;
+    g.itens.forEach(function(s){
+      var dd=_fotoCobDiaTxt(s),d=_fotoDoc(s)||{};
+      if(dd!==dia){if(dia!==null)h+='</table>';h+='<h3>'+e(dd)+'</h3><table>';dia=dd;}
+      h+='<tr><td class="ck">☐</td><td class="h">'+e(s.time?s.time.str:'—')+'</td><td class="l">'+e(_sessaoLocal(s)||'—')+'</td><td><b>'+e(_dashSessTitulo(s))+'</b>'+(s._cat?' <i>(categoria)</i>':' <span style="color:#777;font-size:8.5pt">'+e(_fotoCod(s))+'</span>')
+        +(_fotoTemConv(s)?'<div class="cv">★ Convidados: '+e(_fotoConvTxt(s))+'</div>':'')+(d.obs?'<div class="ob">Obs.: '+e(d.obs)+'</div>':'')+'</td></tr>';
+    });
+    if(dia!==null)h+='</table>';
+    h+='</div>';
+  });
+  return h+'</body></html>';
+}
+// janela de exportação (computador): usa a lista filtrada da tela
+function _fotoCobAbrir(){
+  var m=document.getElementById('fotoModal');
+  if(!m){m=document.createElement('div');m.id='fotoModal';m.className='foto-modal';m.onclick=function(e){if(_cliqueNoFundo(e))_fotoFechar();};document.body.appendChild(m);}
+  _fotoAberta=null;
+  var nomes=_fotoCobGrupos(_fotoFiltradas(),'',true).map(function(g){return g.nome;});
+  m.innerHTML='<div class="foto-m-box" style="width:min(560px,100%);"><div class="foto-m-head"><div class="foto-m-tit">Lista de cobertura</div><button class="foto-m-x" onclick="_fotoFechar()">×</button></div>'
+    +'<div class="foto-m-dica" style="margin:4px 0 12px;">Sessões e categorias marcadas para cobertura, separadas por fotógrafo e por dia. Segue os filtros da tela (eventos, salas, mostras, datas…).</div>'
+    +'<label class="prog-modal-label">Fotógrafo</label><select class="prog-modal-input" id="fotoCobQuem" onchange="_fotoCobConta()"><option value="">Todos (uma página por fotógrafo)</option>'+nomes.map(function(n){return'<option value="'+esc(n)+'">'+esc(n)+'</option>';}).join('')+'</select>'
+    +'<label class="foto-m-chk" style="margin-top:10px;font-weight:400;"><input type="checkbox" id="fotoCobPass" onchange="_fotoCobConta()"> incluir dias anteriores a hoje</label>'
+    +'<div class="foto-m-msg" id="fotoCobMsg" style="margin:10px 0;"></div>'
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="print-btn primary" onclick="_fotoCobSaida(\'print\')">⎙ Imprimir / PDF</button><button class="print-btn" onclick="_fotoCobSaida(\'texto\')">Copiar texto (WhatsApp)</button><button class="print-btn" onclick="_fotoCobSaida(\'csv\')">⤓ CSV</button></div></div>';
+  m.style.display='flex';_fotoCobConta();
+}
+function _fotoCobOpts(){return{quem:((document.getElementById('fotoCobQuem')||{}).value)||'',pass:!!((document.getElementById('fotoCobPass')||{}).checked)};}
+function _fotoCobBase(){return window._mobileActive?_fotoBase():_fotoFiltradas();}
+function _fotoCobConta(){
+  var o=_fotoCobOpts(),g=_fotoCobGrupos(_fotoCobBase(),o.quem,o.pass),n=g.reduce(function(a,x){return a+x.itens.length;},0);
+  var el=document.getElementById('fotoCobMsg');if(el){el.textContent=n?n+' '+(n===1?'item':'itens')+(g.length>1?' em '+g.length+' listas':''):'Nada marcado para cobertura com esses filtros.';el.classList.toggle('erro',!n);}
+  return g;
+}
+async function _fotoCobSaida(tipo){
+  var g=_fotoCobConta();if(!g.length)return;
+  var msg=function(t,e){var el=document.getElementById('fotoCobMsg');if(el){el.textContent=t;el.classList.toggle('erro',!!e);}};
+  var o=_fotoCobOpts(),arq='cobertura'+(o.quem?'-'+normText(o.quem).replace(/[^a-z0-9]+/g,'-'):'')+'-'+_fotoHojeKey();
+  if(tipo==='print'){
+    var w=window.open('','_blank');if(!w){msg('O navegador bloqueou a janela de impressão. Libere pop-ups para o Flux.',true);return;}
+    w.document.open();w.document.write(_fotoCobPrintHtml(g));w.document.close();setTimeout(function(){try{w.focus();w.print();}catch(e){}},300);
+  }else if(tipo==='csv'){
+    var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([_fotoCobCSV(g)],{type:'text/csv;charset=utf-8'}));a.download=arq+'.csv';document.body.appendChild(a);a.click();a.remove();
+  }else{
+    var t=_fotoCobTexto(g);
+    if(tipo==='share'&&navigator.share){try{await navigator.share({title:'Lista de cobertura',text:t});return;}catch(e){if(e&&e.name==='AbortError')return;}}
+    try{await navigator.clipboard.writeText(t);msg('Texto copiado: cole no WhatsApp ou no e-mail.');}catch(e){prompt('Copie o texto:',t);}
+  }
+}
+
+/* ── FOTOGRAFIA no celular (14/12/2026) ──
+   Telas: 'fotografia' (agenda por dia), 'fotografia-item' (sessão/categoria: mesma montagem do computador,
+   _fotoCorpoHtml), 'fotografia-novacat' e 'fotografia-lista' (lista de cobertura para compartilhar). */
+var _mobFotoFiltro='',_mobFotoBusca='',_mobFotoPassado=false;
+function _mobFotoNaTela(){var c=_mobStack[_mobStack.length-1];return !!(c&&String(c.view||'').indexOf('fotografia')===0);}
+function olgaMobileFotografia(){_mobPush({view:'fotografia',params:{},title:'Fotografia'});_mobRenderFotografia({});}
+function olgaMobileFotoItem(id){
+  var top=_mobStack[_mobStack.length-1];
+  if(top&&(top.view==='fotografia-novacat'||(top.view==='fotografia-item'&&top.params&&top.params.id===id))){top.view='fotografia-item';top.params={id:id};}
+  else _mobPush({view:'fotografia-item',params:{id:id},title:'Fotografia'});
+  _mobRenderFotoItem({id:id});
+}
+function olgaMobileFotoNovaCat(){_mobPush({view:'fotografia-novacat',params:{},title:'Nova categoria'});_mobRenderFotoNovaCat();}
+function olgaMobileFotoLista(){_mobPush({view:'fotografia-lista',params:{},title:'Lista de cobertura'});_mobRenderFotoLista();}
+function _mobFotoRefresh(){
+  var cur=_mobStack[_mobStack.length-1];if(!cur)return;
+  if(cur.view==='fotografia'){if(document.activeElement&&document.activeElement.id==='mobFotoBusca')return;_mobRenderFotografia(cur.params,true);}
+  else if(cur.view==='fotografia-item'){if(document.getElementById('fotoMFotos'))_fotoModalFotos();else _mobRenderFotoItem(cur.params);}
+  else if(cur.view==='fotografia-lista')_fotoCobConta();
+}
+function _mobFotoFiltrar(f){_mobFotoFiltro=f;_mobRenderFotografia({},true);}
+function _mobFotoBuscar(v){
+  _mobFotoBusca=v;_mobRenderFotografia({},true);
+  var i=document.getElementById('mobFotoBusca');if(i){i.focus();try{i.setSelectionRange(v.length,v.length);}catch(e){}}
+}
+function _mobRenderFotografia(p,noScroll){
+  if(!dataLoaded){_mobSetContent('<div class="mob-empty">Dados não carregados.</div>');return;}
+  if(!_fotoTemAcesso()){_mobSetContent('<div class="mob-empty">Sem acesso ao módulo Fotografia.</div>');return;}
+  _fotoSync();_fotoAberta=null;
+  var hoje=_fotoHojeKey(),SD='0000-00-00',pal=normText(_mobFotoBusca).split(/\s+/).filter(Boolean);
+  var lista=_fotoBase().filter(function(s){
+    var d=_fotoDoc(s);
+    if(_mobFotoFiltro==='minhas'&&!_fotoEhMinha(d))return false;
+    if(_mobFotoFiltro==='cobrir'&&!(d&&d.cobrir))return false;
+    if(_mobFotoFiltro==='conv'&&!_fotoTemConv(s))return false;
+    if(_mobFotoFiltro==='cat'&&!s._cat)return false;
+    if(pal.length){var hay=normText([_dashSessTitulo(s),_sessaoLocal(s),s.nome,(!_hideGuests()&&s.convidados)||'',_fotoNomes(d).join(' ')].join(' '));if(!pal.every(function(x){return hay.indexOf(x)!==-1;}))return false;}
+    return true;
+  }).sort(_fotoOrdena);
+  var chip=function(f,t){return'<button class="print-btn'+(_mobFotoFiltro===f?' btn-on':'')+'" onclick="_mobFotoFiltrar(\''+f+'\')">'+t+'</button>';};
+  var html=_mobEventFilterHtml(_userEvSel)
+    +'<div class="mob-foto-bar">'+chip('','Todas')+chip('minhas','Minhas')+chip('cobrir','A cobrir')+chip('conv','★ Convidados')+chip('cat','Categorias')+'</div>'
+    +'<div class="mob-foto-bar"><input id="mobFotoBusca" class="mob-foto-busca" placeholder="buscar título, sala, convidado, fotógrafo…" value="'+esc(_mobFotoBusca)+'" oninput="_mobFotoBuscar(this.value)"></div>'
+    +'<div class="mob-foto-bar"><button class="print-btn" onclick="olgaMobileFotoNovaCat()">+ Categoria</button><button class="print-btn" onclick="olgaMobileFotoLista()">Lista de cobertura</button></div>';
+  if(!lista.length){_mobSetContent(html+'<div class="mob-empty">Nada com esses filtros.</div>');return;}
+  var P=_fotoPorDia(lista);
+  function linha(s){
+    var conv=_fotoTemConv(s);
+    return '<div class="mob-foto-row'+(conv?' foto-row-conv':'')+'" data-s="'+esc(s.nome)+'" onclick="olgaMobileFotoItem(this.dataset.s)">'
+      +'<div class="mob-foto-l1"><b>'+esc(s.time?s.time.str:'—')+'</b>'+_fotoEvTag(s)+'<span class="foto-mono">'+esc(_fotoCod(s))+'</span><span style="margin-left:auto;">'+_fotoNHtml(s)+'</span></div>'
+      +'<div class="mob-foto-tit">'+esc(_dashSessTitulo(s))+'</div>'
+      +(_sessaoLocal(s)?'<div class="mob-foto-sub">'+esc(_sessaoLocal(s))+'</div>':'')
+      +(conv?'<div class="foto-conv-linha" style="white-space:normal;">★ '+esc(_fotoConvTxt(s))+'</div>':'')
+      +'<div style="margin-top:5px;">'+_fotoCobHtml(s)+'</div></div>';
+  }
+  function dia(k){var arr=P.por[k];return'<div class="mob-section-title"'+(k===hoje?' style="color:var(--accent);"':'')+'>'+(k===SD?'Sem data':esc(_fotoCobDiaTxt(arr[0])))+(k===hoje?' · hoje':'')+' · '+esc(_fotoContaTxt(arr))+'</div>'+arr.map(linha).join('');}
+  var pass=P.keys.filter(function(k){return k<hoje&&k!==SD;}),fut=P.keys.filter(function(k){return k>=hoje;});
+  if(P.por[SD])html+=dia(SD);
+  if(pass.length)html+='<div class="mob-foto-bar"><button class="print-btn" onclick="_mobFotoPassado=!_mobFotoPassado;_mobRenderFotografia({},true)">'+(_mobFotoPassado?'▾ esconder':'▸ mostrar')+' '+pass.length+' '+(pass.length===1?'dia anterior':'dias anteriores')+'</button></div>'+(_mobFotoPassado?pass.map(dia).join(''):'');
+  html+=fut.map(dia).join('')+'<div style="height:24px;"></div>';
+  _mobSetContent(html);
+}
+function _mobRenderFotoItem(p){
+  if(!_fotoTemAcesso()){_mobSetContent('<div class="mob-empty">Sem acesso ao módulo Fotografia.</div>');return;}
+  _fotoSync();
+  var s=_fotoSess(p&&p.id);
+  if(!s){_mobSetContent('<div class="mob-empty">Carregando…</div>');return;}
+  _fotoAberta=s.nome;
+  var filmes=(s.filmes||[]).map(filmDisplayTitle).filter(Boolean);
+  _mobSetContent('<div class="mob-foto-head"><div class="mob-foto-l1">'+_fotoEvTag(s)+'<span class="foto-mono">'+esc(_fotoCod(s))+'</span></div>'
+    +'<div class="mob-foto-sub" style="margin-top:4px;">'+esc([s.date?s.date.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit'}):'',s.time?s.time.str:'',_sessaoLocal(s)].filter(Boolean).join(' · '))+'</div>'
+    +'<div class="foto-m-tit">'+esc(_dashSessTitulo(s))+'</div>'
+    +(filmes.length&&_dashSessTemNome(s)?'<div class="foto-m-dica">'+esc(filmes.join(' · '))+'</div>':'')
+    +(_gradeProgName(s)?'<div class="foto-m-dica">'+esc(_gradeProgName(s))+'</div>':'')+'</div>'
+    +'<div class="mob-foto-corpo">'+_fotoCorpoHtml(s,true)+'</div>');
+  _fotoModalFotos();
+}
+function _mobRenderFotoNovaCat(){
+  var evs=Array.from(_userEvSel).sort();
+  if(!evs.length){_mobSetContent('<div class="mob-empty">Marque um evento antes de criar a categoria.</div>');return;}
+  _mobSetContent('<div class="mob-foto-corpo" style="padding-top:14px;"><div class="foto-m-tit">Nova categoria de fotos</div>'
+    +'<div class="foto-m-dica" style="margin:4px 0 10px;">Para fotos fora das sessões: festas, bastidores, coletivas… Com data, aparece na agenda do dia.</div>'
+    +'<label class="prog-modal-label">Evento</label><select class="prog-modal-input" id="fotoCatEv">'+evs.map(function(e){return'<option value="'+esc(e)+'">'+esc(e)+'</option>';}).join('')+'</select>'
+    +_fotoCatCampos({})
+    +'<div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><button class="print-btn primary" onclick="_fotoCatCriar()">Criar</button><button class="print-btn" onclick="olgaMobileBack()">Cancelar</button><span class="foto-m-msg" id="fotoCatMsg"></span></div></div>');
+}
+function _mobRenderFotoLista(){
+  _fotoSync();
+  var nomes=_fotoCobGrupos(_fotoBase(),'',true).map(function(g){return g.nome;});
+  _mobSetContent('<div class="mob-foto-corpo" style="padding-top:14px;"><div class="foto-m-tit">Lista de cobertura</div>'
+    +'<div class="foto-m-dica" style="margin:4px 0 10px;">Sessões e categorias marcadas para cobertura nos eventos marcados, por fotógrafo e por dia.</div>'
+    +'<label class="prog-modal-label">Fotógrafo</label><select class="prog-modal-input" id="fotoCobQuem" onchange="_fotoCobConta()"><option value="">Todos</option>'+nomes.map(function(n){return'<option value="'+esc(n)+'">'+esc(n)+'</option>';}).join('')+'</select>'
+    +'<label class="foto-m-chk" style="margin-top:10px;font-weight:400;"><input type="checkbox" id="fotoCobPass" onchange="_fotoCobConta()"> incluir dias anteriores a hoje</label>'
+    +'<div class="foto-m-msg" id="fotoCobMsg" style="margin:10px 0;"></div>'
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;">'+(navigator.share?'<button class="print-btn primary" onclick="_fotoCobSaida(\'share\')">Compartilhar</button>':'')
+    +'<button class="print-btn'+(navigator.share?'':' primary')+'" onclick="_fotoCobSaida(\'texto\')">Copiar texto</button><button class="print-btn" onclick="_fotoCobSaida(\'print\')">⎙ PDF</button></div></div>');
+  _fotoCobConta();
 }
 /* ═══ PRINT TRAFFIC ═══════════════════════════════════════════════════
    Chegada das cópias das distribuidoras. printtraffic/{código da cópia}: sources (ids de

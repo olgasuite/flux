@@ -464,7 +464,15 @@ html[data-sem-bandeiras] .olga-flags{display:none!important;}
 .cartaz-janela-msg.erro{color:var(--warn);}
 .cartaz-campo{display:flex;gap:12px;align-items:flex-start;}
 /* Dashboard › Eventos: cards com cartaz, rolagem lateral */
-.dash-ev-row{display:flex;gap:16px;overflow-x:auto;padding:4px 2px 12px;scroll-snap-type:x proximity;}
+.dash-ev-wrap{position:relative;}
+.dash-ev-row{display:flex;gap:16px;overflow-x:auto;padding:4px 2px 12px;scroll-snap-type:x proximity;scrollbar-width:none;}
+.dash-ev-row::-webkit-scrollbar{display:none;}
+.dash-ev-seta{position:absolute;top:calc(50% - 26px);z-index:3;width:36px;height:52px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:26px;line-height:1;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .15s;box-shadow:0 2px 8px rgba(0,0,0,.25);}
+.dash-ev-seta.esq{left:4px;}
+.dash-ev-seta.dir{right:4px;}
+.dash-ev-wrap:hover .dash-ev-seta.pode{opacity:.92;pointer-events:auto;}
+.dash-ev-seta.pode:hover{opacity:1;color:var(--accent);}
+@media (hover:none){.dash-ev-seta{display:none;}.dash-ev-row{scrollbar-width:auto;}}
 .dash-ev-card{flex:0 0 220px;scroll-snap-align:start;display:flex;flex-direction:column;border:1px solid var(--border);background:var(--surface);}
 .dash-ev-capa{display:block;width:100%;aspect-ratio:2/3;padding:0;border:none;border-bottom:1px solid var(--border);background:var(--surface2);cursor:zoom-in;overflow:hidden;}
 .dash-ev-capa img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .2s;}
@@ -23043,7 +23051,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 14/12/2026 14:49';
+  var sysUpdate='última atualização do sistema · 14/12/2026 16:01';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -23090,7 +23098,7 @@ function _dashEventosBloco(colBlock){
     var d=(rec&&rec.data)||{},id=rec?rec.id:ev;
     return{ev:ev,id:id,d:d,ini:d.data_inicio||''};
   }).sort(function(a,b){return(b.ini||'').localeCompare(a.ini||'')||a.ev.localeCompare(b.ev,'pt-BR');});
-  var body='<div class="dash-ev-row">'+cards.map(function(c){
+  var body='<div class="dash-ev-wrap"><button class="dash-ev-seta esq" type="button" title="Anteriores" aria-label="Rolar para a esquerda" onclick="_dashEvRolar(this,-1)">‹</button><div class="dash-ev-row" onscroll="_dashEvSetas(this.parentNode)">'+cards.map(function(c){
     var d=c.d,ev=c.ev,cor=eventColors[ev]||{bg:'var(--surface2)',text:'var(--text-dim)'};
     var nome=d.nome_exibicao||d.nome||ev;
     var ct=_cartazDe(d);
@@ -23121,9 +23129,22 @@ function _dashEventosBloco(colBlock){
       +(_dashEvRevistaPode()&&mostras?'<div class="dash-ev-linha"><button class="cartaz-link" type="button" title="Abrir a revista deste evento" onclick="_dashEvAbrirRevista(\''+_trafSafe(ev)+'\')">revista</button></div>':'')
       +(d.texto_curatorial?'<div class="dash-ev-texto" title="'+esc(d.texto_curatorial)+'">'+esc(d.texto_curatorial)+'</div>':'')
       +'</div></div>';
-  }).join('')+'</div>';
+  }).join('')+'</div><button class="dash-ev-seta dir" type="button" title="Próximos" aria-label="Rolar para a direita" onclick="_dashEvRolar(this,1)">›</button></div>';
+  setTimeout(function(){document.querySelectorAll('.dash-ev-wrap').forEach(_dashEvSetas);},0);
   return colBlock('eventos','Eventos <span class="dash-days-badge">'+cards.length+'</span>',body,'dash-collapse-block-eventos');
 }
+// setas da fileira de eventos: só aparecem com o mouse em cima e quando há para onde rolar
+function _dashEvSetas(w){
+  var r=w&&w.querySelector('.dash-ev-row');if(!r)return;
+  var max=r.scrollWidth-r.clientWidth;
+  w.querySelector('.dash-ev-seta.esq').classList.toggle('pode',r.scrollLeft>4);
+  w.querySelector('.dash-ev-seta.dir').classList.toggle('pode',r.scrollLeft<max-4);
+}
+function _dashEvRolar(btn,dir){
+  var r=btn.parentNode.querySelector('.dash-ev-row');if(!r)return;
+  r.scrollBy({left:dir*Math.max(236,r.clientWidth-236),behavior:'smooth'});
+}
+window.addEventListener('resize',function(){document.querySelectorAll('.dash-ev-wrap').forEach(_dashEvSetas);});
 function _dashEvRevistaPode(){var t=document.getElementById('tabRevista');return!!(t&&!t.disabled&&t.style.display!=='none');}
 function _dashEvAbrirRevista(ev){
   if(!_dashEvRevistaPode())return;
@@ -34907,7 +34928,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 14/12/2026 14:49</span></div>
+<div id="page-footer"><span>última atualização · 14/12/2026 16:01</span></div>
 
 </div>
 

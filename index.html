@@ -472,7 +472,11 @@ html[data-sem-bandeiras] .olga-flags{display:none!important;}
 .dash-ev-sem{cursor:default;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:14px;text-align:center;font-family:var(--sans);font-size:15px;font-weight:600;line-height:1.3;}
 .dash-ev-sem small{font-family:var(--mono);font-size:9px;font-weight:400;opacity:.7;}
 .dash-ev-acoes{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:6px 12px 0;}
-.dash-ev-painel{flex-basis:100%;display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:8px;border:1px solid var(--border);background:var(--surface2);}
+.cartaz-ev-box{width:min(92vw,560px);}
+.cartaz-ev-corpo{display:flex;gap:16px;padding:16px;align-items:flex-start;}
+.cartaz-ev-prev{width:140px;flex:0 0 140px;aspect-ratio:2/3;object-fit:cover;border:1px solid var(--border);background:var(--surface2);}
+.cartaz-ev-vazio{display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:10px;color:var(--text-muted);}
+.cartaz-ev-campos{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:8px;}
 .dash-ev-painel-link{display:flex;gap:4px;width:100%;}
 .dash-ev-painel-link input{flex:1;min-width:0;font-size:11px;padding:3px 6px;}
 .dash-ev-dica{font-family:var(--mono);font-size:9px;color:var(--text-muted);line-height:1.4;}
@@ -8976,6 +8980,7 @@ async function _dashEvCartazGravar(id,cartaz,upStr){
   var antes=rec&&rec.data?{cartaz:rec.data.cartaz||'',cartaz_up:rec.data.cartaz_up||''}:{cartaz:'',cartaz_up:''};
   await window._olgaEventos.saveField(id,{cartaz:cartaz,cartaz_up:upStr});
   if(rec&&rec.data){rec.data.cartaz=cartaz;rec.data.cartaz_up=upStr;}
+  _dashEvCartazFechar();
   _cartazLiberar([{tipo:'e',id:id,d:antes}]);   // o arquivo anterior sai do Storage se ninguém mais usa
   if(typeof renderDash==='function')renderDash();
 }
@@ -8989,7 +8994,6 @@ async function _dashEvCartazEnviar(id,f){
   try{
     up=await _cartazSubir(id,'e',f,function(t){_dashEvCartazMsg(id,t);});
     _dashEvCartazMsg(id,'gravando…');
-    delete _dashEvCartazAberto[id];
     await _dashEvCartazGravar(id,up.med,JSON.stringify(up));
     _dashEvCartazMsg(id,'');
   }catch(e){
@@ -8998,20 +9002,43 @@ async function _dashEvCartazEnviar(id,f){
     _dashEvCartazMsg(id,'Erro: '+m,true);
   }finally{delete _dashEvCartazOcup[id];}
 }
-var _dashEvCartazAberto={};
-function _dashEvCartazPainel(id){
+// janela de envio do cartaz do evento: arquivo do computador | link | remover
+function _dashEvCartazJanela(id){
   if(!_cartazPodeEvento(id))return;
-  if(_dashEvCartazAberto[id])delete _dashEvCartazAberto[id];else _dashEvCartazAberto[id]=1;
-  if(typeof renderDash==='function')renderDash();
+  var rec=(window._adminEventosFullCache||[]).find(function(x){return x.id===id;});
+  var d=(rec&&rec.data)||{},ct=_cartazDe(d),nome=d.nome_exibicao||d.nome||id,sid=_trafSafe(id);
+  var m=document.getElementById('cartazEvJanela');
+  if(!m){
+    m=document.createElement('div');m.id='cartazEvJanela';m.className='cartaz-janela';
+    m.setAttribute('onclick','if(_cliqueNoFundo(event))_dashEvCartazFechar()');
+    document.body.appendChild(m);
+  }
+  m.innerHTML='<div class="cartaz-janela-box cartaz-ev-box">'
+    +'<div class="cartaz-janela-top"><span class="cartaz-janela-tit">Cartaz · '+esc(nome)+'</span><button class="cartaz-janela-x" title="Fechar" onclick="_dashEvCartazFechar()">×</button></div>'
+    +'<div class="cartaz-ev-corpo">'
+      +(ct?'<img class="cartaz-ev-prev" src="'+esc(ct.thumb)+'" alt="" referrerpolicy="no-referrer">':'<div class="cartaz-ev-prev cartaz-ev-vazio">sem cartaz</div>')
+      +'<div class="cartaz-ev-campos">'
+        +'<button class="print-btn" type="button" title="JPEG, PNG ou WebP, até 6 MB" onclick="_dashEvCartazEscolher(\''+sid+'\')">↑ Arquivo do computador</button>'
+        +'<span class="dash-ev-dica">JPEG, PNG ou WebP, até 6 MB.</span>'
+        +'<div class="dash-ev-painel-link"><input class="prog-modal-input" type="url" placeholder="ou cole o link da imagem" value="'+esc(ct&&!ct.up?ct.url:'')+'" onkeydown="if(event.key===\'Enter\'){event.preventDefault();_dashEvCartazLink(\''+sid+'\',this.value);}">'
+        +'<button class="print-btn" type="button" onclick="_dashEvCartazLink(\''+sid+'\',this.previousElementSibling.value)">Usar link</button></div>'
+        +'<span class="dash-ev-dica">No Google Drive, compartilhe como “Qualquer pessoa com o link”.</span>'
+        +(ct?'<button class="print-btn danger" type="button" onclick="_dashEvCartazRemover(\''+sid+'\')">× Remover cartaz</button>':'')
+        +'<span class="dash-ev-msg" data-ev="'+esc(id)+'"></span>'
+      +'</div>'
+    +'</div></div>';
+  m.style.display='flex';
 }
+function _dashEvCartazFechar(){var m=document.getElementById('cartazEvJanela');if(m){m.style.display='none';m.innerHTML='';}}
+document.addEventListener('keydown',function(e){if(e.key==='Escape'){var m=document.getElementById('cartazEvJanela');if(m&&m.style.display==='flex'){e.stopPropagation();_dashEvCartazFechar();}}},true);
 async function _dashEvCartazLink(id,url){
   if(!_cartazPodeEvento(id)||_dashEvCartazOcup[id])return;
   var rec=(window._adminEventosFullCache||[]).find(function(x){return x.id===id;});
   url=String(url||'').trim();
   if(!url){_dashEvCartazMsg(id,'Cole o link da imagem.',true);return;}
   if(!/^https?:\/\//i.test(url)){_dashEvCartazMsg(id,'O link precisa começar com http:// ou https://.',true);return;}
-  if(rec&&rec.data&&rec.data.cartaz===url){delete _dashEvCartazAberto[id];if(typeof renderDash==='function')renderDash();return;}
-  _dashEvCartazOcup[id]=1;delete _dashEvCartazAberto[id];
+  if(rec&&rec.data&&rec.data.cartaz===url){_dashEvCartazFechar();return;}
+  _dashEvCartazOcup[id]=1;
   try{_dashEvCartazMsg(id,'gravando…');await _dashEvCartazGravar(id,url,'');_dashEvCartazMsg(id,'');}
   catch(e){_dashEvCartazMsg(id,'Erro: '+(e&&e.code==='permission-denied'?'sem permissão para mudar o cartaz deste evento.':(e&&e.message||e)),true);}
   finally{delete _dashEvCartazOcup[id];}
@@ -9019,7 +9046,7 @@ async function _dashEvCartazLink(id,url){
 async function _dashEvCartazRemover(id){
   if(!_cartazPodeEvento(id)||_dashEvCartazOcup[id])return;
   if(!confirm('Remover o cartaz deste evento?'))return;
-  _dashEvCartazOcup[id]=1;delete _dashEvCartazAberto[id];
+  _dashEvCartazOcup[id]=1;
   try{await _dashEvCartazGravar(id,'','');}
   catch(e){_dashEvCartazMsg(id,'Erro: '+(e&&e.code==='permission-denied'?'sem permissão para mudar o cartaz deste evento.':(e&&e.message||e)),true);}
   finally{delete _dashEvCartazOcup[id];}
@@ -23008,7 +23035,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 14/12/2026 13:16';
+  var sysUpdate='última atualização do sistema · 14/12/2026 13:22';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -23071,17 +23098,7 @@ function _dashEventosBloco(colBlock){
     var sid=_trafSafe(c.id);
     var acoes='';
     if(_cartazPodeEvento(c.id)){
-      var aberto=!!_dashEvCartazAberto[c.id];
-      var linkAtual=ct&&!ct.up?ct.url:'';
-      acoes='<div class="dash-ev-acoes"><button class="print-btn'+(aberto?' btn-on':'')+'" type="button" title="Enviar um arquivo ou colar o link da imagem" onclick="_dashEvCartazPainel(\''+sid+'\')">↑ '+(ct?'Trocar cartaz':'Enviar cartaz')+'</button>'
-        +(aberto?'<div class="dash-ev-painel">'
-          +'<button class="print-btn" type="button" title="JPEG, PNG ou WebP, até 6 MB" onclick="_dashEvCartazEscolher(\''+sid+'\')">↑ Arquivo do computador</button>'
-          +'<div class="dash-ev-painel-link"><input class="prog-modal-input" type="url" placeholder="ou cole o link da imagem" value="'+esc(linkAtual)+'" onkeydown="if(event.key===\'Enter\'){event.preventDefault();_dashEvCartazLink(\''+sid+'\',this.value);}else if(event.key===\'Escape\'){_dashEvCartazPainel(\''+sid+'\');}">'
-          +'<button class="print-btn" type="button" onclick="_dashEvCartazLink(\''+sid+'\',this.previousElementSibling.value)">Usar link</button></div>'
-          +'<span class="dash-ev-dica">No Google Drive, compartilhe como “Qualquer pessoa com o link”.</span>'
-          +(ct?'<button class="print-btn danger" type="button" onclick="_dashEvCartazRemover(\''+sid+'\')">× Remover cartaz</button>':'')
-          +'</div>':'')
-        +'<span class="dash-ev-msg" data-ev="'+esc(c.id)+'"></span></div>';
+      acoes='<div class="dash-ev-acoes"><button class="print-btn" type="button" title="Enviar um arquivo ou colar o link da imagem" onclick="_dashEvCartazJanela(\''+sid+'\')">↑ '+(ct?'Trocar cartaz':'Enviar cartaz')+'</button></div>';
     }
     return'<div class="dash-ev-card">'+capa+acoes
       +'<div class="dash-ev-info">'
@@ -34838,7 +34855,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 14/12/2026 13:16</span></div>
+<div id="page-footer"><span>última atualização · 14/12/2026 13:22</span></div>
 
 </div>
 

@@ -4705,7 +4705,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
   import { getStorage, ref as stRef, uploadBytes, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js';
   import { getAuth, connectAuthEmulator, GoogleAuthProvider, GithubAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
-  import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, collection, doc, getDoc, getDocs, setDoc, deleteDoc, addDoc, serverTimestamp, query, where, documentId, orderBy, onSnapshot, writeBatch, runTransaction, terminate, clearIndexedDbPersistence, arrayUnion, arrayRemove } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+  import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, collection, doc, getDoc, getDocs, setDoc, deleteDoc, addDoc, serverTimestamp, query, where, documentId, orderBy, onSnapshot, writeBatch, runTransaction, terminate, clearIndexedDbPersistence, arrayUnion, arrayRemove, increment } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
   const firebaseConfig = {
     apiKey: "AIzaSyDIBhcsqlK3QebTmbWMNqsN_rPPybREj64",
@@ -5020,17 +5020,49 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     },
     save: async function(id, partial){ await setDoc(doc(db,'fotografia',id),partial,{merge:true}); },
     remove: async function(id){ await deleteDoc(doc(db,'fotografia',id)); },
+    // links (tipo 'link') ficam no array fotos do doc da sessão
     addFoto: async function(id, base, foto){ await setDoc(doc(db,'fotografia',id),Object.assign({},base,{fotos:arrayUnion(foto)}),{merge:true}); },
     delFoto: async function(id, base, foto){ await setDoc(doc(db,'fotografia',id),Object.assign({},base,{fotos:arrayRemove(foto)}),{merge:true}); },
-    // grava os metadados de uma foto já enviada (transação: não perde foto enviada ao mesmo tempo por outra pessoa)
-    setMeta: async function(id, fotoId, meta){
-      var ref=doc(db,'fotografia',id);
-      await runTransaction(db,async function(tx){
-        var snap=await tx.get(ref);if(!snap.exists())return;
-        var fotos=(snap.data().fotos||[]).map(function(p){return p&&p.id===fotoId?Object.assign({},p,{meta:meta}):p;});
-        tx.update(ref,{fotos:fotos});
-      });
-    }
+    // fotos enviadas: um doc por foto em fotografia_fotos/{id da foto} (item = id do doc da sessão);
+    // o doc da sessão guarda o contador n_fotos. Ordenação no cliente (sem índice composto).
+    listenFotos: function(ev, item, soPublico, cb){
+      var w=[where('event_name','==',ev)];
+      if(item)w.push(where('item','==',item));
+      if(soPublico)w.push(where('publico','==',true));
+      var q=query.apply(null,[collection(db,'fotografia_fotos')].concat(w));
+      return onSnapshot(q,function(snap){
+        var m={}; snap.forEach(function(d){m[d.id]=d.data();}); cb(m);
+      },function(e){ console.warn('snapshot fotografia_fotos '+ev+(item?' '+item:'')+':',e); cb(null,e); });
+    },
+    addUp: async function(id, base, foto){
+      var b=writeBatch(db);
+      b.set(doc(db,'fotografia_fotos',foto.id),foto);
+      b.set(doc(db,'fotografia',id),Object.assign({},base,{n_fotos:increment(1)}),{merge:true});
+      await b.commit();
+    },
+    delUp: async function(id, base, fotoId){
+      var b=writeBatch(db);
+      b.delete(doc(db,'fotografia_fotos',fotoId));
+      b.set(doc(db,'fotografia',id),Object.assign({},base,{n_fotos:increment(-1)}),{merge:true});
+      await b.commit();
+    },
+    // ids das fotos de um item (para excluir a Categoria Extra ou espelhar o "público")
+    fotosDoItem: async function(ev, item){
+      var s=await getDocs(query(collection(db,'fotografia_fotos'),where('event_name','==',ev),where('item','==',item)));
+      var a=[]; s.forEach(function(d){a.push(Object.assign({_id:d.id},d.data()));}); return a;
+    },
+    delFotos: async function(ids){
+      for(var i=0;i<ids.length;i+=400){var b=writeBatch(db);ids.slice(i,i+400).forEach(function(x){b.delete(doc(db,'fotografia_fotos',x));});await b.commit();}
+    },
+    // álbum público ou não: grava no doc da sessão e espelha em cada foto
+    setPublico: async function(id, base, ev, on){
+      await setDoc(doc(db,'fotografia',id),base,{merge:true});
+      var s=await getDocs(query(collection(db,'fotografia_fotos'),where('event_name','==',ev),where('item','==',id)));
+      var ids=[]; s.forEach(function(d){if(!!d.data().publico!==!!on)ids.push(d.id);});
+      for(var i=0;i<ids.length;i+=400){var b=writeBatch(db);ids.slice(i,i+400).forEach(function(x){b.update(doc(db,'fotografia_fotos',x),{publico:!!on});});await b.commit();}
+    },
+    // grava os metadados de uma foto já enviada
+    setMeta: async function(fotoId, meta){ await setDoc(doc(db,'fotografia_fotos',fotoId),{meta:meta},{merge:true}); }
   };
 
   // API cinemas — escrita de campos cert_*
@@ -23221,7 +23253,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 14/12/2026 21:47';
+  var sysUpdate='última atualização do sistema · 14/12/2026 22:12';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -35109,7 +35141,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 14/12/2026 21:47</span></div>
+<div id="page-footer"><span>última atualização · 14/12/2026 22:12</span></div>
 
 </div>
 
@@ -39393,7 +39425,45 @@ function _fotoCod(s){return s._cat?'categoria extra':stripEvPrefix(s.nome,s.even
 function _fotoPodeEditarCat(s){var d=_fotoDoc(s)||{},u=window._olgaUser||{};return _fotoCoordena(s.evento)||(d.criado_por&&d.criado_por===u.email);}
 function _fotoTemConv(s){return !!(s&&s.convidados&&String(s.convidados).trim());}
 function _fotoNomes(d){return(d&&Array.isArray(d.fotografos)?d.fotografos:[]).filter(Boolean);}
-function _fotoFotos(d){return d&&Array.isArray(d.fotos)?d.fotos:[];}
+// Fotos enviadas: um doc cada em fotografia_fotos, carregados sob demanda (item aberto; no Álbum, os
+// eventos marcados). Fora disso a contagem vem do contador n_fotos do doc da sessão. Links ficam no array fotos.
+var _fotoUpL={},_fotoUpIdx={};
+function _fotoUpQuer(){
+  var q={};if(!window._olgaFoto||!_fotoTemAcesso())return q;
+  var so=_fotoSoPublico();
+  if(_fotoAberta&&!so){var s=_fotoSess(_fotoAberta);if(s)q['i:'+_fotoDocId(s.nome)]={ev:s.evento,item:_fotoDocId(s.nome),so:false};}
+  if(currentMode==='fotografia'&&!window._mobileActive&&(_fotoVista==='album'||so))_userEvSel.forEach(function(ev){q['e:'+ev]={ev:ev,item:null,so:so};});
+  return q;
+}
+function _fotoUpSync(){
+  if(!window._olgaFoto||!window._olgaFoto.listenFotos)return;
+  var q=_fotoUpQuer(),mud=false;
+  Object.keys(_fotoUpL).forEach(function(k){if(q[k])return;try{_fotoUpL[k].un();}catch(e){}delete _fotoUpL[k];mud=true;});
+  Object.keys(q).forEach(function(k){
+    if(_fotoUpL[k])return;
+    var L={ok:false,m:{}},so=q[k].so;_fotoUpL[k]=L;
+    L.un=window._olgaFoto.listenFotos(q[k].ev,q[k].item,so,function(m,err){
+      if(_fotoUpL[k]!==L)return;
+      if(err)L.err=true;else{L.ok=true;L.err=false;L.m=m;if(!so)_fotoMetaFaltantes(m);}
+      _fotoUpIndexar();_fotoRefresh();
+    });
+  });
+  if(mud)_fotoUpIndexar();
+}
+function _fotoUpParar(){Object.keys(_fotoUpL).forEach(function(k){try{_fotoUpL[k].un();}catch(e){}});_fotoUpL={};_fotoUpIdx={};}
+function _fotoUpIndexar(){
+  var idx={},vis={};
+  Object.keys(_fotoUpL).forEach(function(k){var m=_fotoUpL[k].m||{};Object.keys(m).forEach(function(id){
+    if(vis[id])return;vis[id]=1;var p=Object.assign({},m[id],{id:id});(idx[p.item]=idx[p.item]||[]).push(p);
+  });});
+  Object.keys(idx).forEach(function(k){idx[k].sort(function(a,b){var x=a.em||'',y=b.em||'';return x<y?-1:x>y?1:String(a.nome||'').localeCompare(String(b.nome||''),'pt-BR',{numeric:true});});});
+  _fotoUpIdx=idx;
+}
+function _fotoUpCarregado(s){if(!s)return false;var a=_fotoUpL['i:'+_fotoDocId(s.nome)],b=_fotoUpL['e:'+s.evento];return !!((a&&a.ok)||(b&&b.ok));}
+function _fotoUps(s){return s?_fotoUpIdx[_fotoDocId(s.nome)]||[]:[];}
+function _fotoLinks(d){return(d&&Array.isArray(d.fotos)?d.fotos:[]).filter(function(p){return p&&p.tipo==='link';});}
+function _fotoNUps(s){if(_fotoUpCarregado(s))return _fotoUps(s).length;var d=_fotoDoc(s);return Math.max(0,(d&&d.n_fotos)||0);}
+function _fotoNTot(s){return _fotoNUps(s)+_fotoLinks(_fotoDoc(s)).length;}
 function _fotoEu(){var u=window._olgaUser||{};return[u.name,u.email].filter(Boolean).map(function(x){return normText(x).trim();});}
 function _fotoEhMinha(d){var eu=_fotoEu();return _fotoNomes(d).some(function(n){return eu.indexOf(normText(n).trim())!==-1;});}
 function _fotoDiaKey(s){return s.date?s.date.toISOString().slice(0,10):'0000-00-00';}
@@ -39447,7 +39517,6 @@ function _fotoSync(){
   Object.keys(want).forEach(function(ev){
     if(_fotoUnsubs[ev])return;
     _fotoUnsubs[ev]=window._olgaFoto.listen(ev,function(m,err){
-      if(!err&&!_fotoSoPublico())_fotoMetaFaltantes(m,ev);
       if(err)_fotoErroEv[ev]=1;
       else{
         delete _fotoErroEv[ev];
@@ -39457,6 +39526,7 @@ function _fotoSync(){
       _fotoRefresh();
     },_fotoSoPublico());
   });
+  _fotoUpSync();
 }
 // redesenha onde o módulo estiver aberto (computador ou celular)
 function _fotoRefresh(){
@@ -39467,7 +39537,7 @@ function _fotoParar(){
   Object.keys(_fotoUnsubs).forEach(function(ev){try{_fotoUnsubs[ev]();}catch(e){}});
   if(_fotoEquipeUnsub){try{_fotoEquipeUnsub();}catch(e){}_fotoEquipeUnsub=null;}
   _fotoUnsubs={};_fotoDocs={};_fotoErroEv={};
-  _fotoFechar();
+  _fotoFechar();_fotoUpParar();
 }
 // ── filtros ──
 function _fotoBase(){var as=allowedSalas();return sessoesArr.filter(function(s){return(!s.evento||_userEvSel.has(s.evento))&&(!as||!s.cinema||as.has(s.cinema));}).concat(_fotoCats().filter(function(s){return _userEvSel.has(s.evento);}));}
@@ -39518,7 +39588,7 @@ function _fotoFiltradas(){
     else if(F.tipo==='sessoes'){if(s._cat)return false;}
     else if(F.tipo&&(s._cat||!_sessPassaTipo(s,F.tipo)))return false;
     if(!_fotoPassaPres(s))return false;
-    var d=_fotoDoc(s),cob=!!(d&&d.cobrir),ns=_fotoNomes(d),nf=_fotoFotos(d).length;
+    var d=_fotoDoc(s),cob=!!(d&&d.cobrir),ns=_fotoNomes(d),nf=_fotoNTot(s);
     if(F.fot){
       if(F.fot==='__cobrir'){if(!cob)return false;}
       else if(F.fot==='__semfot'){if(!cob||ns.length)return false;}
@@ -39583,12 +39653,13 @@ function renderFotografia(){
 }
 function _fotoRenderTudo(){
   var el=document.getElementById('fotografia-container');if(!el||currentMode!=='fotografia')return;
+  _fotoUpSync();
   _fotoSelects();
   var lista=_fotoFiltradas();
   // álbum (e quem só vê álbuns públicos): resumo próprio, sem a faixa de categorias
   if(_fotoVista==='album'||_fotoSoPublico()){
-    var so=_fotoSoPublico(),alb=lista.filter(function(s){return _fotoFotos(_fotoDoc(s)).length&&(!so||_fotoPublico(s));}),nf=0;
-    alb.forEach(function(s){nf+=_fotoFotos(_fotoDoc(s)).filter(function(p){return p.tipo!=='link';}).length;});
+    var so=_fotoSoPublico(),alb=lista.filter(function(s){return _fotoNTot(s)&&(!so||_fotoPublico(s));}),nf=0;
+    alb.forEach(function(s){nf+=_fotoNUps(s);});
     var ha='<div class="foto-resumo"><b>'+alb.length+'</b> '+(alb.length===1?'álbum':'álbuns')+(so?' públicos':'')+' · ▣ '+nf+' foto'+(nf===1?'':'s')+'</div>';
     var er=Object.keys(_fotoErroEv);if(er.length)ha+='<div class="foto-aviso">Sem acesso à fotografia de: '+esc(er.join(', '))+'.</div>';
     el.innerHTML=ha+_fotoAlbum(lista);
@@ -39596,7 +39667,7 @@ function _fotoRenderTudo(){
     return;
   }
   var nConv=0,nCob=0,nSem=0,nFot=0,nMinhas=0;
-  lista.forEach(function(s){var d=_fotoDoc(s);if(_fotoTemConv(s))nConv++;if(d&&d.cobrir){nCob++;if(!_fotoNomes(d).length)nSem++;}nFot+=_fotoFotos(d).length;if(_fotoEhMinha(d))nMinhas++;});
+  lista.forEach(function(s){var d=_fotoDoc(s);if(_fotoTemConv(s))nConv++;if(d&&d.cobrir){nCob++;if(!_fotoNomes(d).length)nSem++;}nFot+=_fotoNTot(s);if(_fotoEhMinha(d))nMinhas++;});
   var html='<div class="foto-resumo"><b>'+lista.length+'</b> '+(lista.length===1?'sessão':'sessões')
     +' · <span class="foto-conv-txt">★ '+nConv+' com convidados</span>'
     +' · 📷 '+nCob+' a cobrir'+(nSem?' <span class="foto-alerta">('+nSem+' sem fotógrafo)</span>':'')
@@ -39623,7 +39694,7 @@ function _fotoCobHtml(s,curto){
   if(d&&d.cobrir)return '<span class="foto-chip on'+(ns.length?'':' sem')+'">📷 '+(ns.length?esc(ns.join(', ')):(curto?'cobrir':'cobrir · sem fotógrafo'))+'</span>';
   return _fotoCoordena(s.evento)?'<button class="recep-row-btn foto-marcar" data-s="'+esc(s.nome)+'" onclick="event.stopPropagation();_fotoMarcar(this.dataset.s,true)" title="Marcar que esta sessão precisa de cobertura">+ cobrir</button>':'';
 }
-function _fotoNHtml(s){var n=_fotoFotos(_fotoDoc(s)).length;return n?'<span class="foto-n" title="'+n+' foto'+(n>1?'s':'')+'">▣ '+n+'</span>':'';}
+function _fotoNHtml(s){var n=_fotoNTot(s);return n?'<span class="foto-n" title="'+n+' foto'+(n>1?'s':'')+'">▣ '+n+'</span>':'';}
 function _fotoPorDia(lista){var por={},keys=[];lista.forEach(function(s){var k=_fotoDiaKey(s);if(!por[k]){por[k]=[];keys.push(k);}por[k].push(s);});return{por:por,keys:keys};}
 function _fotoDiaLbl(k,s){return s&&s.date?s.date.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'}):'sem data';}
 function _fotoPassadoBtn(nDias,nSess){
@@ -39760,7 +39831,7 @@ function _fotoCorpoHtml(s,mob){
 function _fotoAbrirItem(id){if(window._mobileActive&&typeof olgaMobileFotoItem==='function')olgaMobileFotoItem(id);else _fotoAbrir(id);}
 function _fotoAbrir(nome){
   var s=_fotoSess(nome);if(!s)return;
-  _fotoAberta=nome;
+  _fotoAberta=nome;_fotoUpSync();
   var m=document.getElementById('fotoModal');
   if(!m){m=document.createElement('div');m.id='fotoModal';m.className='foto-modal';m.onclick=function(e){if(_cliqueNoFundo(e))_fotoFechar();};document.body.appendChild(m);}
   var filmes=(s.filmes||[]).map(filmDisplayTitle).filter(Boolean);
@@ -39856,23 +39927,25 @@ async function _fotoCatSalvar(){
 }
 async function _fotoCatExcluir(){
   var s=_fotoSess(_fotoAberta);if(!s||!s._cat||!_fotoPodeEditarCat(s))return;
-  var fotos=_fotoFotos(_fotoDoc(s)),ups=fotos.filter(function(p){return p.tipo!=='link';});
-  if(!confirm('Excluir a Categoria Extra "'+s.name+'"'+(fotos.length?' e '+fotos.length+' foto(s)/link(s)'+(ups.length?' (os arquivos são apagados)':''):'')+'?'))return;
+  var n=_fotoNTot(s),nu=_fotoNUps(s);
+  if(!confirm('Excluir a Categoria Extra "'+s.name+'"'+(n?' e '+n+' foto(s)/link(s)'+(nu?' (os arquivos são apagados)':''):'')+'?'))return;
   try{
+    _fotoCatMsg('Excluindo…');
+    var ups=await window._olgaFoto.fotosDoItem(s.evento,s.nome);
+    await window._olgaFoto.delFotos(ups.map(function(p){return p._id;}));
     await window._olgaFoto.remove(s.nome);
     ups.forEach(function(p){if(p.base)_catImgUpCaminhos(p,'foto').forEach(function(c){window._olgaStorage.apagar(c).catch(function(){});});});
     _fotoFechar();
     if(window._mobileActive&&_mobFotoNaTela())olgaMobileBack();
   }catch(e){_fotoCatMsg('Erro: '+_fotoErro(e),true);}
 }
-function _fotoFechar(){_fotoAberta=null;var m=document.getElementById('fotoModal');if(m){m.style.display='none';m.innerHTML='';}}
+function _fotoFechar(){_fotoAberta=null;var m=document.getElementById('fotoModal');if(m){m.style.display='none';m.innerHTML='';}_fotoUpSync();}
 function _fotoMsg(t,erro){var el=document.getElementById('fotoMMsg');if(el){el.textContent=t||'';el.classList.toggle('erro',!!erro);}}
 function _fotoPodeApagar(s,p){var u=window._olgaUser||{};return _fotoCoordena(s.evento)||(p.por&&p.por===u.email);}
 function _fotoModalFotos(){
   var box=document.getElementById('fotoMFotos'),s=_fotoSess(_fotoAberta);if(!box||!s)return;
-  var fotos=_fotoFotos(_fotoDoc(s));
-  if(!fotos.length){box.innerHTML='<div class="foto-m-dica" style="padding:14px 0;">Nenhuma foto ainda.</div>';return;}
-  var ups=fotos.filter(function(p){return p.tipo!=='link';}),links=fotos.filter(function(p){return p.tipo==='link';});
+  var ups=_fotoUps(s),links=_fotoLinks(_fotoDoc(s)),carregando=!_fotoUpCarregado(s)&&_fotoNUps(s)>0;
+  if(!ups.length&&!links.length&&!carregando){box.innerHTML='<div class="foto-m-dica" style="padding:14px 0;">Nenhuma foto ainda.</div>';return;}
   var h=_fotoAcessoCompleto()?'<div class="foto-m-acoes">'+_fotoPublicoBtn(s)+'<span class="foto-m-dica">'+(_fotoPublico(s)?'quem tem a autorização de ver álbuns públicos vê este álbum':'só a equipe de Fotografia vê este álbum')+'</span></div>':'';
   if(links.length)h+='<div class="foto-m-links">'+links.map(function(p){
     var host='';try{host=new URL(p.url).hostname.replace(/^www\./,'');}catch(e){}
@@ -39880,6 +39953,7 @@ function _fotoModalFotos(){
       +' <button class="recep-row-btn" data-u="'+esc(p.url)+'" onclick="_fotoCopiar(this.dataset.u)">copiar link</button>'
       +(_fotoPodeApagar(s,p)?' <button class="recep-row-btn danger" data-id="'+esc(p.id)+'" onclick="_fotoRemover(this.dataset.id)">×</button>':'')+'</div>';
   }).join('')+'</div>';
+  if(carregando)h+='<div class="foto-m-dica" style="padding:14px 0;">Carregando '+_fotoNUps(s)+' foto(s)…</div>';
   if(ups.length){
     h+='<div class="foto-m-acoes"><span class="foto-m-dica">'+ups.length+' foto'+(ups.length>1?'s':'')+' enviada'+(ups.length>1?'s':'')+'</span> <button class="recep-row-btn" onclick="_fotoCopiarTodos()">copiar links de todas</button></div>';
     h+='<div class="foto-m-grid">'+ups.map(function(p,i){
@@ -39897,7 +39971,7 @@ function _fotoModalFotos(){
 var _fotoVerItens=[],_fotoVerMeta=false;
 function _fotoVerDeSessao(i){
   var s=_fotoSess(_fotoAberta);
-  _fotoVerItens=_fotoFotos(_fotoDoc(s)).filter(function(p){return p.tipo!=='link';}).map(function(p){return{p:p,s:s};});
+  _fotoVerItens=_fotoUps(s).map(function(p){return{p:p,s:s};});
   _fotoVer(i);
 }
 function _fotoVer(i){
@@ -39920,7 +39994,7 @@ function _fotoVer(i){
 function _fotoVerFechar(){var v=document.getElementById('fotoVer');if(v){document.removeEventListener('keydown',v._k,true);v.remove();}}
 async function _fotoCopiar(u){try{await navigator.clipboard.writeText(u);_fotoMsg('Link copiado.');}catch(e){prompt('Copie o link:',u);}}
 async function _fotoCopiarTodos(){
-  var s=_fotoSess(_fotoAberta),t=_fotoFotos(_fotoDoc(s)).filter(function(p){return p.tipo!=='link';}).map(function(p){return p.url;}).join('\n');
+  var s=_fotoSess(_fotoAberta),t=_fotoUps(s).map(function(p){return p.url;}).join('\n');
   try{await navigator.clipboard.writeText(t);_fotoMsg('Links copiados (um por linha).');}catch(e){prompt('Copie os links:',t);}
 }
 async function _fotoSalvarCob(){
@@ -39965,8 +40039,8 @@ async function _fotoEnviar(files){
     if(f.size>_CAT_IMG_MAX){erros.push(f.name+': '+_catImgMB(f.size)+' (o limite é 6 MB)');continue;}
     try{
       var up=await _fotoSubir(s.evento,f,function(t){_fotoMsg('('+(i+1)+'/'+arr.length+') '+t);});
-      up.legenda=leg;
-      try{await window._olgaFoto.addFoto(_fotoDocId(s.nome),_fotoBaseDoc(s),up);ok++;}
+      up.legenda=leg;up.event_name=s.evento;up.item=_fotoDocId(s.nome);up.publico=_fotoPublico(s);
+      try{await window._olgaFoto.addUp(up.item,_fotoBaseDoc(s),up);ok++;}
       catch(e){_catImgUpCaminhos(up,'foto').forEach(function(c){window._olgaStorage.apagar(c).catch(function(){});});throw e;}
     }catch(e){erros.push(f.name+': '+_fotoErro(e));}
   }
@@ -39982,10 +40056,11 @@ async function _fotoLink(){
 }
 async function _fotoRemover(fid){
   var s=_fotoSess(_fotoAberta);if(!s)return;
-  var p=_fotoFotos(_fotoDoc(s)).find(function(x){return x.id===fid;});if(!p||!_fotoPodeApagar(s,p))return;
+  var p=_fotoLinks(_fotoDoc(s)).concat(_fotoUps(s)).find(function(x){return x.id===fid;});if(!p||!_fotoPodeApagar(s,p))return;
   if(!confirm(p.tipo==='link'?'Remover este link?':'Remover esta foto? O arquivo é apagado.'))return;
   try{
-    await window._olgaFoto.delFoto(_fotoDocId(s.nome),_fotoBaseDoc(s),p);
+    if(p.tipo==='link')await window._olgaFoto.delFoto(_fotoDocId(s.nome),_fotoBaseDoc(s),p);
+    else await window._olgaFoto.delUp(_fotoDocId(s.nome),_fotoBaseDoc(s),p.id);
     if(p.tipo!=='link'&&p.base)_catImgUpCaminhos(p,'foto').forEach(function(c){window._olgaStorage.apagar(c).catch(function(e){console.warn('apagar foto:',e);});});
     _fotoMsg('Removido.');
   }catch(e){_fotoMsg('Erro: '+_fotoErro(e),true);}
@@ -39993,8 +40068,8 @@ async function _fotoRemover(fid){
 function _fotoOrdena(a,b){var ka=_fotoDiaKey(a),kb=_fotoDiaKey(b);if(ka!==kb)return ka<kb?-1:1;var t=_fotoMin(a)-_fotoMin(b);return t||_sessaoLocal(a).localeCompare(_sessaoLocal(b),'pt-BR');}
 /* ── METADADOS (EXIF / IPTC / XMP / GPS) ──
    Lidos do arquivo original (as cópias med/thumb perdem os metadados ao reduzir) com a biblioteca exifr,
-   no envio, e gravados em fotos[i].meta. Fotos antigas sem meta: quem tem acesso completo lê e grava
-   em segundo plano ao abrir o módulo (transação _olgaFoto.setMeta). Campos: camera, lente, data
+   no envio, e gravados no doc da foto (fotografia_fotos, campo meta). Fotos sem meta: quem tem acesso
+   completo lê e grava em segundo plano quando elas são carregadas (_olgaFoto.setMeta). Campos: camera, lente, data
    ('AAAA-MM-DD HH:MM:SS', hora local da câmera), iso, abertura, exposicao (s), focal (mm), autor,
    direitos, titulo, legenda, palavras, lat, lon, software. */
 var _fotoExifrP=null;
@@ -40052,11 +40127,11 @@ function _fotoMetaHtml(m){
 }
 // fotos antigas sem metadados: lê e grava, uma por vez, em segundo plano
 var _fotoMetaFeitos={},_fotoMetaFila=[],_fotoMetaRodando=false;
-function _fotoMetaFaltantes(m,ev){
+function _fotoMetaFaltantes(m){
   if(!_fotoAcessoCompleto())return;
-  Object.keys(m||{}).forEach(function(id){(m[id].fotos||[]).forEach(function(p){
-    if(p&&p.tipo!=='link'&&p.url&&p.id&&p.meta===undefined&&!_fotoMetaFeitos[p.id]){_fotoMetaFeitos[p.id]=1;_fotoMetaFila.push({doc:id,p:p});}
-  });});
+  Object.keys(m||{}).forEach(function(id){var p=m[id];
+    if(p&&p.url&&p.meta===undefined&&!_fotoMetaFeitos[id]){_fotoMetaFeitos[id]=1;_fotoMetaFila.push({id:id,p:p});}
+  });
   _fotoMetaRodar();
 }
 async function _fotoMetaRodar(){
@@ -40064,7 +40139,7 @@ async function _fotoMetaRodar(){
   try{
     while(_fotoMetaFila.length){
       var it=_fotoMetaFila.shift();
-      try{var meta=await _fotoLerMeta(it.p.url);await window._olgaFoto.setMeta(it.doc,it.p.id,meta);}
+      try{var meta=await _fotoLerMeta(it.p.url);await window._olgaFoto.setMeta(it.id,meta);}
       catch(e){console.warn('metadados de '+(it.p.nome||it.p.id)+':',e);}
     }
   }finally{_fotoMetaRodando=false;}
@@ -40079,23 +40154,24 @@ function _fotoPublicoBtn(s){
 }
 async function _fotoPublicoSet(nome,on){
   var s=_fotoSess(nome);if(!s||!_fotoAcessoCompleto())return;
-  try{await window._olgaFoto.save(_fotoDocId(nome),Object.assign(_fotoBaseDoc(s),{publico:!!on,publico_por:(window._olgaUser&&window._olgaUser.email)||'',publico_em:new Date().toISOString()}));}
+  try{await window._olgaFoto.setPublico(_fotoDocId(nome),Object.assign(_fotoBaseDoc(s),{publico:!!on,publico_por:(window._olgaUser&&window._olgaUser.email)||'',publico_em:new Date().toISOString()}),s.evento,!!on);}
   catch(e){alert('Não foi possível gravar: '+_fotoErro(e));}
 }
 function _fotoAlbum(lista){
-  var so=_fotoSoPublico(),grupos=lista.filter(function(s){return _fotoFotos(_fotoDoc(s)).length&&(!so||_fotoPublico(s));});
+  var so=_fotoSoPublico(),grupos=lista.filter(function(s){return _fotoNTot(s)&&(!so||_fotoPublico(s));});
   _fotoAlbumItens=[];
   if(!grupos.length)return '<div class="foto-vazio">'+(so?'Nenhum álbum público com esses filtros.':'Nenhuma foto com esses filtros.')+'</div>';
   return '<div class="foto-album">'+grupos.map(function(s){
-    var fotos=_fotoFotos(_fotoDoc(s)),ups=fotos.filter(function(p){return p.tipo!=='link';}),links=fotos.filter(function(p){return p.tipo==='link';});
+    var ups=_fotoUps(s),links=_fotoLinks(_fotoDoc(s)),nu=_fotoNUps(s);
     var h='<div class="foto-alb-g"><div class="foto-alb-h">'
       +'<span class="foto-alb-data">'+esc(s.date?_fotoCobDiaTxt(s):'sem data')+(s.time?' '+esc(s.time.str):'')+'</span>'
       +'<span class="foto-alb-tit">'+esc(_dashSessTitulo(s))+'</span>'
       +'<span class="foto-m-dica">'+esc([_fotoCod(s),_sessaoLocal(s)].filter(Boolean).join(' · '))+'</span>'+_fotoEvTag(s)
-      +'<span class="foto-alb-n">▣ '+ups.length+(links.length?' · 🔗 '+links.length:'')+'</span>'
+      +'<span class="foto-alb-n">▣ '+nu+(links.length?' · 🔗 '+links.length:'')+'</span>'
       +(so?'':'<span class="foto-alb-acoes">'+_fotoPublicoBtn(s)+'<button class="print-btn" data-s="'+esc(s.nome)+'" onclick="_fotoAbrir(this.dataset.s)">abrir</button></span>')
       +'</div>';
     if(links.length)h+='<div class="foto-alb-links">'+links.map(function(p){var host='';try{host=new URL(p.url).hostname.replace(/^www\./,'');}catch(e){}return'<a href="'+esc(p.url)+'" target="_blank" rel="noopener">🔗 '+esc(p.legenda||host||p.url)+'</a>';}).join('')+'</div>';
+    if(!_fotoUpCarregado(s)&&nu)h+='<div class="foto-m-dica" style="padding:8px 0;">Carregando…</div>';
     if(ups.length)h+='<div class="foto-alb-grid">'+ups.map(function(p){
       var k=_fotoAlbumItens.push({p:p,s:s})-1;
       return '<img src="'+esc(p.thumb||p.med||p.url)+'" loading="lazy" alt="" title="'+esc([p.legenda||p.nome||'',p.meta&&p.meta.data?_fotoMetaDataTxt(p.meta.data):''].filter(Boolean).join(' · '))+'" onclick="_fotoVerAlbum('+k+')">';
@@ -40223,7 +40299,7 @@ function _mobFotoBuscar(v){
 function _mobRenderFotografia(p,noScroll){
   if(!dataLoaded){_mobSetContent('<div class="mob-empty">Dados não carregados.</div>');return;}
   if(!_fotoAcessoCompleto()){_mobSetContent('<div class="mob-empty">Sem acesso ao módulo Fotografia.</div>');return;}
-  _fotoSync();_fotoAberta=null;
+  _fotoAberta=null;_fotoSync();
   var hoje=_fotoHojeKey(),SD='0000-00-00',pal=normText(_mobFotoBusca).split(/\s+/).filter(Boolean);
   var lista=_fotoBase().filter(function(s){
     var d=_fotoDoc(s);
@@ -40262,7 +40338,7 @@ function _mobRenderFotoItem(p){
   _fotoSync();
   var s=_fotoSess(p&&p.id);
   if(!s){_mobSetContent('<div class="mob-empty">Carregando…</div>');return;}
-  _fotoAberta=s.nome;
+  _fotoAberta=s.nome;_fotoUpSync();
   var filmes=(s.filmes||[]).map(filmDisplayTitle).filter(Boolean);
   _mobSetContent('<div class="mob-foto-head"><div class="mob-foto-l1">'+_fotoEvTag(s)+'<span class="foto-mono">'+esc(_fotoCod(s))+'</span></div>'
     +'<div class="mob-foto-sub" style="margin-top:4px;">'+esc([s.date?s.date.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit'}):'',s.time?s.time.str:'',_sessaoLocal(s)].filter(Boolean).join(' · '))+'</div>'

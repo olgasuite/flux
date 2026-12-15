@@ -3939,6 +3939,8 @@ mark{background:rgba(255,186,32,0.28);color:var(--accent);border-radius:2px;padd
 .foto-nw{white-space:nowrap;}
 .foto-hoje{color:var(--accent);font-weight:600;}
 .foto-dias{display:flex;flex-wrap:wrap;gap:4px;padding:0 24px 10px;}
+.foto-pres{display:inline-flex;gap:3px;margin-left:4px;}
+.foto-pill.foto-pill-neg{color:var(--warn);border-color:rgba(255,180,171,0.5);background:rgba(255,180,171,0.08);}
 .foto-cats{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:0 24px 12px;}
 .foto-cats-lbl{font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-muted);margin-right:4px;}
 .foto-dia-n{font-size:9px;opacity:.8;}
@@ -7391,10 +7393,10 @@ window.addEventListener('DOMContentLoaded',function(){
 <div class="mode-bar hidden" id="barFotografia">
   <span class="foto-vistas"><button class="print-btn foto-vista-btn" data-v="lista" onclick="_fotoVistaSet('lista')">Lista</button><button class="print-btn foto-vista-btn" data-v="grade" onclick="_fotoVistaSet('grade')">Grade</button><button class="print-btn foto-vista-btn" data-v="tabela" onclick="_fotoVistaSet('tabela')">Tabela</button></span>
   <button class="print-btn" onclick="_fotoHoje()" style="margin-left:6px;">Hoje</button>
-  <button class="print-btn" onclick="_fotoNovaCat()" style="margin-left:6px;" title="Categoria de fotos fora das sessões (festas, bastidores…)">+ Categoria</button>
+  <button class="print-btn" onclick="_fotoNovaCat()" style="margin-left:6px;" title="Categoria Extra: fotos fora das sessões (festas, bastidores…)">+ Categoria Extra</button>
   <button class="print-btn" onclick="_fotoCobAbrir()" style="margin-left:6px;" title="Lista das sessões a cobrir, por fotógrafo, para imprimir ou mandar">⎙ Lista de cobertura</button>
   <select id="fotoFot" style="min-width:170px;margin-left:8px;" onchange="_fotoSet('fot',this.value)"></select>
-  <select id="fotoConv" style="min-width:150px;margin-left:4px;" onchange="_fotoSet('conv',this.value)"><option value="">Convidados: todas</option><option value="com">Com convidados</option><option value="sem">Sem convidados</option></select>
+  <span id="fotoPres" class="foto-pres" title="1 clique: tem · 2 cliques: não tem · 3 cliques: desliga"></span>
   <select id="fotoCx" style="min-width:150px;margin-left:4px;" onchange="_fotoSet('cx',this.value)"></select>
   <select id="fotoSala" style="min-width:150px;margin-left:4px;" onchange="_fotoSet('sala',this.value)"></select>
   <input type="text" id="fotoTit" placeholder="título, convidado, fotógrafo…" style="height:28px;padding:0 8px;border:1px solid var(--border);border-radius:4px;background:var(--surface);color:var(--text);font-family:var(--mono);font-size:10px;min-width:200px;margin-left:4px;" oninput="_fotoF.tit=this.value;_fotoRenderTudo();">
@@ -7402,7 +7404,7 @@ window.addEventListener('DOMContentLoaded',function(){
   <select id="fotoProg" style="min-width:150px;margin-left:4px;" onchange="_fotoSet('prog',this.value)"></select>
   <select id="fotoMostra" style="min-width:150px;margin-left:4px;" onchange="_fotoSet('mostra',this.value)"></select>
   <select id="fotoSub" style="min-width:150px;margin-left:4px;" onchange="_fotoSet('sub',this.value)"></select>
-  <select id="fotoTipo" style="min-width:150px;margin-left:4px;" onchange="_fotoSet('tipo',this.value)"><option value="">Tudo</option><option value="sessoes">Só sessões</option><option value="filmes">Só sessões com filmes</option><option value="paralelas">Só atividades paralelas</option><option value="categorias">Só categorias</option></select>
+  <select id="fotoTipo" style="min-width:150px;margin-left:4px;" onchange="_fotoSet('tipo',this.value)"><option value="">Tudo</option><option value="sessoes">Só sessões</option><option value="filmes">Só sessões com filmes</option><option value="paralelas">Só atividades paralelas</option><option value="categorias">Só categorias extras</option></select>
   <button class="print-btn" id="fotoLimparBtn" onclick="_fotoLimpar()" style="margin-left:6px;display:none;">× limpar filtros</button>
 </div>
 <div class="mode-bar hidden" id="barDownloads"></div>
@@ -23192,7 +23194,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 14/12/2026 21:01';
+  var sysUpdate='última atualização do sistema · 14/12/2026 21:33';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -35079,7 +35081,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 14/12/2026 21:01</span></div>
+<div id="page-footer"><span>última atualização · 14/12/2026 21:33</span></div>
 
 </div>
 
@@ -39327,7 +39329,8 @@ function _trafPrimeiroVisivel(pref){var ord=[pref,'interno','operacao'];for(var 
    Arquivos no Storage: fotografia/{evento}/{pasta}/{orig|med|thumb}/foto.ext (original até 6 MB). */
 var _fotoDocs={},_fotoUnsubs={},_fotoErroEv={},_fotoProgPedido=false,_fotoAberta=null,_fotoHidePast=true,_fotoDia='';
 var _fotoVista=(function(){try{return localStorage.getItem('olgaFotoVista')||'lista';}catch(e){return'lista';}})();
-var _fotoF={cx:'',sala:'',tit:'',data:'',prog:'',mostra:'',sub:'',tipo:'',conv:'',fot:''};
+// pconv/pdeb/papr = pills Convidados/Debate/Apresentação: '' desligada, '1' tem, '-1' não tem (todas as ligadas valem juntas)
+var _fotoF={cx:'',sala:'',tit:'',data:'',prog:'',mostra:'',sub:'',tipo:'',pconv:'',pdeb:'',papr:'',fot:''};
 function _fotoTemAcesso(){
   var u=window._olgaUser;if(!u)return false;
   if(u.role==='admin'||u.role==='admin_evento'||(u.admin_eventos||[]).length)return true;
@@ -39350,11 +39353,11 @@ function _fotoCats(){
     var d=_fotoDocs[id];if(!d||d.tipo!=='categoria')return;
     var dt=null;if(/^\d{4}-\d{2}-\d{2}$/.test(d.data||'')){var p=d.data.split('-');dt=new Date(+p[0],+p[1]-1,+p[2]);}
     var tm=null;if(/^\d{1,2}:\d{2}$/.test(d.hora||'')){var q=d.hora.split(':');tm={h:+q[0],m:+q[1],str:d.hora};}
-    out.push({nome:id,_cat:true,evento:d.event_name||'',name:d.nome||'(sem nome)',date:dt,time:tm,cinema:'',local_livre:d.local||'',filmes:[],convidados:''});
+    out.push({nome:id,_cat:true,evento:d.event_name||'',name:d.nome||'(sem nome)',date:dt,time:tm,cinema:'',local_livre:d.local||'',filmes:[],convidados:'',program_id:d.mostra||'',subprogram_id:d.submostra||''});
   });
   return out;
 }
-function _fotoCod(s){return s._cat?'categoria':stripEvPrefix(s.nome,s.evento);}
+function _fotoCod(s){return s._cat?'categoria extra':stripEvPrefix(s.nome,s.evento);}
 function _fotoPodeEditarCat(s){var d=_fotoDoc(s)||{},u=window._olgaUser||{};return _fotoCoordena(s.evento)||(d.criado_por&&d.criado_por===u.email);}
 function _fotoTemConv(s){return !!(s&&s.convidados&&String(s.convidados).trim());}
 function _fotoNomes(d){return(d&&Array.isArray(d.fotografos)?d.fotografos:[]).filter(Boolean);}
@@ -39450,6 +39453,25 @@ function _fotoHoje(){
   }
   _fotoRenderTudo();
 }
+// pills Convidados / Debate / Apresentação (1 clique: tem · 2: não tem · 3: desliga)
+var _FOTO_PRES=[['pconv','Convidados',function(s){return _fotoTemConv(s);}],['pdeb','Debate',function(s){return _fotoSim(s.col_ag);}],['papr','Apresentação',function(s){return _fotoSim(s.apresentacao);}]];
+function _fotoSim(v){return String(v||'').trim().toLowerCase()==='sim';}
+function _fotoPassaPres(s){
+  return _FOTO_PRES.every(function(p){var v=_fotoF[p[0]];if(!v)return true;var tem=p[2](s);return v==='1'?tem:!tem;});
+}
+function _fotoPresCiclo(k){var v=_fotoF[k];_fotoF[k]=v===''?'1':v==='1'?'-1':'';_fotoRenderTudo();}
+function _fotoPresHtml(){
+  return _FOTO_PRES.map(function(p){
+    var v=_fotoF[p[0]];
+    return '<button class="print-btn foto-pill'+(v==='1'?' btn-on':v==='-1'?' foto-pill-neg':'')+'" onclick="_fotoPresCiclo(\''+p[0]+'\')" title="'+(v==='1'?'Mostrando só as que têm '+p[1].toLowerCase()+' · clique para inverter':v==='-1'?'Mostrando só as que NÃO têm '+p[1].toLowerCase()+' · clique para desligar':'Clique para mostrar só as que têm '+p[1].toLowerCase())+'">'+(v==='-1'?'sem ':'')+esc(p[1])+'</button>';
+  }).join('');
+}
+// a sessão já começou (para "Aguardando fotos"); sem data = não
+function _fotoJaAconteceu(s){
+  if(!s.date)return false;
+  var t=new Date(s.date.getTime());if(s.time)t.setHours(s.time.h,s.time.m,0,0);else{t.setHours(0,0,0,0);t.setDate(t.getDate()+1);}
+  return t.getTime()<=Date.now();
+}
 function _fotoFiltradas(){
   var F=_fotoF,pal=F.tit?normText(F.tit).split(/\s+/).filter(Boolean):[];
   return _fotoBase().filter(function(s){
@@ -39462,16 +39484,14 @@ function _fotoFiltradas(){
     if(F.tipo==='categorias'){if(!s._cat)return false;}
     else if(F.tipo==='sessoes'){if(s._cat)return false;}
     else if(F.tipo&&(s._cat||!_sessPassaTipo(s,F.tipo)))return false;
-    if(F.conv==='com'&&!_fotoTemConv(s))return false;
-    if(F.conv==='sem'&&_fotoTemConv(s))return false;
+    if(!_fotoPassaPres(s))return false;
     var d=_fotoDoc(s),cob=!!(d&&d.cobrir),ns=_fotoNomes(d),nf=_fotoFotos(d).length;
     if(F.fot){
       if(F.fot==='__cobrir'){if(!cob)return false;}
       else if(F.fot==='__semfot'){if(!cob||ns.length)return false;}
-      else if(F.fot==='__pend'){if(!cob||nf)return false;}
+      else if(F.fot==='__aguard'){if(!cob||nf||!_fotoJaAconteceu(s))return false;}
       else if(F.fot==='__comfotos'){if(!nf)return false;}
       else if(F.fot==='__nao'){if(cob)return false;}
-      else if(F.fot==='__minhas'){if(!_fotoEhMinha(d))return false;}
       else if(ns.indexOf(F.fot)===-1)return false;
     }
     if(pal.length){
@@ -39508,10 +39528,10 @@ function _fotoSelects(){
   var subOpts=F.mostra?_sessSubmostrasDe(base,F.mostra):[];
   enche('fotoSub','Todas as submostras',subOpts,'sub');
   if(document.getElementById('fotoSub'))document.getElementById('fotoSub').style.display=subOpts.length?'':'none';
-  enche('fotoFot','Cobertura: todas',[['__minhas','Delegadas a mim'],['__cobrir','Precisam de cobertura'],['__semfot','A cobrir, sem fotógrafo'],['__pend','A cobrir, ainda sem fotos'],['__comfotos','Com fotos'],['__nao','Sem marcação']].concat(ord(nomes).map(function(o){return[o[0],'Fotógrafo: '+o[0]];})),'fot');
+  enche('fotoFot','Cobertura',[['__cobrir','A cobrir'],['__semfot','A cobrir, sem fotógrafo'],['__aguard','Aguardando fotos'],['__comfotos','Com fotos'],['__nao','Sem cobertura']].concat(ord(nomes)),'fot');
   var g=function(id){return document.getElementById(id);};
   if(g('fotoTipo'))g('fotoTipo').value=F.tipo;
-  if(g('fotoConv'))g('fotoConv').value=F.conv;
+  if(g('fotoPres'))g('fotoPres').innerHTML=_fotoPresHtml();
   if(g('fotoData'))g('fotoData').value=F.data;
   if(g('fotoTit')&&document.activeElement!==g('fotoTit'))g('fotoTit').value=F.tit;
   document.querySelectorAll('.foto-vista-btn').forEach(function(b){b.classList.toggle('btn-on',b.dataset.v===_fotoVista);});
@@ -39541,7 +39561,7 @@ function _fotoRenderTudo(){
   if(errs.length)html+='<div class="foto-aviso">Sem acesso à fotografia de: '+esc(errs.join(', '))+'.</div>';
   // faixa fixa com todas as categorias dos eventos marcados (com ou sem data, ignora os filtros)
   var cats=_fotoCats().filter(function(s){return _userEvSel.has(s.evento);}).sort(function(a,b){return a.name.localeCompare(b.name,'pt-BR',{sensitivity:'base'})||_fotoOrdena(a,b);});
-  if(cats.length)html+='<div class="foto-cats"><span class="foto-cats-lbl">Categorias</span>'+cats.map(function(s){
+  if(cats.length)html+='<div class="foto-cats"><span class="foto-cats-lbl">Categorias extras</span>'+cats.map(function(s){
     return '<button class="print-btn" data-s="'+esc(s.nome)+'" onclick="_fotoAbrir(this.dataset.s)" title="'+esc([s.evento,s.date?_fotoCobDiaTxt(s):'sem data',s.local_livre].filter(Boolean).join(' · '))+'">'+esc(s.name)+(s.date?' · '+esc(_fotoCobDiaTxt(s)):'')+' '+_fotoNHtml(s)+'</button>';
   }).join('')+'</div>';
   if(!lista.length)html+='<div class="foto-vazio">Nenhuma sessão com esses filtros.</div>';
@@ -39566,7 +39586,7 @@ function _fotoPassadoBtn(nDias,nSess){
 }
 function _fotoContaTxt(arr){
   var c=arr.filter(function(s){return s._cat;}).length,n=arr.length-c,p=[];
-  if(n)p.push(n+' '+(n===1?'sessão':'sessões'));if(c)p.push(c+' '+(c===1?'categoria':'categorias'));
+  if(n)p.push(n+' '+(n===1?'sessão':'sessões'));if(c)p.push(c+' '+(c===1?'categoria extra':'categorias extras'));
   return p.join(' · ');
 }
 function _fotoLista(lista){
@@ -39575,7 +39595,7 @@ function _fotoLista(lista){
     var conv=_fotoTemConv(s),d=_fotoDoc(s);
     return '<div class="sess-row foto-row'+(conv?' foto-row-conv':'')+(d&&d.cobrir?' foto-row-cob':'')+'" data-s="'+esc(s.nome)+'" onclick="_fotoAbrir(this.dataset.s)">'
       +'<span class="sess-time">'+esc(s.time?s.time.str:'—')+'</span>'
-      +'<span class="sess-name" title="'+esc(s._cat?'categoria de fotos':s.nome)+'">'+esc(_fotoCod(s))+'</span>'
+      +'<span class="sess-name" title="'+esc(s._cat?'Categoria Extra':s.nome)+'">'+esc(_fotoCod(s))+'</span>'
       +'<span class="sess-display-name"><span class="sess-tit-linha" title="'+esc(_dashSessTitulo(s))+'">'+esc(_dashSessTitulo(s))+'</span>'
       +(conv?'<span class="foto-conv-linha" title="'+esc(_fotoConvTxt(s))+'">★ '+esc(_fotoConvTxt(s))+'</span>':'')+'</span>'
       +'<span class="sess-sala-col" title="'+esc(_sessaoLocal(s))+'">'+esc(_sessaoLocal(s))+'</span>'
@@ -39677,9 +39697,9 @@ function _fotoCorpoHtml(s,mob){
       +'<div style="margin-top:8px;"><button class="print-btn primary" onclick="_fotoSalvarCob()">Salvar cobertura</button> <span class="foto-m-msg" id="fotoMCobMsg"></span></div></div>'
     :'<div class="foto-m-cob">'+(d.cobrir?'<span class="foto-chip on">📷 Precisa de cobertura'+(_fotoNomes(d).length?' · '+esc(_fotoNomes(d).join(', ')):'')+'</span>':'<span class="foto-m-dica">Sem marcação de cobertura.</span>')+(d.obs?'<div class="foto-m-obs">'+esc(d.obs)+'</div>':'')+'</div>';
   return (conv?'<div class="foto-m-conv">★ Convidados: '+esc(_fotoConvTxt(s))+'</div>':'')
-    +(s._cat&&_fotoPodeEditarCat(s)?'<details class="foto-m-cob"><summary class="foto-m-chk">Editar categoria</summary>'+_fotoCatCampos(d)
+    +(s._cat&&_fotoPodeEditarCat(s)?'<details class="foto-m-cob"><summary class="foto-m-chk">Editar Categoria Extra</summary>'+_fotoCatCampos(d)
       +'<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><button class="print-btn primary" onclick="_fotoCatSalvar()">Salvar</button>'
-      +'<button class="print-btn danger" onclick="_fotoCatExcluir()">Excluir categoria</button><span class="foto-m-msg" id="fotoCatMsg"></span></div></details>':'')
+      +'<button class="print-btn danger" onclick="_fotoCatExcluir()">Excluir Categoria Extra</button><span class="foto-m-msg" id="fotoCatMsg"></span></div></details>':'')
     +cob
     +'<div class="foto-m-sec">Fotos</div>'
     +'<div class="foto-m-up"><input type="file" id="fotoMFile" multiple accept="image/jpeg,image/png,image/webp" style="display:none" onchange="_fotoEnviar(this.files);this.value=\'\'">'
@@ -39712,27 +39732,60 @@ function _fotoAbrir(nome){
 }
 var _fotoEscH=null;
 // ── categorias: criar / editar / excluir ──
-function _fotoCatCampos(d){
-  d=d||{};
+// mostras do evento / submostras da mostra: [[id,nome],…]
+function _fotoCatMostras(ev){
+  return(_progData.programs||[]).filter(function(p){return p.data&&!p.data.auto&&p.data.event_id===ev;}).map(function(p){return[p.id,p.data.name||p.id];}).sort(function(a,b){return a[1].localeCompare(b[1],'pt-BR',{sensitivity:'base'});});
+}
+function _fotoCatSubs(pid){
+  return pid?(_progData.subprograms||[]).filter(function(x){return x.data&&x.data.program_id===pid;}).map(function(x){return[x.id,x.data.name||x.id];}).sort(function(a,b){return a[1].localeCompare(b[1],'pt-BR',{sensitivity:'base',numeric:true});}):[];
+}
+function _fotoCatOpts(ph,opts,cur){return'<option value="">'+ph+'</option>'+opts.map(function(o){return'<option value="'+esc(o[0])+'"'+(o[0]===cur?' selected':'')+'>'+esc(o[1])+'</option>';}).join('');}
+// submostra só aparece com uma mostra escolhida que tenha submostras
+function _fotoCatSubHtml(pid,cur){
+  var subs=_fotoCatSubs(pid);
+  return subs.length?'<label class="prog-modal-label">Submostra <span class="foto-m-dica">opcional</span></label><select class="prog-modal-input" id="fotoCatSub">'+_fotoCatOpts('—',subs,cur)+'</select>':'';
+}
+function _fotoCatMostraMudou(){
+  var box=document.getElementById('fotoCatSubBox');if(box)box.innerHTML=_fotoCatSubHtml((document.getElementById('fotoCatMostra')||{}).value||'','');
+}
+function _fotoCatEvMudou(){
+  var sel=document.getElementById('fotoCatMostra'),ev=(document.getElementById('fotoCatEv')||{}).value||(sel&&sel.dataset.ev)||'';if(sel)sel.dataset.ev=ev;
+  if(sel)sel.innerHTML=_fotoCatOpts('—',_fotoCatMostras(ev),'');
+  _fotoCatMostraMudou();
+}
+function _fotoCatCampos(d,ev){
+  d=d||{};ev=d.event_name||ev||'';
+  if(!(_progData.programs||[]).length&&!_fotoProgPedido){_fotoProgPedido=true;_ensureProgData().then(function(){if(document.getElementById('fotoCatMostra')&&!document.getElementById('fotoCatMostra').value)_fotoCatEvMudou();}).catch(function(){});}
   return '<label class="prog-modal-label">Nome</label><input class="prog-modal-input" id="fotoCatNome" value="'+esc(d.nome||'')+'" placeholder="ex.: Festa de abertura, Bastidores, Coletiva">'
     +'<div style="display:flex;gap:8px;flex-wrap:wrap;"><div><label class="prog-modal-label">Data <span class="foto-m-dica">opcional</span></label><input type="date" class="prog-modal-input" id="fotoCatData" value="'+esc(d.data||'')+'"></div>'
     +'<div><label class="prog-modal-label">Hora <span class="foto-m-dica">opcional</span></label><input type="time" class="prog-modal-input" id="fotoCatHora" value="'+esc(d.hora||'')+'"></div>'
-    +'<div style="flex:1;min-width:200px;"><label class="prog-modal-label">Local <span class="foto-m-dica">opcional</span></label><input class="prog-modal-input" id="fotoCatLocal" value="'+esc(d.local||'')+'" placeholder="ex.: Casa do Festival"></div></div>';
+    +'<div style="flex:1;min-width:200px;"><label class="prog-modal-label">Local <span class="foto-m-dica">opcional</span></label><input class="prog-modal-input" id="fotoCatLocal" value="'+esc(d.local||'')+'" placeholder="ex.: Casa do Festival"></div></div>'
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;"><div style="flex:1;min-width:200px;"><label class="prog-modal-label">Mostra <span class="foto-m-dica">opcional</span></label><select class="prog-modal-input" id="fotoCatMostra" data-ev="'+esc(ev)+'" onchange="_fotoCatMostraMudou()">'+_fotoCatOpts('—',_fotoCatMostras(ev),d.mostra||'')+'</select></div>'
+    +'<div style="flex:1;min-width:200px;" id="fotoCatSubBox">'+_fotoCatSubHtml(d.mostra||'',d.submostra||'')+'</div></div>';
 }
 function _fotoCatLer(){
   var g=function(id){return((document.getElementById(id)||{}).value||'').trim();};
-  return{nome:g('fotoCatNome'),data:g('fotoCatData'),hora:g('fotoCatHora'),local:g('fotoCatLocal')};
+  var mostra=g('fotoCatMostra');
+  return{nome:g('fotoCatNome'),data:g('fotoCatData'),hora:g('fotoCatHora'),local:g('fotoCatLocal'),mostra:mostra,submostra:mostra?g('fotoCatSub'):''};
+}
+// mesmo nome só pode repetir com vínculo diferente (mostra/submostra) no mesmo evento
+function _fotoCatRepetida(ev,c,ignorar){
+  var n=normText(c.nome).trim();
+  return _fotoCats().some(function(s){
+    if(s.nome===ignorar||s.evento!==ev)return false;
+    return normText(s.name).trim()===n&&(s.program_id||'')===(c.mostra||'')&&(s.subprogram_id||'')===(c.submostra||'');
+  });
 }
 function _fotoNovaCat(){
   var evs=Array.from(_userEvSel).sort();
-  if(!evs.length){alert('Marque um evento no topo antes de criar a categoria.');return;}
+  if(!evs.length){alert('Marque um evento no topo antes de criar a Categoria Extra.');return;}
   _fotoAberta=null;
   var m=document.getElementById('fotoModal');
   if(!m){m=document.createElement('div');m.id='fotoModal';m.className='foto-modal';m.onclick=function(e){if(_cliqueNoFundo(e))_fotoFechar();};document.body.appendChild(m);}
-  m.innerHTML='<div class="foto-m-box" style="width:min(560px,100%);"><div class="foto-m-head"><div class="foto-m-tit">Nova categoria de fotos</div><button class="foto-m-x" onclick="_fotoFechar()">×</button></div>'
+  m.innerHTML='<div class="foto-m-box" style="width:min(560px,100%);"><div class="foto-m-head"><div class="foto-m-tit">Nova Categoria Extra</div><button class="foto-m-x" onclick="_fotoFechar()">×</button></div>'
     +'<div class="foto-m-dica" style="margin:4px 0 10px;">Para fotos fora das sessões: festas, bastidores, coletivas… Com data, aparece na agenda do dia.</div>'
-    +'<label class="prog-modal-label">Evento</label><select class="prog-modal-input" id="fotoCatEv">'+evs.map(function(e){return'<option value="'+esc(e)+'">'+esc(e)+'</option>';}).join('')+'</select>'
-    +_fotoCatCampos({data:_fotoF.data||''})
+    +'<label class="prog-modal-label">Evento</label><select class="prog-modal-input" id="fotoCatEv" onchange="_fotoCatEvMudou()">'+evs.map(function(e){return'<option value="'+esc(e)+'">'+esc(e)+'</option>';}).join('')+'</select>'
+    +_fotoCatCampos({data:_fotoF.data||''},evs[0])
     +'<div style="margin-top:12px;display:flex;gap:8px;align-items:center;"><button class="print-btn primary" onclick="_fotoCatCriar()">Criar</button><button class="print-btn" onclick="_fotoFechar()">Cancelar</button><span class="foto-m-msg" id="fotoCatMsg"></span></div></div>';
   m.style.display='flex';
   setTimeout(function(){var n=document.getElementById('fotoCatNome');if(n)n.focus();},30);
@@ -39740,7 +39793,8 @@ function _fotoNovaCat(){
 function _fotoCatMsg(t,erro){var el=document.getElementById('fotoCatMsg');if(el){el.textContent=t||'';el.classList.toggle('erro',!!erro);}}
 async function _fotoCatCriar(){
   var ev=(document.getElementById('fotoCatEv')||{}).value||'',c=_fotoCatLer();
-  if(!c.nome){_fotoCatMsg('Dê um nome à categoria.',true);return;}
+  if(!c.nome){_fotoCatMsg('Dê um nome à Categoria Extra.',true);return;}
+  if(_fotoCatRepetida(ev,c,'')){_fotoCatMsg('Já existe uma Categoria Extra com esse nome e esse vínculo neste evento. Mude o nome, a mostra ou a submostra.',true);return;}
   var id='cat_'+ev.replace(/[^A-Za-z0-9_-]/g,'')+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
   var u=window._olgaUser||{};
   var doc=Object.assign({event_name:ev,tipo:'categoria',criado_por:u.email||'',atualizado_em:new Date().toISOString(),atualizado_por:u.email||'',fotos:[]},c);
@@ -39751,13 +39805,14 @@ async function _fotoCatCriar(){
 async function _fotoCatSalvar(){
   var s=_fotoSess(_fotoAberta);if(!s||!s._cat||!_fotoPodeEditarCat(s))return;
   var c=_fotoCatLer();if(!c.nome){_fotoCatMsg('O nome não pode ficar vazio.',true);return;}
+  if(_fotoCatRepetida(s.evento,c,s.nome)){_fotoCatMsg('Já existe uma Categoria Extra com esse nome e esse vínculo neste evento. Mude o nome, a mostra ou a submostra.',true);return;}
   try{await window._olgaFoto.save(s.nome,Object.assign({atualizado_em:new Date().toISOString(),atualizado_por:(window._olgaUser&&window._olgaUser.email)||''},c));_fotoAbrirItem(s.nome);}
   catch(e){_fotoCatMsg('Erro: '+_fotoErro(e),true);}
 }
 async function _fotoCatExcluir(){
   var s=_fotoSess(_fotoAberta);if(!s||!s._cat||!_fotoPodeEditarCat(s))return;
   var fotos=_fotoFotos(_fotoDoc(s)),ups=fotos.filter(function(p){return p.tipo!=='link';});
-  if(!confirm('Excluir a categoria "'+s.name+'"'+(fotos.length?' e '+fotos.length+' foto(s)/link(s)'+(ups.length?' (os arquivos são apagados)':''):'')+'?'))return;
+  if(!confirm('Excluir a Categoria Extra "'+s.name+'"'+(fotos.length?' e '+fotos.length+' foto(s)/link(s)'+(ups.length?' (os arquivos são apagados)':''):'')+'?'))return;
   try{
     await window._olgaFoto.remove(s.nome);
     ups.forEach(function(p){if(p.base)_catImgUpCaminhos(p,'foto').forEach(function(c){window._olgaStorage.apagar(c).catch(function(){});});});
@@ -39898,7 +39953,7 @@ function _fotoCobTexto(grupos){
     g.itens.forEach(function(s){
       var dd=_fotoCobDiaTxt(s);if(dd!==dia){t+='\n_'+dd+'_\n';dia=dd;}
       var d=_fotoDoc(s)||{};
-      t+='• '+(s.time?s.time.str:'--:--')+' · '+(_sessaoLocal(s)||'—')+' — '+_dashSessTitulo(s)+(s._cat?' (categoria)':'')+'\n';
+      t+='• '+(s.time?s.time.str:'--:--')+' · '+(_sessaoLocal(s)||'—')+' — '+_dashSessTitulo(s)+(s._cat?' (Categoria Extra)':'')+'\n';
       if(_fotoTemConv(s))t+='   ★ Convidados: '+_fotoConvTxt(s)+'\n';
       if(d.obs)t+='   Obs.: '+d.obs+'\n';
     });
@@ -39925,7 +39980,7 @@ function _fotoCobPrintHtml(grupos){
     g.itens.forEach(function(s){
       var dd=_fotoCobDiaTxt(s),d=_fotoDoc(s)||{};
       if(dd!==dia){if(dia!==null)h+='</table>';h+='<h3>'+e(dd)+'</h3><table>';dia=dd;}
-      h+='<tr><td class="ck">☐</td><td class="h">'+e(s.time?s.time.str:'—')+'</td><td class="l">'+e(_sessaoLocal(s)||'—')+'</td><td><b>'+e(_dashSessTitulo(s))+'</b>'+(s._cat?' <i>(categoria)</i>':' <span style="color:#777;font-size:8.5pt">'+e(_fotoCod(s))+'</span>')
+      h+='<tr><td class="ck">☐</td><td class="h">'+e(s.time?s.time.str:'—')+'</td><td class="l">'+e(_sessaoLocal(s)||'—')+'</td><td><b>'+e(_dashSessTitulo(s))+'</b>'+(s._cat?' <i>(Categoria Extra)</i>':' <span style="color:#777;font-size:8.5pt">'+e(_fotoCod(s))+'</span>')
         +(_fotoTemConv(s)?'<div class="cv">★ Convidados: '+e(_fotoConvTxt(s))+'</div>':'')+(d.obs?'<div class="ob">Obs.: '+e(d.obs)+'</div>':'')+'</td></tr>';
     });
     if(dia!==null)h+='</table>';
@@ -39940,7 +39995,7 @@ function _fotoCobAbrir(){
   _fotoAberta=null;
   var nomes=_fotoCobGrupos(_fotoFiltradas(),'',true).map(function(g){return g.nome;});
   m.innerHTML='<div class="foto-m-box" style="width:min(560px,100%);"><div class="foto-m-head"><div class="foto-m-tit">Lista de cobertura</div><button class="foto-m-x" onclick="_fotoFechar()">×</button></div>'
-    +'<div class="foto-m-dica" style="margin:4px 0 12px;">Sessões e categorias marcadas para cobertura, separadas por fotógrafo e por dia. Segue os filtros da tela (eventos, salas, mostras, datas…).</div>'
+    +'<div class="foto-m-dica" style="margin:4px 0 12px;">Sessões e categorias extras marcadas para cobertura, separadas por fotógrafo e por dia. Segue os filtros da tela (eventos, salas, mostras, datas…).</div>'
     +'<label class="prog-modal-label">Fotógrafo</label><select class="prog-modal-input" id="fotoCobQuem" onchange="_fotoCobConta()"><option value="">Todos (uma página por fotógrafo)</option>'+nomes.map(function(n){return'<option value="'+esc(n)+'">'+esc(n)+'</option>';}).join('')+'</select>'
     +'<label class="foto-m-chk" style="margin-top:10px;font-weight:400;"><input type="checkbox" id="fotoCobPass" onchange="_fotoCobConta()"> incluir dias anteriores a hoje</label>'
     +'<div class="foto-m-msg" id="fotoCobMsg" style="margin:10px 0;"></div>'
@@ -39982,7 +40037,7 @@ function olgaMobileFotoItem(id){
   else _mobPush({view:'fotografia-item',params:{id:id},title:'Fotografia'});
   _mobRenderFotoItem({id:id});
 }
-function olgaMobileFotoNovaCat(){_mobPush({view:'fotografia-novacat',params:{},title:'Nova categoria'});_mobRenderFotoNovaCat();}
+function olgaMobileFotoNovaCat(){_mobPush({view:'fotografia-novacat',params:{},title:'Nova Categoria Extra'});_mobRenderFotoNovaCat();}
 function olgaMobileFotoLista(){_mobPush({view:'fotografia-lista',params:{},title:'Lista de cobertura'});_mobRenderFotoLista();}
 function _mobFotoRefresh(){
   var cur=_mobStack[_mobStack.length-1];if(!cur)return;
@@ -40011,9 +40066,9 @@ function _mobRenderFotografia(p,noScroll){
   }).sort(_fotoOrdena);
   var chip=function(f,t){return'<button class="print-btn'+(_mobFotoFiltro===f?' btn-on':'')+'" onclick="_mobFotoFiltrar(\''+f+'\')">'+t+'</button>';};
   var html=_mobEventFilterHtml(_userEvSel)
-    +'<div class="mob-foto-bar">'+chip('','Todas')+chip('minhas','Minhas')+chip('cobrir','A cobrir')+chip('conv','★ Convidados')+chip('cat','Categorias')+'</div>'
+    +'<div class="mob-foto-bar">'+chip('','Todas')+chip('minhas','Minhas')+chip('cobrir','A cobrir')+chip('conv','★ Convidados')+chip('cat','Categorias extras')+'</div>'
     +'<div class="mob-foto-bar"><input id="mobFotoBusca" class="mob-foto-busca" placeholder="buscar título, sala, convidado, fotógrafo…" value="'+esc(_mobFotoBusca)+'" oninput="_mobFotoBuscar(this.value)"></div>'
-    +'<div class="mob-foto-bar"><button class="print-btn" onclick="olgaMobileFotoNovaCat()">+ Categoria</button><button class="print-btn" onclick="olgaMobileFotoLista()">Lista de cobertura</button></div>';
+    +'<div class="mob-foto-bar"><button class="print-btn" onclick="olgaMobileFotoNovaCat()">+ Categoria Extra</button><button class="print-btn" onclick="olgaMobileFotoLista()">Lista de cobertura</button></div>';
   if(!lista.length){_mobSetContent(html+'<div class="mob-empty">Nada com esses filtros.</div>');return;}
   var P=_fotoPorDia(lista);
   function linha(s){
@@ -40049,18 +40104,18 @@ function _mobRenderFotoItem(p){
 }
 function _mobRenderFotoNovaCat(){
   var evs=Array.from(_userEvSel).sort();
-  if(!evs.length){_mobSetContent('<div class="mob-empty">Marque um evento antes de criar a categoria.</div>');return;}
-  _mobSetContent('<div class="mob-foto-corpo" style="padding-top:14px;"><div class="foto-m-tit">Nova categoria de fotos</div>'
+  if(!evs.length){_mobSetContent('<div class="mob-empty">Marque um evento antes de criar a Categoria Extra.</div>');return;}
+  _mobSetContent('<div class="mob-foto-corpo" style="padding-top:14px;"><div class="foto-m-tit">Nova Categoria Extra</div>'
     +'<div class="foto-m-dica" style="margin:4px 0 10px;">Para fotos fora das sessões: festas, bastidores, coletivas… Com data, aparece na agenda do dia.</div>'
-    +'<label class="prog-modal-label">Evento</label><select class="prog-modal-input" id="fotoCatEv">'+evs.map(function(e){return'<option value="'+esc(e)+'">'+esc(e)+'</option>';}).join('')+'</select>'
-    +_fotoCatCampos({})
+    +'<label class="prog-modal-label">Evento</label><select class="prog-modal-input" id="fotoCatEv" onchange="_fotoCatEvMudou()">'+evs.map(function(e){return'<option value="'+esc(e)+'">'+esc(e)+'</option>';}).join('')+'</select>'
+    +_fotoCatCampos({},evs[0])
     +'<div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><button class="print-btn primary" onclick="_fotoCatCriar()">Criar</button><button class="print-btn" onclick="olgaMobileBack()">Cancelar</button><span class="foto-m-msg" id="fotoCatMsg"></span></div></div>');
 }
 function _mobRenderFotoLista(){
   _fotoSync();
   var nomes=_fotoCobGrupos(_fotoBase(),'',true).map(function(g){return g.nome;});
   _mobSetContent('<div class="mob-foto-corpo" style="padding-top:14px;"><div class="foto-m-tit">Lista de cobertura</div>'
-    +'<div class="foto-m-dica" style="margin:4px 0 10px;">Sessões e categorias marcadas para cobertura nos eventos marcados, por fotógrafo e por dia.</div>'
+    +'<div class="foto-m-dica" style="margin:4px 0 10px;">Sessões e categorias extras marcadas para cobertura nos eventos marcados, por fotógrafo e por dia.</div>'
     +'<label class="prog-modal-label">Fotógrafo</label><select class="prog-modal-input" id="fotoCobQuem" onchange="_fotoCobConta()"><option value="">Todos</option>'+nomes.map(function(n){return'<option value="'+esc(n)+'">'+esc(n)+'</option>';}).join('')+'</select>'
     +'<label class="foto-m-chk" style="margin-top:10px;font-weight:400;"><input type="checkbox" id="fotoCobPass" onchange="_fotoCobConta()"> incluir dias anteriores a hoje</label>'
     +'<div class="foto-m-msg" id="fotoCobMsg" style="margin:10px 0;"></div>'

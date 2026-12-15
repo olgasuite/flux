@@ -23253,7 +23253,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 14/12/2026 22:12';
+  var sysUpdate='última atualização do sistema · 14/12/2026 22:18';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -35141,7 +35141,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 14/12/2026 22:12</span></div>
+<div id="page-footer"><span>última atualização · 14/12/2026 22:18</span></div>
 
 </div>
 
@@ -39951,6 +39951,7 @@ function _fotoModalFotos(){
     var host='';try{host=new URL(p.url).hostname.replace(/^www\./,'');}catch(e){}
     return '<div class="foto-m-link">🔗 <a href="'+esc(p.url)+'" target="_blank" rel="noopener">'+esc(p.legenda||host||p.url)+'</a> <span class="foto-m-dica">'+esc(host)+'</span>'
       +' <button class="recep-row-btn" data-u="'+esc(p.url)+'" onclick="_fotoCopiar(this.dataset.u)">copiar link</button>'
+      +(_fotoFlkAlbum(p.url)&&_fotoAcessoCompleto()?' <button class="recep-row-btn" data-u="'+esc(p.url)+'" onclick="_fotoFlkImportar(this.dataset.u)" title="Copia para o Flux a versão pública das fotos deste álbum (2048 px). Fotos já importadas são puladas.">importar fotos</button>':'')
       +(_fotoPodeApagar(s,p)?' <button class="recep-row-btn danger" data-id="'+esc(p.id)+'" onclick="_fotoRemover(this.dataset.id)">×</button>':'')+'</div>';
   }).join('')+'</div>';
   if(carregando)h+='<div class="foto-m-dica" style="padding:14px 0;">Carregando '+_fotoNUps(s)+' foto(s)…</div>';
@@ -40054,6 +40055,27 @@ async function _fotoLink(){
   try{await window._olgaFoto.addFoto(_fotoDocId(s.nome),_fotoBaseDoc(s),p);inp.value='';_fotoMsg('Link incluído.');}
   catch(e){_fotoMsg('Erro: '+_fotoErro(e),true);}
 }
+// ── importar a versão pública de um álbum do Flickr (Function fotoFlickr, uma página de 100 fotos por chamada) ──
+var _fotoFlkRodando=false,_fotoFlkParar=false;
+function _fotoFlkAlbum(u){return /^https?:\/\/(www\.)?flickr\.com\/photos\/[^\/]+\/(albums|sets)\/\d+/i.test(String(u||''));}
+async function _fotoFlkImportar(url){
+  var s=_fotoSess(_fotoAberta);if(!s)return;
+  if(_fotoFlkRodando){_fotoFlkParar=true;_fotoMsg('Parando depois desta página…');return;}
+  if(!confirm('Importar as fotos públicas deste álbum do Flickr (2048 px)?\n\nPode levar alguns minutos. Deixe esta janela aberta. Fotos já importadas são puladas, então dá para continuar depois.'))return;
+  _fotoFlkRodando=true;_fotoFlkParar=false;
+  var item=s._cat?s.nome:_fotoDocId(s.nome),t0=new Date().toISOString(),pg=1,novas=0,pul=0,erros=[],r=null;
+  try{
+    while(true){
+      _fotoMsg('Flickr: página '+pg+(r?' de '+r.paginas:'')+'… ('+novas+' importadas'+(pul?', '+pul+' já estavam':'')+') · clique de novo em "importar fotos" para parar');
+      r=await _olgaCallFn('https://us-central1-olga-suite.cloudfunctions.net/fotoFlickr',{evento:s.evento,item:item,url:url,pagina:pg,t0:t0});
+      novas+=r.novas||0;pul+=r.puladas||0;(r.erros||[]).forEach(function(e){erros.push(e);});
+      if(r.fim||_fotoFlkParar)break;
+      pg++;
+    }
+    _fotoMsg((_fotoFlkParar?'Parado. ':'Pronto. ')+novas+' foto'+(novas===1?'':'s')+' importada'+(novas===1?'':'s')+(pul?', '+pul+' já estavam':'')+(r&&r.total?' (o álbum tem '+r.total+')':'')+(erros.length?'. Não vieram: '+erros.slice(0,5).join(' · ')+(erros.length>5?' …':''):'.'),!!erros.length);
+  }catch(e){_fotoMsg('Erro na página '+pg+': '+(e.message||e)+(novas?' ('+novas+' importadas antes do erro; importe de novo para continuar)':''),true);}
+  finally{_fotoFlkRodando=false;_fotoFlkParar=false;}
+}
 async function _fotoRemover(fid){
   var s=_fotoSess(_fotoAberta);if(!s)return;
   var p=_fotoLinks(_fotoDoc(s)).concat(_fotoUps(s)).find(function(x){return x.id===fid;});if(!p||!_fotoPodeApagar(s,p))return;
@@ -40123,6 +40145,7 @@ function _fotoMetaHtml(m){
   a('Exposição',esc([m.exposicao?_fotoExpTxt(m.exposicao):'',m.abertura?'f/'+m.abertura:'',m.iso?'ISO '+m.iso:'',m.focal?m.focal+' mm':''].filter(Boolean).join(' · ')));
   if(m.lat!=null&&m.lon!=null)a('Local (GPS)','<a href="https://www.google.com/maps?q='+m.lat+','+m.lon+'" target="_blank" rel="noopener">'+m.lat+', '+m.lon+'</a>');
   a('Software',esc(m.software||''));
+  if(m.fonte)a('Fonte',m.flickr?'<a href="'+esc(m.flickr)+'" target="_blank" rel="noopener">'+esc(m.fonte)+'</a>':esc(m.fonte));
   return L.length?'<table class="foto-meta">'+L.join('')+'</table>':'<div class="foto-meta-vazio">Esta foto não tem metadados.</div>';
 }
 // fotos antigas sem metadados: lê e grava, uma por vez, em segundo plano

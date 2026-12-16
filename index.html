@@ -7259,15 +7259,15 @@ header .theme-toggle{font-size:13px!important;}
 header #themeToggle{padding-right:8px;}
 header #temaSeta{padding:0 10px 0 4px;border-left:none;}
 #temaSeta svg{width:13px;height:13px;}
-#temaPainel{position:absolute;top:100%;right:0;width:270px;padding:6px;background:var(--surface);border:1px solid var(--border2);box-shadow:0 8px 24px rgba(0,0,0,0.28);z-index:5;}
-#temaPainel[hidden]{display:none;}
-#temaPainel .tema-par{display:flex;align-items:center;gap:10px;width:100%;padding:8px;background:transparent!important;border:1px solid transparent;box-shadow:none!important;color:var(--text)!important;font-family:var(--sans);text-align:left;cursor:pointer;}
-#temaPainel .tema-par:hover,#temaPainel .tema-par:focus-visible{border-color:var(--border2);}
-#temaPainel .tema-par.on{border-color:var(--accent);}
-#temaPainel .tema-nomes{flex:1;min-width:0;line-height:1.3;}
-#temaPainel .tema-nomes b{display:block;font-size:13px;font-weight:600;color:var(--text)!important;}
-#temaPainel .tema-nomes small{display:block;font-size:11px;color:var(--text-dim)!important;}
-#temaPainel .tema-am{display:flex;align-items:center;justify-content:center;width:30px;height:24px;border:1px solid;flex-shrink:0;font-size:12px;font-weight:700;line-height:1;}
+:is(#temaPainel,#mobTemaPainel){position:absolute;top:100%;right:0;width:270px;padding:6px;background:var(--surface);border:1px solid var(--border2);box-shadow:0 8px 24px rgba(0,0,0,0.28);z-index:5;}
+:is(#temaPainel,#mobTemaPainel)[hidden]{display:none;}
+:is(#temaPainel,#mobTemaPainel) .tema-par{display:flex;align-items:center;gap:10px;width:100%;padding:8px;background:transparent!important;border:1px solid transparent;box-shadow:none!important;color:var(--text)!important;font-family:var(--sans);text-align:left;cursor:pointer;}
+:is(#temaPainel,#mobTemaPainel) .tema-par:hover,:is(#temaPainel,#mobTemaPainel) .tema-par:focus-visible{border-color:var(--border2);}
+:is(#temaPainel,#mobTemaPainel) .tema-par.on{border-color:var(--accent);}
+:is(#temaPainel,#mobTemaPainel) .tema-nomes{flex:1;min-width:0;line-height:1.3;}
+:is(#temaPainel,#mobTemaPainel) .tema-nomes b{display:block;font-size:13px;font-weight:600;color:var(--text)!important;}
+:is(#temaPainel,#mobTemaPainel) .tema-nomes small{display:block;font-size:11px;color:var(--text-dim)!important;}
+:is(#temaPainel,#mobTemaPainel) .tema-am{display:flex;align-items:center;justify-content:center;width:30px;height:24px;border:1px solid;flex-shrink:0;font-size:12px;font-weight:700;line-height:1;}
 header .userbar-name,header .userbar-btn{font-size:13px;}
 #navSidebar .nav-tab{font-size:13px;}
 /* texto do menu dentro da largura (15/12/2026): fontes de largura fixa e Tahoma passavam do limite em "Atividades Paralelas" */
@@ -23291,7 +23291,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 15/12/2026 22:47';
+  var sysUpdate='última atualização do sistema · 16/12/2026 10:54';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -32296,8 +32296,11 @@ function _temaSalvarPerfil(id){ // espera parar de clicar: comparar pares não v
   clearTimeout(_temaSalvarT);
   _temaSalvarT=setTimeout(function(){if(window._olgaTemaParSalvar)window._olgaTemaParSalvar(id);},1200);
 }
+// O painel existe no Web e no Mobile; estas funções pegam o da tela em uso
+function _temaPainelEl(){return document.getElementById(window._mobileActive?'mobTemaPainel':'temaPainel');}
+function _temaSetaEl(){return document.getElementById(window._mobileActive?'mobTemaSeta':'temaSeta');}
 function _temaPainelRender(){
-  var el=document.getElementById('temaPainel');if(!el)return;
+  var el=_temaPainelEl();if(!el)return;
   var atual=_temaPar(_temaAtual());
   el.innerHTML=_TEMA_PARES.map(function(p,i){
     var on=p===atual;
@@ -32308,27 +32311,28 @@ function _temaPainelRender(){
   }).join('');
 }
 function _temaPainel(abrir){
-  var el=document.getElementById('temaPainel');if(!el)return;
+  var el=_temaPainelEl();if(!el)return;
   if(abrir===undefined)abrir=el.hidden;
   if(abrir)_temaPainelRender();
   el.hidden=!abrir;
-  document.getElementById('temaSeta').setAttribute('aria-expanded',String(abrir));
+  _temaSetaEl().setAttribute('aria-expanded',String(abrir));
 }
 // O painel fica aberto depois da escolha, para comparar os pares
 function _temaEscolher(i){
   var p=_TEMA_PARES[i];
-  _temaUsar(_temaEhClaro(_temaAtual())?p.claro:p.escuro);
+  if(window._mobileActive)_mobUsarPar(p);
+  else _temaUsar(_temaEhClaro(_temaAtual())?p.claro:p.escuro);
   _temaSalvarPerfil(p.id);
   _temaPainelRender();
-  var b=document.querySelectorAll('#temaPainel .tema-par')[i];if(b)b.focus();
+  var b=_temaPainelEl().querySelectorAll('.tema-par')[i];if(b)b.focus({preventScroll:true});
 }
 document.addEventListener('pointerdown',function(e){
-  var el=document.getElementById('temaPainel');
-  if(el&&!el.hidden&&!e.target.closest('#temaWrap'))_temaPainel(false);
+  var el=_temaPainelEl();
+  if(el&&!el.hidden&&!e.target.closest('#temaWrap,#mobTemaWrap'))_temaPainel(false);
 });
 document.addEventListener('keydown',function(e){
-  var el=document.getElementById('temaPainel');
-  if(e.key==='Escape'&&el&&!el.hidden){_temaPainel(false);document.getElementById('temaSeta').focus();}
+  var el=_temaPainelEl();
+  if(e.key==='Escape'&&el&&!el.hidden){_temaPainel(false);_temaSetaEl().focus();}
 });
 // Ícone do botão: sol no modo escuro, lua no modo claro (mostra o modo do próximo clique)
 function _temaIcone(n){
@@ -35245,7 +35249,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 15/12/2026 22:47</span></div>
+<div id="page-footer"><span>última atualização · 16/12/2026 10:54</span></div>
 
 </div>
 
@@ -35321,6 +35325,13 @@ function _sxcPrint(){
 .mob-iconbtn{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text-dim);cursor:pointer;-webkit-tap-highlight-color:transparent;}
 .mob-iconbtn:active{background:var(--surface3);color:var(--accent);}
 #mobThemeBtn{color:var(--accent);}
+/* setinha dos pares de temas, colada ao sol/lua */
+#mobTemaWrap{position:relative;display:flex;}
+#mobTemaWrap #mobThemeBtn{border-radius:10px 0 0 10px;}
+#mobTemaWrap #mobTemaSeta{width:32px;border-left:none!important;border-radius:0 10px 10px 0;}
+#mobTemaSeta svg{width:14px;height:14px;}
+#mobTemaPainel{top:calc(100% + 8px);right:-40px;width:min(290px,calc(100vw - 32px));max-height:calc(100vh - 130px);overflow-y:auto;z-index:50;}
+#mobTemaPainel .tema-par{padding:10px 8px;-webkit-tap-highlight-color:transparent;}
 .mob-iconbtn svg{width:18px;height:18px;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round;}
 .mob-tabbar{display:flex;align-items:stretch;height:60px;background:var(--surface);border-top:1px solid var(--border);flex-shrink:0;padding-bottom:env(safe-area-inset-bottom);}
 .mob-tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:none;background:transparent;color:var(--text-muted);font-family:var(--sans);font-size:10px;font-weight:600;cursor:pointer;-webkit-tap-highlight-color:transparent;}
@@ -35374,7 +35385,11 @@ function _sxcPrint(){
     </div>
     <span class="mob-header-user" id="mobUserName"></span>
     <div class="mob-header-actions">
-      <button class="mob-iconbtn" id="mobThemeBtn" onclick="_mobToggleTheme()" title="Tema"></button>
+      <div id="mobTemaWrap">
+        <button class="mob-iconbtn" id="mobThemeBtn" onclick="_mobToggleTheme()" title="Alternar modo claro e modo escuro" aria-label="Alternar modo claro e modo escuro"></button>
+        <button class="mob-iconbtn" id="mobTemaSeta" onclick="_temaPainel()" title="Escolher o par de temas" aria-label="Escolher o par de temas" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+        <div id="mobTemaPainel" role="menu" aria-label="Pares de temas" hidden></div>
+      </div>
       <button class="mob-iconbtn" onclick="_olgaSignOut()" title="Sair"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></button>
     </div>
   </div>
@@ -37602,6 +37617,14 @@ function _mobApplyTheme(t){
   try{localStorage.setItem('olgaMobTheme',t);}catch(e){}
   var btn=document.getElementById('mobThemeBtn');
   if(btn)btn.innerHTML=_temaIcone(t==='dark'?'sun':'moon');
+}
+// Troca o par pelo Mobile: o modo do Mobile e o do Web continuam cada um com o seu
+function _mobUsarPar(p){
+  var modo=_temaEhClaro(_temaAtual())?'light':'dark';
+  var web=_temaEhClaro(_temaSalvo())?p.claro:p.escuro;
+  try{localStorage.setItem('olga-theme',web);}catch(e){}
+  window._mobPrevTheme=web; // tema ao voltar para o Web
+  _mobApplyTheme(modo);
 }
 window._mobToggleTheme=function(){
   _mobApplyTheme(_temaEhClaro(_temaAtual())?'dark':'light');

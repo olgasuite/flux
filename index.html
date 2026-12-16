@@ -1,6 +1,6 @@
 
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="zen-dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -7246,6 +7246,7 @@ header .btn-sair{border-right:1px solid var(--border);justify-content:center;min
 .userbar-reload{position:absolute;right:0;top:0;height:100%;width:calc(100vw - 100%);min-width:28px;display:inline-flex;align-items:center;justify-content:center;font-size:13px;color:var(--text-muted);background:inherit;border:none;cursor:pointer;z-index:2;transition:color 0.15s,background 0.15s;}
 .userbar-reload:hover{color:var(--text);filter:brightness(1.15);}
 header .theme-toggle{font-size:13px!important;}
+#themeToggle svg{width:17px;height:17px;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round;display:block;}
 header .userbar-name,header .userbar-btn{font-size:13px;}
 #navSidebar .nav-tab{font-size:13px;}
 header .zoom-btn{font-size:20px;}
@@ -7361,7 +7362,7 @@ window.addEventListener('DOMContentLoaded',function(){
   <button class="logo" onclick="goHome()" title="Página inicial">OLGA · Flux</button>
   <input type="file" id="fileInput" accept=".xlsx,.xls" style="display:none">
   <div id="headerEventFilters"></div>
-  <button class="theme-toggle" id="themeToggle" onclick="toggleTheme()" title="Alternar esquema de cores">Tema</button>
+  <button class="theme-toggle" id="themeToggle" onclick="toggleTheme()" title="Alternar modo claro e modo escuro" aria-label="Alternar modo claro e modo escuro"></button>
   <div class="zoom-controls">
     <button class="zoom-btn" onclick="changeZoom(-1)" title="Diminuir zoom">−</button>
     <span class="zoom-level" id="zoomLabel" onclick="resetZoom()" title="Clique para resetar">100%</span>
@@ -23258,7 +23259,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 14/12/2026 22:38';
+  var sysUpdate='última atualização do sistema · 15/12/2026 21:13';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -32233,18 +32234,25 @@ function resetZoom(){applyZoom(ZOOM_STEPS.indexOf(100));}
 /* THEME TOGGLE */
 var _THEMES=['light','dark','gray','terminal','win98','doremi','indexof','vscode','zen','zen-dark','bios','bios-cinza'];
 var _THEME_NOMES={light:'Claro',dark:'Escuro',gray:'Cinza',terminal:'Terminal',win98:'Windows 98',doremi:'Doremi',indexof:'Index of',vscode:'VS Code',zen:'Zen','zen-dark':'Zen escuro',bios:'BIOS azul','bios-cinza':'BIOS cinza'};
-// Dica do botão Tema: diz qual tema vem no próximo clique
+// Temas ARQUIVADOS (15/12/2026): todos menos zen e zen-dark. CSS, nomes e applyTheme continuam aqui,
+// mas o botão só alterna modo claro (zen) e modo escuro (zen-dark).
+// Quem tinha um tema arquivado salvo cai no modo equivalente: claros -> zen, os demais -> zen-dark.
+var _TEMAS_CLAROS=['light','gray','win98','indexof','zen','bios-cinza'];
+function _temaModo(t){return _TEMAS_CLAROS.indexOf(t)>=0?'zen':'zen-dark';}
+// Ícone do botão: sol no modo escuro, lua no modo claro (mostra o modo do próximo clique)
+function _temaIcone(n){
+  if(n==='sun')return'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+  return'<svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+}
 function _themeAtualizarDica(){
   var b=document.getElementById('themeToggle');if(!b)return;
-  var cur=document.documentElement.getAttribute('data-theme')||'dark';
-  var nx=_THEMES[(_THEMES.indexOf(cur)+1)%_THEMES.length];
-  b.title='Próximo tema: '+(_THEME_NOMES[nx]||nx)+' (atual: '+(_THEME_NOMES[cur]||cur)+')';
+  var claro=_temaModo(document.documentElement.getAttribute('data-theme'))==='zen';
+  b.innerHTML=_temaIcone(claro?'moon':'sun');
+  b.title=claro?'Mudar para o modo escuro':'Mudar para o modo claro';
+  b.setAttribute('aria-label',b.title);
 }
 function toggleTheme(){
-  var html=document.documentElement;
-  var current=html.getAttribute('data-theme')||'dark';
-  var idx=_THEMES.indexOf(current);
-  var next=_THEMES[(idx+1)%_THEMES.length];
+  var next=_temaModo(document.documentElement.getAttribute('data-theme'))==='zen'?'zen-dark':'zen';
   applyTheme(next);
   try{localStorage.setItem('olga-theme',next);}catch(e){}
 }
@@ -32332,8 +32340,7 @@ function applyTheme(theme){
 (function(){
   try{
     var t=localStorage.getItem('olga-theme');
-    if(t&&t!=='dark')applyTheme(t);
-    else document.documentElement.setAttribute('data-theme','dark');
+    applyTheme(_temaModo(t));
   }catch(e){}
   _themeAtualizarDica();
 })();
@@ -35148,7 +35155,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 14/12/2026 22:38</span></div>
+<div id="page-footer"><span>última atualização · 15/12/2026 21:13</span></div>
 
 </div>
 
@@ -37497,23 +37504,18 @@ window._mobPrevTheme=null;
 function _mobGetTheme(){
   // App usa o claro/escuro do web (mesmo conjunto da página de login).
   try{var t=localStorage.getItem('olgaMobTheme');if(t==='light'||t==='dark')return t;}catch(e){}
-  try{var w=localStorage.getItem('olga-theme');if(w==='light')return'light';}catch(e){}
+  try{var w=localStorage.getItem('olga-theme');if(w&&_temaModo(w)==='zen')return'light';}catch(e){}
   return'dark';
 }
 function _mobApplyTheme(t){
-  if(typeof applyTheme==='function')applyTheme(t);
-  else document.documentElement.setAttribute('data-theme',t);
+  applyTheme(t==='light'?'zen':'zen-dark');
   try{localStorage.setItem('olgaMobTheme',t);}catch(e){}
   var btn=document.getElementById('mobThemeBtn');
-  if(btn)btn.innerHTML=t==='dark'?_mobThemeIcon('sun'):_mobThemeIcon('moon');
-}
-function _mobThemeIcon(n){
-  if(n==='sun')return'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
-  return'<svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+  if(btn)btn.innerHTML=_temaIcone(t==='dark'?'sun':'moon');
 }
 window._mobToggleTheme=function(){
   var cur=document.documentElement.getAttribute('data-theme');
-  _mobApplyTheme(cur==='dark'?'light':'dark');
+  _mobApplyTheme(_temaModo(cur)==='zen'?'dark':'light');
 };
 window._mobIrParaMobile=function(){
   window._mobPrevTheme=document.documentElement.getAttribute('data-theme')||'dark';

@@ -6659,6 +6659,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
             restricoes: _g.p.restricoes,
             modulos_edicao: _g.p.modulos_edicao,
             role_template: _g.p.role_template,
+            tema_par: d.tema_par || null,
             avisos_vistos_ate: d.avisos_vistos_ate || 0,
             avisos_vistos_ev: (d.avisos_vistos_ev && typeof d.avisos_vistos_ev === 'object') ? d.avisos_vistos_ev : {}
           };
@@ -6718,6 +6719,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       if(_appEl)_appEl.style.display='none';
 
       window._olgaUser = perfil;
+      if (window._temaDoPerfil) window._temaDoPerfil(perfil.tema_par);
       _olgaAuthUid = user.uid;
       loginScreen.style.display = 'none';
 
@@ -7152,6 +7154,11 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       '<button class="print-btn" onclick="window._olgaAvisosCiente()">ciente</button>'+
       '</div></div>';
     el.innerHTML=h;
+  };
+  // par de temas no perfil (a regra de /usuarios deixa a própria pessoa gravar só este campo e os avisos)
+  window._olgaTemaParSalvar = async function(id){
+    var u=window._olgaUser; if(!u||u.tema_par===id)return;
+    try{ await setDoc(doc(db,'usuarios',u.email),{tema_par:id},{merge:true}); u.tema_par=id; }catch(e){ console.warn('tema no perfil:',e); }
   };
   window._olgaAvisosCiente = async function(){
     var u=window._olgaUser; if(!u)return;
@@ -23277,7 +23284,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 15/12/2026 21:56';
+  var sysUpdate='última atualização do sistema · 15/12/2026 22:05';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -32254,20 +32261,32 @@ var _THEMES=['light','dark','gray','terminal','win98','doremi','indexof','vscode
 var _THEME_NOMES={light:'Claro',dark:'Escuro',gray:'Cinza',terminal:'Terminal',win98:'Windows 98',doremi:'Doremi',indexof:'Index of',vscode:'VS Code',zen:'Zen','zen-dark':'Zen escuro',bios:'BIOS azul','bios-cinza':'BIOS cinza'};
 // Pares de temas: o sol/lua alterna dentro do par; a setinha troca o par mantendo o modo.
 // O tema salvo em 'olga-theme' já diz o par e o modo. Sem nada salvo: Clássico escuro.
+// O PAR também fica no perfil (usuarios/{email}.tema_par) e vale em qualquer computador; o modo é de cada navegador.
+// id do par novo precisa entrar também na regra de /usuarios em firestore.rules.
 // am = amostra [fundo, texto/destaque, borda] do claro e do escuro
 var _TEMA_PARES=[
-  {nome:'Clássico',claro:'light',escuro:'dark',am:[['#f8fafc','#2563eb','#cbd5e1'],['#121212','#d4af37','#4a4a4a']]},
-  {nome:'Zen',claro:'zen',escuro:'zen-dark',am:[['#f2f0e3','#bf3316','#a9a695'],['#1f1f1f','#f76f53','#56544a']]},
-  {nome:'Sóbrio',claro:'gray',escuro:'doremi',am:[['#f4f4f4','#333333','#b8b8b8'],['#1b232b','#5aa0d6','#45535f']]},
-  {nome:'Código',claro:'indexof',escuro:'vscode',am:[['#ffffff','#0000ee','#c0c0c0'],['#1e1e1e','#4daafc','#4a4a4a']]},
-  {nome:'Retrô',claro:'win98',escuro:'terminal',am:[['#c0c0c0','#000080','#808080'],['#000000','#39ff6a','#145c25']]},
-  {nome:'BIOS',claro:'bios-cinza',escuro:'bios',am:[['#aaaaaa','#0000aa','#555555'],['#0000aa','#ffff55','#5555ff']]}
+  {id:'classico',nome:'Clássico',claro:'light',escuro:'dark',am:[['#f8fafc','#2563eb','#cbd5e1'],['#121212','#d4af37','#4a4a4a']]},
+  {id:'zen',nome:'Zen',claro:'zen',escuro:'zen-dark',am:[['#f2f0e3','#bf3316','#a9a695'],['#1f1f1f','#f76f53','#56544a']]},
+  {id:'sobrio',nome:'Sóbrio',claro:'gray',escuro:'doremi',am:[['#f4f4f4','#333333','#b8b8b8'],['#1b232b','#5aa0d6','#45535f']]},
+  {id:'codigo',nome:'Código',claro:'indexof',escuro:'vscode',am:[['#ffffff','#0000ee','#c0c0c0'],['#1e1e1e','#4daafc','#4a4a4a']]},
+  {id:'retro',nome:'Retrô',claro:'win98',escuro:'terminal',am:[['#c0c0c0','#000080','#808080'],['#000000','#39ff6a','#145c25']]},
+  {id:'bios',nome:'BIOS',claro:'bios-cinza',escuro:'bios',am:[['#aaaaaa','#0000aa','#555555'],['#0000aa','#ffff55','#5555ff']]}
 ];
 function _temaPar(t){return _TEMA_PARES.find(function(p){return p.claro===t||p.escuro===t;})||_TEMA_PARES[0];}
 function _temaEhClaro(t){return _temaPar(t).claro===t;}
 function _temaAtual(){return document.documentElement.getAttribute('data-theme')||'dark';}
 function _temaSalvo(){try{return localStorage.getItem('olga-theme');}catch(e){return null;}}
 function _temaUsar(t){applyTheme(t);try{localStorage.setItem('olga-theme',t);}catch(e){}}
+// no login: aplica o par do perfil, mantendo o modo deste navegador
+function _temaDoPerfil(id){
+  var p=_TEMA_PARES.find(function(x){return x.id===id;}),t=_temaAtual();
+  if(p&&p!==_temaPar(t))_temaUsar(_temaEhClaro(t)?p.claro:p.escuro);
+}
+var _temaSalvarT=null;
+function _temaSalvarPerfil(id){ // espera parar de clicar: comparar pares não vira uma gravação por clique
+  clearTimeout(_temaSalvarT);
+  _temaSalvarT=setTimeout(function(){if(window._olgaTemaParSalvar)window._olgaTemaParSalvar(id);},1200);
+}
 function _temaPainelRender(){
   var el=document.getElementById('temaPainel');if(!el)return;
   var atual=_temaPar(_temaAtual());
@@ -32290,6 +32309,7 @@ function _temaPainel(abrir){
 function _temaEscolher(i){
   var p=_TEMA_PARES[i];
   _temaUsar(_temaEhClaro(_temaAtual())?p.claro:p.escuro);
+  _temaSalvarPerfil(p.id);
   _temaPainelRender();
   var b=document.querySelectorAll('#temaPainel .tema-par')[i];if(b)b.focus();
 }
@@ -35216,7 +35236,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 15/12/2026 21:56</span></div>
+<div id="page-footer"><span>última atualização · 15/12/2026 22:05</span></div>
 
 </div>
 

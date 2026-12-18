@@ -29997,7 +29997,7 @@ function _catCreateBusca(fonte){
       var campo=f==='tmdb'?'catf_tmdb_id':'catf_cinemateca_id';
       var inp=document.getElementById(campo);
       if(!inp){alert('Seu usuário não tem acesso à importação de '+(f==='tmdb'?'TMDB':'Filmografia Brasileira')+'.');return;}
-      inp.value=idVal;_catDirty=true;
+      inp.value=idVal;_catDirty=true;_fontePriorVer();
       var info=document.getElementById(campo+'_info');
       if(info)info.textContent=c?'✓ '+c.titulo+(c.ano?' ('+c.ano+')':'')+(c.direcao?' · '+c.direcao:'')+' — dados importados ao criar o filme':'✓ código informado — dados importados ao criar o filme';
     }
@@ -30628,10 +30628,34 @@ function _fontePriorFld(nome,compacto){
   var sel='<select class="cat-input" name="'+nome+'" title="Quando os dois IDs estão preenchidos e as duas fontes trazem o mesmo campo">'
     +'<option value="cin"'+(a==='cin'?' selected':'')+'>Filmografia Brasileira</option>'
     +'<option value="tmdb"'+(a==='tmdb'?' selected':'')+'>TMDB</option></select>';
-  if(compacto)return'<div style="display:flex;flex-direction:column;gap:4px;"><label style="font-family:var(--mono);font-size:8px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:var(--text-muted);">Campos repetidos: usar</label>'+sel+'</div>';
-  return catFld('Nos campos repetidos, usar',sel
-    +'<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);margin-top:3px;">Vale quando os dois IDs estão preenchidos. O que só uma fonte tem vem dela; o que você digitar aqui no formulário sempre fica.</div>');
+  // fica escondida até haver importação conjunta de fato (_fontePriorVer)
+  var abre='<div class="fonte-prior-wrap" data-fp="'+nome+'" style="display:none;">';
+  if(compacto)return abre+'<div style="display:flex;flex-direction:column;gap:4px;"><label style="font-family:var(--mono);font-size:8px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:var(--text-muted);">Campos repetidos: usar</label>'+sel+'</div></div>';
+  return abre+catFld('Nos campos repetidos, usar',sel
+    +'<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);margin-top:3px;">Vale quando os dois IDs estão preenchidos. O que só uma fonte tem vem dela; o que você digitar aqui no formulário sempre fica.</div>')+'</div>';
 }
+// mostra a escolha só quando as duas fontes vão ser usadas juntas:
+// formulário = os dois IDs preenchidos; lote = alguma linha com os dois IDs
+function _fontePriorVer(){
+  document.querySelectorAll('.fonte-prior-wrap').forEach(function(w){
+    var ok=false;
+    if(w.dataset.fp==='fonte_prior_bulk'){
+      document.querySelectorAll('.cbulk-row').forEach(function(r){
+        if(ok)return;
+        var t=r.querySelector('[data-col="tmdb_id"]'),c=r.querySelector('[data-col="cinemateca_id"]');
+        ok=!!(t&&c&&!t.disabled&&t.value.trim()&&c.value.trim());
+      });
+    }else{
+      var t=document.getElementById('catf_tmdb_id'),c=document.getElementById('catf_cinemateca_id');
+      ok=!!(t&&c&&t.value.trim()&&c.value.trim());
+    }
+    w.style.display=ok?'':'none';
+  });
+}
+document.addEventListener('input',function(e){
+  var t=e.target;if(!t)return;
+  if(t.id==='catf_tmdb_id'||t.id==='catf_cinemateca_id'||(t.dataset&&(t.dataset.col==='tmdb_id'||t.dataset.col==='cinemateca_id')))_fontePriorVer();
+},true);
 function _fontePriorOrdem(nome){
   var el=document.querySelector('select[name="'+nome+'"]');
   var v=el&&el.value?el.value:_fontePriorAtual();

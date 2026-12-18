@@ -28570,7 +28570,7 @@ function _catToggleResExp(i,tg){
       +'<button class="cat-card-btn" style="margin:10px 0 0;" data-cod="'+esc(cod)+'" onclick="openCatDetail(this.dataset.cod)">Abrir ficha →</button>'
       +'</div>';
     el.innerHTML='<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;padding:12px 14px 14px 28px;border:1px solid var(--border);border-top:none;background:var(--surface2);margin-top:-4px;">'
-      +_catImgPrincipalHtml(m,cod,240)+info+'</div>';
+      +_catImgPrincipalHtml(m,cod,240,{importar:true})+info+'</div>';
     el.dataset.ok='1';
   }
   el.style.display=abrir?'':'none';
@@ -29662,6 +29662,7 @@ function renderCatCreate(){
     +catFld('Nome no sistema *','<input class="cat-input" id="catf_system_name" placeholder="Atribua um nome para circulação interna — esse campo não pode ser alterado">')
     +(!window._olgaHasRestricao('catalogo.tmdb')?catFld('ID no TMDB <span style="font-weight:400;opacity:0.6;">(opcional)</span>',_catCreateIdFld('tmdb','catf_tmdb_id','Ex: 155 · preenche títulos, direção, sinopse, gênero e país automaticamente')):'')
     +(!window._olgaHasRestricao('catalogo.cinemateca')?catFld('ID na Filmografia Brasileira <span style="font-weight:400;opacity:0.6;">(opcional)</span>',_catCreateIdFld('cin','catf_cinemateca_id','Ex: 036372 · preenche dados da Filmografia Brasileira automaticamente')):'')
+    +_fontePriorFld('fonte_prior_cat')
   );
   // Campos de copias (acervo técnico) — só na criação
   html+=catBlock('Acervo Técnico',
@@ -29849,8 +29850,18 @@ function _catImgSrc(url,tam){
 function _catSetTab(t){_catTab=t;renderCatDetail();window.scrollTo&&window.scrollTo(0,0);}
 // imagem principal do filme (foto principal; sem ela, o cartaz) para os colapsáveis
 // do Acervo Técnico e dos resultados dos Selecionados. '' se o filme não tem imagem.
-function _catImgPrincipalHtml(meta,codigo,larg){
-  var url=meta&&(meta.foto_principal||meta.poster);if(!url)return'';
+function _catImgPrincipalHtml(meta,codigo,larg,opts){
+  var url=meta&&(meta.foto_principal||meta.poster);
+  if(!url){
+    // só nos resultados dos Selecionados: caixa no formato de cartaz no lugar da imagem
+    if(!(opts&&opts.importar&&codigo))return'';
+    var wc=Math.round((larg||240)*0.55);
+    var podeImp=window._olgaCanEdit&&window._olgaCanEdit('catalogo')&&!(window._olgaHasRestricao&&window._olgaHasRestricao('catalogo.tmdb'));
+    return'<div style="flex:none;width:'+wc+'px;aspect-ratio:2/3;border:1px dashed var(--border);background:var(--surface);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:10px;box-sizing:border-box;text-align:center;">'
+      +'<span style="font-family:var(--mono);font-size:10px;color:var(--text-muted);">sem imagem</span>'
+      +(podeImp?'<button class="cat-card-btn" style="margin:0;font-size:9px;white-space:normal;line-height:1.3;" data-cod="'+esc(codigo)+'" onclick="event.stopPropagation();_catImgImportarTmdb(this.dataset.cod,this)">↓ Importar imagens do TMDB</button>':'')
+      +'</div>';
+  }
   var ehCartaz=!meta.foto_principal;
   var w=larg||240;
   var estilo='width:'+(ehCartaz?Math.round(w*0.55):w)+'px;aspect-ratio:'+(ehCartaz?'2/3':'16/9')+';object-fit:cover;border:1px solid var(--border);display:block;background:var(--surface2);';
@@ -30082,6 +30093,11 @@ async function doCreateFilm(){
   };
   var tmdbIdVal=(document.getElementById('catf_tmdb_id')||{value:''}).value.trim();
   if(tmdbIdVal&&!confirm(_TMDB_DISCLAIMER))tmdbIdVal='';
+  var cinIdVal=(document.getElementById('catf_cinemateca_id')||{value:''}).value.trim();
+  if(cinIdVal&&!confirm(_CIN_DISCLAIMER))cinIdVal='';
+  // as duas fontes preenchem só o que está vazio: a que roda primeiro ganha nos campos repetidos
+  var _fxOrdem=_fontePriorOrdem('fonte_prior_cat');
+  var _fxTmdb=async function(){
   if(tmdbIdVal){
     if(msg){msg.className='cat-msg';msg.textContent='Buscando dados no TMDB…';}
     try{
@@ -30111,8 +30127,8 @@ async function doCreateFilm(){
     }catch(tmdbErr){console.warn('TMDB:',tmdbErr);}
     if(msg){msg.className='cat-msg';msg.textContent='Salvando…';}
   }
-  var cinIdVal=(document.getElementById('catf_cinemateca_id')||{value:''}).value.trim();
-  if(cinIdVal&&!confirm(_CIN_DISCLAIMER))cinIdVal='';
+  };
+  var _fxCin=async function(){
   if(cinIdVal){
     if(msg){msg.className='cat-msg';msg.textContent='Buscando dados na Filmografia Brasileira…';}
     try{
@@ -30147,6 +30163,8 @@ async function doCreateFilm(){
     }catch(cinErr){console.warn('Cinemateca:',cinErr);}
     if(msg){msg.className='cat-msg';msg.textContent='Salvando…';}
   }
+  };
+  for(var _fxi=0;_fxi<_fxOrdem.length;_fxi++)await(_fxOrdem[_fxi]==='tmdb'?_fxTmdb:_fxCin)();
   var copiasData={
     festival_code:_filmCode,event_name:ev,title:systemName||titlePt,
     original_language:catalogData.original_language||gv('original_language'),
@@ -30332,6 +30350,7 @@ function renderCatCreateBulk(){
       +'</div>'
       +'<button class="cat-edit-btn" onclick="_catBulkAddRows()" style="align-self:flex-end;">+ 50 linhas</button>'
       +'<div style="margin-left:auto;display:flex;gap:10px;align-items:flex-end;">'
+        +_fontePriorFld('fonte_prior_bulk',true)
         +'<span class="cat-msg" id="cbulkMsg"></span>'
         +'<button class="cat-cancel-btn" onclick="_catConfirmLeaveBulk()">Cancelar</button>'
         +'<button class="cat-save-btn" id="cbulkSaveBtn" onclick="_catBulkSaveAll()">Criar filmes</button>'
@@ -30397,6 +30416,7 @@ async function _catBulkSaveAll(){
   }
   if(!confirm(_aviso))return;
   _catBulkSaving=true;
+  var _bxOrdem=_fontePriorOrdem('fonte_prior_bulk');
   var saveBtn=document.getElementById('cbulkSaveBtn');
   if(saveBtn){saveBtn.disabled=true;saveBtn.textContent='Salvando…';}
   var ok=0,erros=[];
@@ -30426,7 +30446,8 @@ async function _catBulkSaveAll(){
         crew:{cinematography:[],screenplay:[],editing:[],sound:[],direct_sound:[],sound_editing:[],soundtrack:[],art_direction:[],costume_design:[],cast:[]},
         runtime:parseInt(r.data.duracao)||null
       };
-      // TMDB
+      // TMDB e Filmografia: cada uma preenche só o vazio; a prioritária roda primeiro
+      var _bxTmdb=async function(){
       if(r.data.tmdb_id){
         try{
           var td=await fetchTMDBMovie(r.data.tmdb_id);
@@ -30449,7 +30470,8 @@ async function _catBulkSaveAll(){
           }
         }catch(eT){console.warn('TMDB '+r.full+':',eT);}
       }
-      // Filmografia Brasileira
+      };
+      var _bxCin=async function(){
       if(r.data.cinemateca_id){
         try{
           var cinResp=await fetch(_CINEMATECA_FN+'?id='+encodeURIComponent(r.data.cinemateca_id));
@@ -30465,10 +30487,10 @@ async function _catBulkSaveAll(){
             if(cinMapped.director&&cinMapped.director.length&&!catData.director.length)catData.director=cinMapped.director;
             if(cinMapped.production_company&&cinMapped.production_company.length&&!catData.production_company.length)catData.production_company=cinMapped.production_company;
             if(cinMapped.distribution_company&&cinMapped.distribution_company.length&&!catData.distribution_company.length)catData.distribution_company=cinMapped.distribution_company;
-            if(cinMapped.producers&&cinMapped.producers.length)catData.producers=cinMapped.producers;
-            if(cinMapped.uf)catData.uf=cinMapped.uf;
-            if(cinMapped.awards&&cinMapped.awards.length)catData.awards=cinMapped.awards;
-            if(cinMapped.keywords&&cinMapped.keywords.length)catData.keywords=cinMapped.keywords;
+            if(cinMapped.producers&&cinMapped.producers.length&&!catData.producers.length)catData.producers=cinMapped.producers;
+            if(cinMapped.uf&&!catData.uf)catData.uf=cinMapped.uf;
+            if(cinMapped.awards&&cinMapped.awards.length&&!catData.awards.length)catData.awards=cinMapped.awards;
+            if(cinMapped.keywords&&cinMapped.keywords.length&&!catData.keywords.length)catData.keywords=cinMapped.keywords;
             if(cinMapped.film_type&&!catData.film_type)catData.film_type=cinMapped.film_type;
             if(cinMapped.runtime&&!catData.runtime)catData.runtime=cinMapped.runtime;
             if(cinMapped.cpb&&!catData.cpb)catData.cpb=cinMapped.cpb;
@@ -30479,6 +30501,8 @@ async function _catBulkSaveAll(){
           }
         }catch(eC){console.warn('Cinemateca '+r.full+':',eC);}
       }
+      };
+      for(var _bxi=0;_bxi<_bxOrdem.length;_bxi++)await(_bxOrdem[_bxi]==='tmdb'?_bxTmdb:_bxCin)();
       // copias (mínimo necessário para aparecer no Catálogo)
       var copiasData={
         festival_code:r.full,event_name:ev,
@@ -30591,6 +30615,29 @@ var _tmdbCountryPt={
   'VU':'Vanuatu','VE':'Venezuela','VN':'Vietnã','YE':'Iêmen','ZM':'Zâmbia',
   'ZW':'Zimbábue','PS':'Palestina','XK':'Kosovo'
 };
+// ── Fonte prioritária nas importações conjuntas (TMDB + Filmografia Brasileira) ──
+// Só vale quando os dois IDs são informados juntos (criação de filme e criação em lote).
+// Cada fonte preenche apenas o que está vazio; a prioritária roda primeiro e por isso
+// ganha nos campos que as duas têm. O que foi digitado no formulário sempre fica.
+// Importação depois do campo preenchido (botões ↓ da ficha) continua com "Manter atual".
+var _FONTE_PRIOR_KEY='olgaFontePrior';
+function _fontePriorAtual(){var v='';try{v=localStorage.getItem(_FONTE_PRIOR_KEY)||'';}catch(e){}return v==='cin'?'cin':'tmdb';}
+function _fontePriorFld(nome,compacto){
+  if(window._olgaHasRestricao&&(window._olgaHasRestricao('catalogo.tmdb')||window._olgaHasRestricao('catalogo.cinemateca')))return'';
+  var a=_fontePriorAtual();
+  var sel='<select class="cat-input" name="'+nome+'" title="Quando os dois IDs estão preenchidos e as duas fontes trazem o mesmo campo">'
+    +'<option value="cin"'+(a==='cin'?' selected':'')+'>Filmografia Brasileira</option>'
+    +'<option value="tmdb"'+(a==='tmdb'?' selected':'')+'>TMDB</option></select>';
+  if(compacto)return'<div style="display:flex;flex-direction:column;gap:4px;"><label style="font-family:var(--mono);font-size:8px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:var(--text-muted);">Campos repetidos: usar</label>'+sel+'</div>';
+  return catFld('Nos campos repetidos, usar',sel
+    +'<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);margin-top:3px;">Vale quando os dois IDs estão preenchidos. O que só uma fonte tem vem dela; o que você digitar aqui no formulário sempre fica.</div>');
+}
+function _fontePriorOrdem(nome){
+  var el=document.querySelector('select[name="'+nome+'"]');
+  var v=el&&el.value?el.value:_fontePriorAtual();
+  try{localStorage.setItem(_FONTE_PRIOR_KEY,v);}catch(e){}
+  return v==='cin'?['cin','tmdb']:['tmdb','cin'];
+}
 async function fetchTMDBMovie(tmdbId){
   var KEY='06567bcb467a70e4cdae54a19c4b72bf';
   var ptResp=await fetch('https://api.themoviedb.org/3/movie/'+tmdbId+'?api_key='+KEY+'&language=pt-BR&append_to_response=credits,videos,images&include_image_language=pt,null,en');
@@ -31031,12 +31078,14 @@ function _openFilmBusca(codigo,fonte,btn,opts){
   var cop=(codigo&&typeof filmesMap!=='undefined'&&filmesMap[codigo])||{};
   if(btn&&!btn.dataset.label)btn.dataset.label=btn.textContent;
   _fbCtx={codigo:codigo,btn:btn,fontes:[],origem:fonte,onPick:opts&&opts.onPick};
+  if(opts&&opts.soFonte){_fbCtx.fontes=[opts.soFonte];}else{
   var semCin=window._olgaHasRestricao&&window._olgaHasRestricao('catalogo.cinemateca');
   var semTmdb=window._olgaHasRestricao&&window._olgaHasRestricao('catalogo.tmdb');
   // a fonte do botão clicado vem primeiro; a outra aparece ao lado se o usuário puder usá-la
   if(fonte==='cin'||!semCin)_fbCtx.fontes.push('cin');
   if(fonte==='tmdb'||!semTmdb)_fbCtx.fontes.push('tmdb');
   if(fonte==='tmdb')_fbCtx.fontes.reverse();
+  }
   if(opts){
     document.getElementById('_fbQ').value=opts.q||'';
     document.getElementById('_fbAno').value=opts.ano||'';
@@ -31050,6 +31099,48 @@ function _openFilmBusca(codigo,fonte,btn,opts){
   _fbBuscar();
 }
 var _FB_NOME={cin:'Filmografia Brasileira',tmdb:'TMDB'};
+// ── Importar só as imagens do TMDB (caixa "sem imagem" nos resultados dos Selecionados) ──
+// Mesmo comportamento da importação do TMDB: cartaz e foto principal entram se estiverem
+// vazios; as fotos (até 12) se somam às que já existem, sem repetir. Nada além de imagens.
+function _catImgImportarTmdb(codigo,btn){
+  if(!window._olgaCanEdit||!window._olgaCanEdit('catalogo')){alert('Sem permissão para editar os Selecionados.');return;}
+  var cat=catalogoFilmesMap[codigo]||{},cop=(typeof filmesMap!=='undefined'&&filmesMap[codigo])||{};
+  _openFilmBusca(codigo,'tmdb',btn,{
+    soFonte:'tmdb',
+    q:cat.title_pt||cat.original_title||cop.titulo||'',
+    ano:cat.year||'',
+    dir:Array.isArray(cat.director)?cat.director.join(', '):(cat.director||''),
+    onPick:function(f,id){_catImgTmdbAplicar(codigo,id,btn);}
+  });
+}
+async function _catImgTmdbAplicar(codigo,tmdbId,btn){
+  var orig=btn?btn.textContent:'';
+  if(btn){btn.disabled=true;btn.textContent='Importando…';}
+  try{
+    var td=await fetchTMDBMovie(tmdbId);
+    var atual=catalogoFilmesMap[codigo];if(!atual)throw new Error('filme não encontrado nos Selecionados');
+    var novo=Object.assign({},atual),n=0;
+    if(td.poster&&!atual.poster){novo.poster=td.poster;n++;}
+    if(td.foto_principal&&!atual.foto_principal){novo.foto_principal=td.foto_principal;n++;}
+    var fAt=_catFotosParse(atual.fotos),urls=fAt.map(function(x){return x.url;});
+    var fNov=(td.fotos||[]).filter(function(x){return x.url&&urls.indexOf(x.url)<0&&x.url!==novo.foto_principal&&x.url!==novo.poster;});
+    if(fNov.length){novo.fotos=fAt.concat(fNov);n+=fNov.length;}
+    if(!n){alert('O TMDB não tem imagens novas para este filme.');if(btn){btn.disabled=false;btn.textContent=orig;}return;}
+    await window._olgaCatalogo.save(codigo,novo,atual);
+    var patch={};['poster','foto_principal','fotos'].forEach(function(k){if(novo[k]!==atual[k])patch[k]=novo[k];});
+    window._logFirestoreEdit&&window._logFirestoreEdit('individual',codigo,patch,'catalogo','filmes');
+    catalogoFilmesMap[codigo]=novo;
+    // redesenha o painel aberto do resultado
+    document.querySelectorAll('[id^="catresexp_"]').forEach(function(el){
+      if(el.dataset.cod!==codigo)return;
+      var aberto=el.style.display!=='none';el.dataset.ok='';
+      if(aberto){el.style.display='none';_catToggleResExp(el.id.replace('catresexp_',''));}
+    });
+  }catch(e){
+    alert('Erro ao importar imagens do TMDB: '+e.message);
+    if(btn){btn.disabled=false;btn.textContent=orig;}
+  }
+}
 function _fbColHtml(f,corpo){
   return '<div style="padding:14px 18px;border-right:1px solid var(--border);">'+
     '<div style="font-family:var(--mono);font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:8px;">'+_FB_NOME[f]+'</div>'+
@@ -38707,6 +38798,7 @@ function openTriagemCreate(){
     // mesmos campos de importação da criação nos Selecionados: o ⌕ Buscar só preenche o ID; os dados entram ao criar
     +(!window._olgaHasRestricao('catalogo.tmdb')?catFld('ID no TMDB <span style="font-weight:400;opacity:0.6;">(opcional)</span>',_catCreateIdFld('tmdb','catf_tmdb_id','Ex: 155 · preenche títulos, direção, sinopse, gênero e país automaticamente')):'')
     +(!window._olgaHasRestricao('catalogo.cinemateca')?catFld('ID na Filmografia Brasileira <span style="font-weight:400;opacity:0.6;">(opcional)</span>',_catCreateIdFld('cin','catf_cinemateca_id','Ex: 036372 · preenche dados da Filmografia Brasileira automaticamente')):'')
+    +_fontePriorFld('fonte_prior_cat')
   );
   html+=catBlock('Títulos',
     catFld('Título em português',catInp('title_pt',''))
@@ -38748,11 +38840,15 @@ async function _criaPreencherDeFontes(d,msg){
   function val(id){return((document.getElementById(id)||{value:''}).value||'').trim();}
   var tm=val('catf_tmdb_id'),ci=val('catf_cinemateca_id');
   if(tm&&!confirm(_TMDB_DISCLAIMER))tm='';
+  if(ci&&!confirm(_CIN_DISCLAIMER))ci='';
+  var ordem=_fontePriorOrdem('fonte_prior_cat');
+  var fxTmdb=async function(){
   if(tm){
     if(msg){msg.className='cat-msg';msg.textContent='Buscando dados no TMDB…';}
     try{junta(await fetchTMDBMovie(tm));}catch(e){console.warn('TMDB:',e);avisos.push('TMDB não respondeu');}
   }
-  if(ci&&!confirm(_CIN_DISCLAIMER))ci='';
+  };
+  var fxCin=async function(){
   if(ci){
     if(msg){msg.className='cat-msg';msg.textContent='Buscando dados na Filmografia Brasileira…';}
     try{
@@ -38761,6 +38857,8 @@ async function _criaPreencherDeFontes(d,msg){
       junta(_cinToCatalog(j));d.cinemateca_raw=j;
     }catch(e){console.warn('Cinemateca:',e);avisos.push('Filmografia Brasileira não respondeu');}
   }
+  };
+  for(var i=0;i<ordem.length;i++)await(ordem[i]==='tmdb'?fxTmdb:fxCin)();
   return avisos;
 }
 async function doCreateTriagemFilm(){

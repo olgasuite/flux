@@ -21364,17 +21364,17 @@ function _batchCanEdit(){return !!(window._olgaCanEdit&&window._olgaCanEdit('cat
    dependem deles); a tela mostra o NOME da situacao:
      ''           Inscrito            (so na Curadoria)
      VISIONAMENTO Em visionamento     (provisorio, antes da decisao)
-     FEST         Selecionado
+     FEST         No evento
      SUPLENTE     Suplente
      NAO FEST     Nao selecionado (Curadoria) / Retirado (Selecionados: o filme caiu)
      CONVIDADO    antigo = Selecionado com forma de entrada Convite (forma_selecao)
    Retirar / Voltar ao evento (Selecionados) gravam filmes.retirada {em,por,motivo,sessoes,copias}
    e filmes.hist_situacao [{acao,em,por,motivo}]; a copia vai para CAIU e volta ao status anterior. */
-var _SIT_TRI=[['','Inscrito'],['VISIONAMENTO','Em visionamento'],['FEST','Selecionado'],['SUPLENTE','Suplente'],['NÃO FEST','Não selecionado']];
-var _SIT_CAT=[['FEST','Selecionado'],['SUPLENTE','Suplente'],['VISIONAMENTO','Em visionamento'],['NÃO FEST','Retirado']];
+var _SIT_TRI=[['','Inscrito'],['VISIONAMENTO','Em visionamento'],['FEST','No evento'],['SUPLENTE','Suplente'],['NÃO FEST','Não selecionado']];
+var _SIT_CAT=[['FEST','No evento'],['SUPLENTE','Suplente'],['VISIONAMENTO','Em visionamento'],['NÃO FEST','Retirado']];
 function _sitNorm(v){v=(v||'').trim();return v==='CONVIDADO'?'FEST':v;}
 function _selEhSelecionado(v){return _sitNorm(v)==='FEST';}
-function _situacaoNome(v,ctx){v=_sitNorm(v);if(v==='FEST')return'Selecionado';if(v==='NÃO FEST')return ctx==='cat'?'Retirado':'Não selecionado';if(v==='SUPLENTE')return'Suplente';if(v==='VISIONAMENTO')return'Em visionamento';return ctx==='cat'?'Sem situação':'Inscrito';}
+function _situacaoNome(v,ctx){v=_sitNorm(v);if(v==='FEST')return'No evento';if(v==='NÃO FEST')return ctx==='cat'?'Retirado':'Não selecionado';if(v==='SUPLENTE')return'Suplente';if(v==='VISIONAMENTO')return'Em visionamento';return ctx==='cat'?'Sem situação':'Inscrito';}
 function _situacaoCls(v){v=_sitNorm(v);return v==='FEST'?'ok':(v==='NÃO FEST'||v==='SUPLENTE')?'warn':'';}
 function _filmeRetirado(c){var m=catalogoFilmesMap&&catalogoFilmesMap[c];return!!(m&&(m.selecao||'').trim()==='NÃO FEST');}
 function _sitDataBR(iso){if(!iso)return'';var d=new Date(iso);if(isNaN(d))return String(iso);return d.toLocaleDateString('pt-BR')+' '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});}
@@ -28906,7 +28906,7 @@ function renderCatalogo(){
       function _pl(n,s,p){return n===1?s:p;}
       var pieces=[];
       pieces.push('<span><strong style="color:var(--text);font-size:13px;">'+total+'</strong> '+_pl(total,'filme','filmes')+' na Base de Filmes</span>');
-      if(counts['FEST'])pieces.push('<span><strong style="color:var(--ok);font-size:13px;">'+counts['FEST']+'</strong> '+_pl(counts['FEST'],'selecionado','selecionados')+' para o festival'+(convite?' ('+convite+' por convite)':'')+'</span>');
+      if(counts['FEST'])pieces.push('<span><strong style="color:var(--ok);font-size:13px;">'+counts['FEST']+'</strong> '+' no evento'+(convite?' ('+convite+' por convite)':'')+'</span>');
       if(counts['SUPLENTE'])pieces.push('<span><strong style="color:var(--accent);font-size:13px;">'+counts['SUPLENTE']+'</strong> '+_pl(counts['SUPLENTE'],'suplente','suplentes')+'</span>');
       if(counts['VISIONAMENTO'])pieces.push('<span><strong style="color:var(--accent);font-size:13px;">'+counts['VISIONAMENTO']+'</strong> em visionamento</span>');
       if(counts['NÃO FEST'])pieces.push('<span style="cursor:pointer;text-decoration:underline dotted;" title="Mostrar os filmes retirados do evento" onclick="_catVerRetirados()"><strong style="color:var(--warn);font-size:13px;">'+counts['NÃO FEST']+'</strong> '+_pl(counts['NÃO FEST'],'retirado','retirados')+'</span>');
@@ -38795,7 +38795,7 @@ async function doCreateTriagemFilm(){
 function _catSitBtn(cod){
   var m=catalogoFilmesMap[cod];if(!m)return'';
   var sc=cod.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
-  if(_filmeRetirado(cod))return'<button class="cat-edit-btn" title="O filme volta a ser Selecionado e a cópia volta ao status que tinha" onclick="_catVoltarEvento(\''+sc+'\')">↺ Voltar ao evento</button>';
+  if(_filmeRetirado(cod))return'<button class="cat-edit-btn" title="O filme volta a ficar No evento e a cópia volta ao status que tinha" onclick="_catVoltarEvento(\''+sc+'\')">↺ Voltar ao evento</button>';
   if(_selEhSelecionado(m.selecao))return'<button class="cat-edit-btn danger" title="O filme caiu: sai das listas do evento e a cópia fica como CAIU" onclick="_catRetirar(\''+sc+'\')">⊘ Retirar do evento</button>';
   return'';
 }
@@ -38856,7 +38856,7 @@ async function _catVoltarEvento(cod){
     }
     if(atual==='Devolvido'||_copiaEntrega(v)==='Devolvida')avisos.push(v.codigo+': a cópia já foi devolvida e precisa ser pedida de novo');
   });
-  var txt='Voltar "'+tit+'" ao evento?\n\nSituação: Retirado → Selecionado.'
+  var txt='Voltar "'+tit+'" ao evento?\n\nSituação: Retirado → No evento.'
     +(plano.length?'\n\nCópia:\n'+plano.map(function(p){return'  • '+p[0]+': CAIU → '+p[1]+(p[2]?'':' (status anterior não registrado: confira no Acervo Técnico)');}).join('\n'):'')
     +(avisos.length?'\n\nAtenção:\n'+avisos.map(function(a){return'  • '+a;}).join('\n'):'')
     +'\n\nSe você tirou o filme de alguma sessão, recoloque na Programação.';
@@ -38912,8 +38912,8 @@ async function importarDaTriagem(){
     return true;
   });
   var avisoSemEv=semEvento.length?'\n\nSem evento (não importados — escolha o evento na ficha da Curadoria/Seleção):\n'+semEvento.slice(0,10).map(function(m){return'  • '+(triagemDisplayTitle(m.festival_code)||m.festival_code);}).join('\n')+(semEvento.length>10?'\n  … e mais '+(semEvento.length-10):''):'';
-  if(!candidatos.length){alert('Nenhum filme novo com situação Selecionado para importar.\n\n(Filmes já existentes nos Selecionados são ignorados automaticamente.)'+avisoSemEv);return;}
-  if(!confirm('Importar '+candidatos.length+' filme'+(candidatos.length!==1?'s':'')+' com situação Selecionado para os Selecionados?\n\nFilmes já existentes serão ignorados.'+avisoSemEv))return;
+  if(!candidatos.length){alert('Nenhum filme novo com situação No evento para importar.\n\n(Filmes já existentes nos Selecionados são ignorados automaticamente.)'+avisoSemEv);return;}
+  if(!confirm('Importar '+candidatos.length+' filme'+(candidatos.length!==1?'s':'')+' com situação No evento para os Selecionados?\n\nFilmes já existentes serão ignorados.'+avisoSemEv))return;
   var ok=0,erros=[];
   for(var i=0;i<candidatos.length;i++){
     var m=candidatos[i];

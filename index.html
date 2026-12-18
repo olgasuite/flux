@@ -4755,6 +4755,59 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     console.log('OLGA usando Firebase Emulators');
   }
 
+  // ── Festival/produtora (portais/{slug}) · 18/12/2026 ─────────────
+  // O portal (subdomínio ou ?portal=) só muda a tela de entrada e filtra os eventos mostrados.
+  // NUNCA dá acesso: quem vê o quê continua sendo usuarios + firestore.rules.
+  // slug: <slug>.olgaflux.com.br; antes do domínio existir, ?portal=<slug> no endereço atual.
+  window._OLGA_PORTAL_RESERVADOS = ['www', 'app', 'api', 'admin', 'flux'];
+  window._olgaPortalSlugValido = function(s) {
+    return /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(s || '') && window._OLGA_PORTAL_RESERVADOS.indexOf(s) < 0;
+  };
+  window._olgaPortalSlug = (function(){
+    var h = location.hostname.toLowerCase(), m = h.match(/^([a-z0-9-]+)\.olgaflux\.com\.br$/), s = m ? m[1] : '';
+    if (!s) { try { s = (new URLSearchParams(location.search).get('portal') || '').toLowerCase().trim(); } catch(e) {} }
+    return window._olgaPortalSlugValido(s) ? s : '';
+  })();
+  // endereço da entrada de um portal (slug vazio = entrada geral)
+  window._olgaPortalUrl = function(slug) {
+    if (/(^|\.)olgaflux\.com\.br$/i.test(location.hostname)) return 'https://' + (slug ? slug + '.' : '') + 'olgaflux.com.br/';
+    return location.origin + location.pathname + (slug ? '?portal=' + encodeURIComponent(slug) : '');
+  };
+  window._olgaPortais = {
+    get: async function(slug) {
+      var s = await getDoc(doc(db, 'portais', slug));
+      return s.exists() ? { id: s.id, data: s.data() } : null;
+    },
+    list: async function() {
+      var sn = await getDocs(collection(db, 'portais')), a = [];
+      sn.forEach(function(d){ a.push({ id: d.id, data: d.data() }); });
+      return a.sort(function(x, y){ return (x.data.nome || x.id).localeCompare(y.data.nome || y.id, 'pt-BR'); });
+    },
+    save: async function(slug, data) { await setDoc(doc(db, 'portais', slug), data, { merge: true }); },
+    // eventos ligados ao portal (só quem pode listar eventos: admin ou conta sem restrição de eventos)
+    eventosDoPortal: async function(slug) {
+      var sn = await getDocs(query(collection(db, 'eventos'), where('portal', '==', slug))), a = [];
+      sn.forEach(function(d){ a.push(d.id); });
+      return a;
+    },
+    eventoDoc: async function(id) {
+      var s = await getDoc(doc(db, 'eventos', id));
+      return s.exists() ? s.data() : null;
+    }
+  };
+  window._olgaPortalPronto = (async function(){
+    var slug = window._olgaPortalSlug;
+    if (!slug) return null;
+    try {
+      var p = await window._olgaPortais.get(slug);
+      if (!p || p.data.ativo === false) return null;
+      window._olgaPortal = { slug: slug, nome: p.data.nome || slug, cartaz: p.data.cartaz || '' };
+      if (window._olgaPortalAplicarLogin) window._olgaPortalAplicarLogin();
+      return window._olgaPortal;
+    } catch(e) { console.warn('Festival/produtora (portal):', e); return null; }
+  })();
+  window._olgaSairPortal = function(){ signOut(auth).then(function(){ location.reload(); }); };
+
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
 
@@ -5850,6 +5903,56 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     location.reload();
   };
 
+  // ── Entrada por Festival/produtora (18/12/2026) ─────────────────
+  // Reduz o perfil (eventos e grupos de "Trabalhando em") aos eventos do portal. Só restringe:
+  // nunca acrescenta evento que a pessoa não tinha. Devolve {ok:true} ou {ok:false, outros:[slugs], semPortal}.
+  window._olgaPortalFiltrar = async function(perfil, d) {
+    var P = window._olgaPortal;
+    if (!P || !perfil || !d) return { ok: true };
+    var isAdm = d.role === 'admin';
+    var globEv = (d.eventos && d.eventos.length) ? d.eventos : null;
+    var ks = (!isAdm && d.por_evento && typeof d.por_evento === 'object') ? Object.keys(d.por_evento) : [];
+    var portalEvs = [], outros = [], semPortal = false;
+    if (isAdm || !globEv) {
+      // sem restrição de eventos: as regras deixam listar os eventos do portal
+      portalEvs = await window._olgaPortais.eventosDoPortal(P.slug);
+      if (!portalEvs.length) return { ok: true };   // portal ainda sem eventos: entra como na entrada geral
+    } else {
+      var ids = Array.from(new Set(globEv.concat(ks))).filter(function(e){ return e && e !== '_nenhum'; });
+      var docs = await Promise.all(ids.map(function(id){
+        return window._olgaPortais.eventoDoc(id).then(function(x){ return { id: id, x: x }; }, function(){ return { id: id, x: null }; });
+      }));
+      docs.forEach(function(o){
+        if (!o.x) return;
+        if (o.x.portal === P.slug) portalEvs.push(o.id);
+        else if (o.x.portal) { if (outros.indexOf(o.x.portal) < 0) outros.push(o.x.portal); }
+        else semPortal = true;
+      });
+    }
+    var pSet = new Set(portalEvs), novos = [];
+    (perfil.grupos || []).forEach(function(g){
+      var evs = g.eventos ? g.eventos.filter(function(e){ return pSet.has(e); })
+                          : portalEvs.filter(function(e){ return (g.fora || []).indexOf(e) < 0; });
+      if (!evs.length) return;
+      var ng = Object.assign({}, g, { eventos: evs, fora: [] });
+      ng.rotulo = (g.p.nome ? g.p.nome : g.p.role) + ' · ' + evs.join(', ');
+      novos.push(ng);
+    });
+    if (!novos.length) return { ok: false, outros: outros, semPortal: semPortal || (!globEv && !isAdm) };
+    var g = novos.find(function(x){ return x.chave === perfil.grupo; }) || novos[0];
+    perfil.role = g.p.role;
+    perfil.modulos = g.p.modulos.length ? g.p.modulos : null;
+    perfil.restricoes = g.p.restricoes;
+    perfil.modulos_edicao = g.p.modulos_edicao;
+    perfil.role_template = g.p.role_template;
+    perfil.eventos = g.eventos;
+    perfil.eventos_fora = [];
+    perfil.grupos = novos;
+    perfil.grupo = g.chave;
+    perfil.portal = P.slug;   // lista de eventos filtrada: não gravar perfil.eventos no Firestore
+    return { ok: true };
+  };
+
   // Returns true if current user can WRITE to a given module
   window._olgaCanEdit = function(modulo) {
     var u = window._olgaUser;
@@ -6701,6 +6804,19 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
         return;
       }
 
+      // Entrada por Festival/produtora: mostra só os eventos do portal; quem não tem nenhum vê o aviso
+      if (await window._olgaPortalPronto) {
+        var _pr = null;
+        try { _pr = await window._olgaPortalFiltrar(perfil, d); }
+        catch(eP) { console.warn('Festival/produtora: filtro não aplicado:', eP); }
+        if (_pr && !_pr.ok) {
+          loginScreen.style.display = 'flex';
+          appWrap.style.display = 'none';
+          window._olgaPortalNegado(email, _pr);
+          return;
+        }
+      }
+
       // Login autorizado — resetar estado de navegação da sessão anterior
       currentMode = null;
       dataLoaded = false;
@@ -7352,12 +7468,31 @@ window.addEventListener('DOMContentLoaded',function(){
   </div>
 </div>
 
+<style id="portal-login">
+/* Entrada por Festival/produtora (18/12/2026): cartaz desfocado ao fundo + cartaz nítido ao lado do login */
+#olga-login.portal{overflow:hidden;background:#000;}
+#olga-login.portal::before{content:'';position:absolute;inset:-60px;background:var(--portal-cartaz,none) center/cover no-repeat;filter:blur(30px) brightness(.42) saturate(1.1);z-index:0;pointer-events:none;}
+#olga-login.portal > *{position:relative;z-index:1;}
+#olga-login.portal > div[style*="position:absolute"]{position:absolute;color:rgba(255,255,255,.6) !important;}
+#olga-login .portal-wrap{display:flex;align-items:center;justify-content:center;gap:48px;max-width:96vw;}
+#olga-login .portal-cartaz{max-height:80vh;max-width:min(40vw,560px);object-fit:contain;box-shadow:0 18px 60px rgba(0,0,0,.6);border-radius:2px;}
+#olga-login .portal-painel{display:flex;flex-direction:column;align-items:center;gap:28px;padding:34px 36px;background:color-mix(in srgb,var(--bg) 90%,transparent);border:1px solid var(--border);box-shadow:0 12px 40px rgba(0,0,0,.45);max-width:360px;}
+#olga-login .portal-nome{font-size:28px;font-weight:700;letter-spacing:-0.02em;color:var(--text);font-family:var(--sans);line-height:1.15;}
+#olga-login .portal-assin{font-size:9px;font-weight:600;color:var(--text-muted);letter-spacing:0.14em;margin-top:10px;text-transform:uppercase;font-family:var(--mono);}
+#olga-login .portal-assin span{color:#a78bfa;}
+#olga-login .portal-aviso{display:flex;flex-direction:column;align-items:center;gap:12px;max-width:320px;text-align:center;font-family:var(--sans);}
+#olga-login .portal-aviso-tit{font-size:13px;font-weight:600;color:var(--text);line-height:1.4;}
+#olga-login .portal-aviso-txt{font-size:11px;color:var(--text-muted);font-family:var(--mono);}
+#olga-login .portal-aviso-btns{display:flex;flex-direction:column;gap:8px;width:100%;}
+#olga-login .portal-aviso-btns a{text-decoration:none;text-align:center;}
+@media (max-width:760px){#olga-login .portal-cartaz{display:none;}#olga-login .portal-painel{padding:26px 22px;}}
+</style>
 <div id="olga-login" style="display:flex;position:fixed;inset:0;z-index:99999;background:var(--bg);flex-direction:column;align-items:center;justify-content:center;gap:32px;font-family:var(--sans);">
   <div style="text-align:center;">
     <div style="font-size:24px;font-weight:600;letter-spacing:-0.02em;color:var(--text);font-family:var(--sans);">OLGA · <span style="color:#a78bfa;font-weight:300;">Flux</span></div>
     <div style="font-size:10px;font-weight:700;color:var(--text-muted);letter-spacing:0.18em;margin-top:6px;text-transform:uppercase;font-family:var(--sans);">Sistema de Gestão de Festivais de Cinema</div>
   </div>
-  <div style="display:flex;flex-direction:column;align-items:center;gap:14px;width:260px;">
+  <div id="olga-login-form" style="display:flex;flex-direction:column;align-items:center;gap:14px;width:260px;">
     <div style="display:flex;flex-direction:column;gap:8px;width:100%;">
       <input id="login-email" type="email" placeholder="email" onkeydown="if(event.key==='Enter')document.getElementById('login-senha').focus()" style="background:var(--surface2);border:1px solid var(--border);border-radius:0.25rem;color:var(--text);padding:10px 12px;font-family:var(--mono);font-size:11px;outline:none;width:100%;box-sizing:border-box;" onfocus="this.style.borderColor=getComputedStyle(document.documentElement).getPropertyValue('--border2')" onblur="this.style.borderColor=getComputedStyle(document.documentElement).getPropertyValue('--border')">
       <input id="login-senha" type="password" placeholder="senha" onkeydown="if(event.key==='Enter')_olgaSignInEmail()" style="background:var(--surface2);border:1px solid var(--border);border-radius:0.25rem;color:var(--text);padding:10px 12px;font-family:var(--mono);font-size:11px;outline:none;width:100%;box-sizing:border-box;" onfocus="this.style.borderColor=getComputedStyle(document.documentElement).getPropertyValue('--border2')" onblur="this.style.borderColor=getComputedStyle(document.documentElement).getPropertyValue('--border')">
@@ -23291,7 +23426,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 17/12/2026 12:23';
+  var sysUpdate='última atualização do sistema · 18/12/2026 10:30';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -27564,6 +27699,7 @@ function openEventoModal(id){
   document.getElementById('eventoCodigoWrap').style.display=id?'none':'flex';
   document.getElementById('eventoCodigo').value='';
   document.getElementById('eventoNomeExib').value=d.nome_exibicao||'';
+  _portalCampoInit(d.portal||'');
   document.getElementById('eventoDataInicio').value=d.data_inicio||'';
   document.getElementById('eventoDataFim').value=d.data_fim||'';
   document.getElementById('eventoEstadosList').innerHTML=estadosHtml;
@@ -27625,6 +27761,190 @@ function _eventoCorSync(skipHex){
   var pv=document.getElementById('eventoCorPreview');
   if(pv){pv.style.background=bg;pv.style.color=txt;}
 }
+// ── Festival/produtora (portais/{slug}) · 18/12/2026 ───────────────────────────
+// Junta edições/mostras (eventos.portal = slug) numa entrada própria do Flux
+// (<slug>.olgaflux.com.br; por enquanto ?portal=<slug>). Só muda a tela de entrada e
+// filtra os eventos mostrados — nunca dá acesso. Cadastro só pelo admin geral.
+var _portalCache=null,_portalEd=null;
+function _portalCampoAtivo(){var u=window._olgaUser;return!!(u&&u.role==='admin'&&window._olgaPortais);}
+async function _portalLista(forcar){
+  if(!_portalCache||forcar){try{_portalCache=await window._olgaPortais.list();}catch(e){console.warn('portais:',e);_portalCache=_portalCache||[];}}
+  return _portalCache;
+}
+function _portalCampoInit(val){
+  var w=document.getElementById('eventoPortalWrap');if(!w)return;
+  if(!_portalCampoAtivo()){w.style.display='none';return;}
+  w.style.display='flex';
+  _portalSelPreencher(val,true);
+  _portalLista().then(function(){_portalSelPreencher(val);});
+}
+function _portalSelPreencher(val,soAtual){
+  var s=document.getElementById('eventoPortal');if(!s)return;
+  var lst=soAtual?[]:(_portalCache||[]),tem=false;
+  var h='<option value="">— nenhum —</option>'+lst.map(function(p){
+    if(p.id===val)tem=true;
+    return '<option value="'+esc(p.id)+'">'+esc(p.data.nome||p.id)+(p.data.ativo===false?' (desativado)':'')+' · '+esc(p.id)+'</option>';
+  }).join('');
+  if(val&&!tem)h+='<option value="'+esc(val)+'">'+esc(val)+'</option>';
+  s.innerHTML=h;s.value=val||'';
+  _portalSelMudou();
+}
+function _portalSelMudou(){
+  var s=document.getElementById('eventoPortal'),b=document.getElementById('eventoPortalEditar');
+  if(b)b.style.display=s&&s.value?'':'none';
+}
+// janela de cadastro/edição
+async function _portalJanela(slug){
+  if(!_portalCampoAtivo())return;
+  await _portalLista();
+  var p=slug?(_portalCache||[]).find(function(x){return x.id===slug;}):null;
+  var d=p?p.data:{};
+  _portalEdLimparPrev();
+  _portalEd={novo:!p,slug:p?p.id:'',data:d,blob:null,blobNome:'',prev:'',remover:false};
+  var m=document.getElementById('portalJanela');
+  if(!m){
+    m=document.createElement('div');m.id='portalJanela';m.className='cartaz-janela';
+    m.style.zIndex='600';
+    m.setAttribute('onclick','if(_cliqueNoFundo(event))_portalFechar()');
+    document.body.appendChild(m);
+  }
+  var evOpts=(_adminEventos||[]).filter(function(e){return e.data&&e.data.cartaz;}).slice().sort(function(a,b){
+    var pa=a.data.portal===slug?0:1,pb=b.data.portal===slug?0:1;
+    return pa-pb||String(b.data.data_inicio||'').localeCompare(String(a.data.data_inicio||''));
+  }).map(function(e){return '<option value="'+esc(e.id)+'">'+esc(e.data.nome_exibicao||e.id)+' · '+esc(e.id)+'</option>';}).join('');
+  var lab='font-family:var(--mono);font-size:8px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:var(--text-muted);';
+  var inp='font-family:var(--sans);font-size:12px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:6px 10px;outline:none;';
+  m.innerHTML='<div class="cartaz-janela-box cartaz-ev-box" style="max-width:560px;">'
+    +'<div class="cartaz-janela-top"><span class="cartaz-janela-tit">'+(p?'Festival/produtora · '+esc(d.nome||p.id):'Novo festival/produtora')+'</span><button class="cartaz-janela-x" title="Fechar" onclick="_portalFechar()">×</button></div>'
+    +'<div style="display:flex;flex-direction:column;gap:12px;padding:16px 18px;">'
+      +'<div style="display:flex;flex-direction:column;gap:4px;"><label style="'+lab+'">Nome</label><input id="portalNome" type="text" style="'+inp+'" placeholder="ex: Kinoforum" value="'+esc(d.nome||'')+'"></div>'
+      +'<div style="display:flex;flex-direction:column;gap:4px;"><label style="'+lab+'">Endereço (slug)</label>'
+        +(p?'<div style="font-family:var(--mono);font-size:12px;color:var(--text);">'+esc(p.id)+'.olgaflux.com.br</div>'
+           :'<div style="display:flex;align-items:center;gap:6px;"><input id="portalSlug" type="text" style="'+inp+'width:180px;font-family:var(--mono);" placeholder="kinoforum" oninput="this.value=this.value.toLowerCase().replace(/[^a-z0-9-]/g,\'\')"><span style="font-family:var(--mono);font-size:11px;color:var(--text-muted);">.olgaflux.com.br</span></div>')
+        +'<span style="font-family:var(--mono);font-size:9px;color:var(--text-muted);">'+(p?'O endereço não muda depois de criado.':'Minúsculas, números e hífen, sem acento. Não muda depois de criado.')+' Enquanto o domínio não existe: '+esc(location.origin+location.pathname)+'?portal=…</span></div>'
+      +'<label style="display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11px;color:var(--text-dim);cursor:pointer;"><input id="portalAtivo" type="checkbox" '+(d.ativo===false?'':'checked')+' style="accent-color:var(--accent);"> Entrada ativa</label>'
+      +'<div style="display:flex;flex-direction:column;gap:6px;"><label style="'+lab+'">Cartaz da tela de entrada</label>'
+        +'<div class="cartaz-ev-corpo"><div id="portalCartazPrev"></div>'
+        +'<div class="cartaz-ev-campos">'
+          +'<input type="file" id="portalCartazFile" accept="image/jpeg,image/png,image/webp" style="display:none" onchange="_portalCartazArquivo(this.files&&this.files[0]);this.value=\'\'">'
+          +'<button class="print-btn" type="button" onclick="document.getElementById(\'portalCartazFile\').click()">↑ Arquivo do computador</button>'
+          +(evOpts?'<span class="dash-ev-dica">ou use o cartaz de um evento:</span><div class="dash-ev-painel-link"><select id="portalCartazEv" class="prog-modal-input">'+evOpts+'</select><button class="print-btn" type="button" onclick="_portalCartazDoEvento(document.getElementById(\'portalCartazEv\').value)">Usar</button></div>':'')
+          +'<button class="print-btn danger" type="button" id="portalCartazRem" onclick="_portalCartazRemover()">× Remover cartaz</button>'
+          +'<span class="dash-ev-msg" id="portalMsg"></span>'
+        +'</div></div></div>'
+      +'<div style="display:flex;gap:10px;justify-content:flex-end;">'
+        +(p?'<a class="print-btn" href="'+esc(window._olgaPortalUrl(p.id))+'" target="_blank" rel="noopener" style="text-decoration:none;margin-right:auto;">Abrir a entrada ↗</a>':'')
+        +'<button class="print-btn" type="button" onclick="_portalFechar()">Cancelar</button>'
+        +'<button class="print-btn primary" type="button" id="portalSalvarBtn" onclick="_portalSalvar()">Salvar</button></div>'
+    +'</div></div>';
+  m.style.display='flex';
+  _portalCartazRender();
+}
+function _portalEdLimparPrev(){if(_portalEd&&_portalEd.prev){try{URL.revokeObjectURL(_portalEd.prev);}catch(e){}}}
+function _portalFechar(){_portalEdLimparPrev();_portalEd=null;var m=document.getElementById('portalJanela');if(m){m.style.display='none';m.innerHTML='';}}
+document.addEventListener('keydown',function(e){if(e.key==='Escape'){var m=document.getElementById('portalJanela');if(m&&m.style.display==='flex'){e.stopPropagation();_portalFechar();}}},true);
+function _portalMsg(t,erro){var el=document.getElementById('portalMsg');if(el){el.textContent=t||'';el.classList.toggle('erro',!!erro);}}
+function _portalCartazRender(){
+  var E=_portalEd,el=document.getElementById('portalCartazPrev');if(!E||!el)return;
+  var src=E.prev||(!E.remover&&E.data.cartaz)||'';
+  el.innerHTML=src?'<img class="cartaz-ev-prev" src="'+esc(src)+'" alt="">':'<div class="cartaz-ev-prev cartaz-ev-vazio">sem cartaz</div>';
+  var r=document.getElementById('portalCartazRem');if(r)r.style.display=src?'':'none';
+}
+// reduz para JPEG (até 1920 px, até 1,5 MB) e guarda para enviar no Salvar
+async function _portalCartazPreparar(blob,nome){
+  var E=_portalEd;if(!E)return;
+  if(!/^image\/(jpeg|png|webp)$/.test(blob.type)){_portalMsg('Use JPEG, PNG ou WebP.',true);return;}
+  if(blob.size>_CAT_IMG_MAX*3){_portalMsg('Imagem grande demais ('+_catImgMB(blob.size)+').',true);return;}
+  _portalMsg('preparando '+nome+'…');
+  var bmp=await createImageBitmap(blob,{imageOrientation:'from-image'});
+  var jpg=await _catImgReduzAte(bmp,1920,0.88,1536*1024);if(bmp.close)bmp.close();
+  if(_portalEd!==E)return;
+  _portalEdLimparPrev();
+  E.blob=jpg;E.blobNome=nome;E.prev=URL.createObjectURL(jpg);E.remover=false;
+  _portalCartazRender();
+  _portalMsg(nome+' pronto · '+_catImgMB(jpg.size)+'. Será enviado ao salvar.');
+}
+async function _portalCartazArquivo(f){
+  if(!f)return;
+  try{await _portalCartazPreparar(f,f.name);}catch(e){_portalMsg('Erro: '+(e&&e.message||e),true);}
+}
+async function _portalCartazDoEvento(id){
+  var ev=(_adminEventos||[]).find(function(e){return e.id===id;});
+  var c=ev&&_cartazDe(ev.data);if(!c){_portalMsg('Esse evento não tem cartaz.',true);return;}
+  _portalMsg('buscando o cartaz de '+id+'…');
+  try{
+    var r=await fetch(c.orig||c.url);if(!r.ok)throw new Error('HTTP '+r.status);
+    var b=await r.blob();
+    await _portalCartazPreparar(b,'cartaz de '+id);
+  }catch(e){_portalMsg('Não consegui copiar o cartaz de '+id+' (link externo?). Envie o arquivo do computador.',true);}
+}
+function _portalCartazRemover(){var E=_portalEd;if(!E)return;_portalEdLimparPrev();E.blob=null;E.prev='';E.remover=true;_portalCartazRender();_portalMsg('O cartaz sai ao salvar.');}
+async function _portalSalvar(){
+  var E=_portalEd;if(!E||!_portalCampoAtivo())return;
+  var nome=(document.getElementById('portalNome').value||'').trim();
+  var slug=E.novo?(document.getElementById('portalSlug').value||'').trim().toLowerCase():E.slug;
+  if(!nome){_portalMsg('Preencha o nome.',true);return;}
+  if(!window._olgaPortalSlugValido(slug)){_portalMsg('Endereço inválido: use minúsculas, números e hífen'+(window._OLGA_PORTAL_RESERVADOS.indexOf(slug)>=0?' ('+slug+' é reservado)':'')+'.',true);return;}
+  var btn=document.getElementById('portalSalvarBtn');if(btn){btn.disabled=true;btn.textContent='Salvando…';}
+  var novoPath='';
+  try{
+    if(E.novo&&await window._olgaPortais.get(slug)){_portalMsg('Já existe um festival/produtora com o endereço '+slug+'.',true);return;}
+    var u=window._olgaUser||{},agora=new Date().toISOString();
+    var data={nome:nome,ativo:document.getElementById('portalAtivo').checked,atualizado_em:agora,atualizado_por:u.email||''};
+    if(E.novo){data.criado_em=agora;data.criado_por=u.email||'';}
+    var antigo=E.data.cartaz_path||'';
+    if(E.blob){
+      _portalMsg('enviando o cartaz…');
+      novoPath='portais/'+slug+'/cartaz_'+Date.now().toString(36)+'.jpg';
+      data.cartaz=await window._olgaStorage.enviar(novoPath,E.blob,'image/jpeg');
+      data.cartaz_path=novoPath;data.cartaz_origem=E.blobNome||'';
+    }else if(E.remover){data.cartaz='';data.cartaz_path='';data.cartaz_origem='';}
+    await window._olgaPortais.save(slug,data);
+    novoPath='';
+    if((E.blob||E.remover)&&antigo)window._olgaStorage.apagar(antigo).catch(function(){});
+    await _portalLista(true);
+    _portalFechar();
+    _portalSelPreencher(slug);
+  }catch(e){
+    if(novoPath)window._olgaStorage.apagar(novoPath).catch(function(){});
+    _portalMsg('Erro: '+(e&&(e.code==='permission-denied'||e.code==='storage/unauthorized')?'sem permissão (só o admin geral cadastra).':(e&&e.message||e)),true);
+  }finally{
+    if(btn){btn.disabled=false;btn.textContent='Salvar';}
+  }
+}
+// tela de entrada com o festival/produtora: cartaz ao lado, nome em destaque, OLGA Flux como assinatura
+window._olgaPortalAplicarLogin=function(){
+  var P=window._olgaPortal,L=document.getElementById('olga-login');
+  if(!P||!L||L.classList.contains('portal'))return;
+  L.classList.add('portal');
+  document.title=P.nome+' · OLGA Flux';
+  if(P.cartaz)L.style.setProperty('--portal-cartaz','url("'+String(P.cartaz).replace(/"/g,'%22')+'")');
+  var head=L.firstElementChild;
+  if(head)head.innerHTML='<div class="portal-nome">'+esc(P.nome)+'</div><div class="portal-assin">OLGA · <span>Flux</span> · Sistema de Gestão de Festivais de Cinema</div>';
+  var wrap=document.createElement('div');wrap.className='portal-wrap';
+  if(P.cartaz){var img=document.createElement('img');img.className='portal-cartaz';img.alt='';img.src=P.cartaz;wrap.appendChild(img);}
+  var pan=document.createElement('div');pan.className='portal-painel';
+  Array.prototype.slice.call(L.children).forEach(function(c){if(c.style.position!=='absolute')pan.appendChild(c);});
+  wrap.appendChild(pan);L.insertBefore(wrap,L.firstChild);
+};
+// conta sem nenhum evento deste festival/produtora: aviso com as entradas certas
+window._olgaPortalNegado=async function(email,r){
+  var P=window._olgaPortal||{nome:''};
+  var form=document.getElementById('olga-login-form');if(form)form.style.display='none';
+  var box=document.getElementById('portal-aviso');
+  if(!box){box=document.createElement('div');box.id='portal-aviso';box.className='portal-aviso';if(form&&form.parentNode)form.parentNode.insertBefore(box,form.nextSibling);else document.getElementById('olga-login').appendChild(box);}
+  box.innerHTML='<div class="portal-aviso-tit">A conta '+esc(email)+' não tem acesso a '+esc(P.nome)+'.</div><div class="portal-aviso-txt">verificando onde estão os seus eventos…</div>';
+  var outros=await Promise.all((r.outros||[]).map(function(s){
+    return window._olgaPortais.get(s).then(function(p){return p&&p.data.ativo!==false?{s:s,nome:p.data.nome||s}:null;},function(){return null;});
+  }));
+  outros=outros.filter(Boolean);
+  var btns=outros.map(function(o){return '<a class="print-btn primary" href="'+esc(window._olgaPortalUrl(o.s))+'">Entrar por '+esc(o.nome)+'</a>';});
+  if(r.semPortal||!outros.length)btns.push('<a class="print-btn'+(outros.length?'':' primary')+'" href="'+esc(window._olgaPortalUrl(''))+'">Entrada geral do OLGA Flux</a>');
+  box.innerHTML='<div class="portal-aviso-tit">A conta '+esc(email)+' não tem acesso a '+esc(P.nome)+'.</div>'
+    +'<div class="portal-aviso-txt">'+(outros.length?'Seus eventos estão em:':'Entre pela entrada geral:')+'</div>'
+    +'<div class="portal-aviso-btns">'+btns.join('')+'</div>'
+    +'<button class="print-btn" type="button" onclick="window._olgaSairPortal()">Sair desta conta</button>';
+};
 function closeEventoModal(){_cartazCampoDescartar();document.getElementById('eventoModal').style.display='none';}
 function _eventoGetEstados(){
   var checks=document.querySelectorAll('#eventoEstadosList input[type=checkbox]');
@@ -27665,6 +27985,11 @@ async function saveEvento(){
     apoios:(document.getElementById('eventoApoios').value||'').trim()
   };
   var prev=_adminEventos&&_adminEventos.find(function(e){return e.id===id;});
+  // Festival/produtora: só o admin geral vê o campo; vazio só é gravado se antes havia um
+  if(_portalCampoAtivo()){
+    var _pv=(document.getElementById('eventoPortal').value||'').trim();
+    if(_pv||(prev&&prev.data&&prev.data.portal))data.portal=_pv;
+  }
   var _cDados=_cartazCampoDados();
   if(_cDados&&(_cDados.cartaz||(prev&&prev.data&&prev.data.cartaz))){data.cartaz=_cDados.cartaz;data.cartaz_up=_cDados.cartaz_up;}
   if(_eventoCorAtual&&_eventoCorAtual.bg){
@@ -27688,7 +28013,11 @@ async function saveEvento(){
       window._logFirestoreEdit&&window._logFirestoreEdit('individual',id,data,'eventos','eventos');
       // Quem cria o evento passa a vê-lo: perfil com lista de eventos restrita ganha o novo id
       var _me=window._olgaUser;
-      if(_me&&_me.email&&Array.isArray(_me.eventos)&&_me.eventos.length&&_me.eventos.indexOf(id)<0){
+      // Entrada por Festival/produtora: perfil.eventos é a lista FILTRADA pelo portal — não gravar
+      // (gravaria a lista reduzida no perfil). Só o admin cria evento, e o admin já lê todos.
+      if(_me&&_me.portal){
+        if(_me.eventos.indexOf(id)<0)_me.eventos=_me.eventos.concat([id]);
+      }else if(_me&&_me.email&&Array.isArray(_me.eventos)&&_me.eventos.length&&_me.eventos.indexOf(id)<0){
         var _evNovo=_me.eventos.concat([id]);
         await window._olgaUsuarios.saveField(_me.email.toLowerCase(),{eventos:_evNovo});
         window._logFirestoreEdit&&window._logFirestoreEdit('individual',_me.email.toLowerCase(),{eventos:_evNovo},'eventos','usuarios');
@@ -35251,6 +35580,15 @@ function _sxcPrint(){
         <label style="font-family:var(--mono);font-size:8px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:var(--text-muted);">Nome de exibição</label>
         <input id="eventoNomeExib" type="text" style="font-family:var(--sans);font-size:12px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:6px 10px;outline:none;" placeholder="ex: Festival do Rio 2025">
       </div>
+      <div id="eventoPortalWrap" style="display:none;flex-direction:column;gap:4px;">
+        <label style="font-family:var(--mono);font-size:8px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:var(--text-muted);">Festival/produtora</label>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <select id="eventoPortal" onchange="_portalSelMudou()" style="flex:1;min-width:0;font-family:var(--sans);font-size:12px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:6px 8px;outline:none;"></select>
+          <button class="print-btn" type="button" id="eventoPortalEditar" onclick="_portalJanela(document.getElementById('eventoPortal').value)">Editar</button>
+          <button class="print-btn" type="button" onclick="_portalJanela('')">+ Novo</button>
+        </div>
+        <span style="font-family:var(--mono);font-size:9px;color:var(--text-muted);">Junta as edições e mostras numa entrada própria do Flux, com o cartaz escolhido. Não muda quem tem acesso.</span>
+      </div>
       <div style="display:flex;gap:14px;">
         <div style="display:flex;flex-direction:column;gap:4px;flex:1;">
           <label style="font-family:var(--mono);font-size:8px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:var(--text-muted);">Data início</label>
@@ -35374,7 +35712,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 17/12/2026 12:23</span></div>
+<div id="page-footer"><span>última atualização · 18/12/2026 10:30</span></div>
 
 </div>
 

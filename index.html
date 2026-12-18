@@ -29018,6 +29018,14 @@ function renderCatDetail(){
   }
   html+='<div class="cat-header">';
   if(!_catEditing&&meta.poster)html+='<img src="'+esc(_catImgSrc(meta.poster,'w400'))+'" referrerpolicy="no-referrer" alt="Cartaz" title="Ver imagens" onclick="_catSetTab(\'imagens\')" onerror="this.remove()" style="float:right;max-width:110px;max-height:165px;margin:0 0 10px 16px;border:1px solid var(--border);cursor:pointer;object-fit:cover;">';
+  // sem cartaz: moldura no lugar dele, com a importação das imagens do TMDB para quem edita
+  else if(!_catEditing&&_catCode&&catalogoFilmesMap[_catCode]){
+    var _podeImpImg=window._olgaCanEdit&&window._olgaCanEdit('catalogo')&&!(window._olgaHasRestricao&&window._olgaHasRestricao('catalogo.tmdb'));
+    html+='<div style="float:right;width:110px;height:165px;margin:0 0 10px 16px;border:1px dashed var(--border);background:var(--surface2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:8px;box-sizing:border-box;text-align:center;">'
+      +'<span style="font-family:var(--mono);font-size:9px;color:var(--text-muted);">sem cartaz</span>'
+      +(_podeImpImg?'<button class="cat-card-btn" style="margin:0;font-size:9px;white-space:normal;line-height:1.3;" data-cod="'+esc(_catCode)+'" onclick="_catImgImportarTmdb(this.dataset.cod,this)">↓ Importar imagens do TMDB</button>':'')
+      +'</div>';
+  }
   var _evColDet=copia.evento&&eventColors[copia.evento]?eventColors[copia.evento]:null;
   var _evBadge=copia.evento&&_evColDet?'<span class="cat-status-badge" style="background:'+_evColDet.bg+';color:'+_evColDet.text+';border-color:transparent;font-family:var(--sans);text-transform:none;letter-spacing:0;">'+copia.evento+'</span>':'';
   html+='<div class="cat-header-code">'+_catCode+(copia.status?'<span class="cat-status-badge '+sCls+'">'+copia.status+'</span>':'')+kdmBadge+selBadge+_evBadge+'</div>';
@@ -31154,6 +31162,7 @@ async function _catImgTmdbAplicar(codigo,tmdbId,btn){
     var patch={};['poster','foto_principal','fotos'].forEach(function(k){if(novo[k]!==atual[k])patch[k]=novo[k];});
     window._logFirestoreEdit&&window._logFirestoreEdit('individual',codigo,patch,'catalogo','filmes');
     catalogoFilmesMap[codigo]=novo;
+    if(typeof _catCode!=='undefined'&&_catCode===codigo&&!_catEditing)renderCatDetail();
     // redesenha o painel aberto do resultado
     document.querySelectorAll('[id^="catresexp_"]').forEach(function(el){
       if(el.dataset.cod!==codigo)return;

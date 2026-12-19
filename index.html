@@ -14786,8 +14786,10 @@ function _recepOnSearch(inp){
 /* ─── CREDENCIAMENTO ─── */
 function _credNow(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+'T'+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
 function _credFmt(ts){if(!ts)return'';var p=ts.split('T');var dt=(p[0]||'').split('-');var d=dt.length===3?dt[2]+'/'+dt[1]:p[0];return d+(p[1]?' '+p[1]:'');}
-// Kit (bolsa, catálogo etc.): kit_entregue/kit_entregue_em em guests. "Devendo" = já credenciado e ainda sem o kit.
-function _credDeveKit(d){return!!(d&&d.credenciado&&!d.kit_entregue);}
+// Kit (bolsa, catálogo etc.): kit_entregue/kit_entregue_em em guests. "Devendo" = sem o kit completo e já credenciado, ou com
+// anotação do que faltou (kit_falta, texto livre, quando parte do kit foi entregue).
+function _credDeveKit(d){return!!(d&&!d.kit_entregue&&(d.credenciado||d.kit_falta));}
+function _credKitTxt(d){return d.kit_falta?'devendo: '+d.kit_falta:'devendo kit';}
 function _renderCredenciamento(){
   _recepSyncSelectedEvent();
   var canEdit=_recepCanEditArea('credenciamento');
@@ -14815,13 +14817,13 @@ function _renderCredenciamento(){
       :'<button class="cred-btn-go" onclick="_credToggle(\''+sid+'\',true)">credenciar</button>';
     var kitCell=d.kit_entregue
       ?'<span class="cred-badge cred-badge-on">✓ kit entregue</span>'+(d.kit_entregue_em?'<div class="cred-when">'+_re(_credFmt(d.kit_entregue_em))+'</div>':'')+(canEdit?'<button class="recep-row-btn" style="margin:3px 0 0;" onclick="_credKit(\''+sid+'\',false)">desfazer</button>':'')
-      :(_credDeveKit(d)?'<span class="cred-badge cred-badge-kit">devendo kit</span>':(canEdit?'':'<span class="cred-badge cred-badge-off">—</span>'))
-        +(canEdit?'<div style="margin-top:'+(_credDeveKit(d)?'4px':'0')+';"><button class="recep-row-btn" style="margin:0;" onclick="_credKit(\''+sid+'\',true)">entregar kit</button></div>':'');
+      :(_credDeveKit(d)?'<span class="cred-badge cred-badge-kit">'+_re(_credKitTxt(d))+'</span>':(canEdit?'':'<span class="cred-badge cred-badge-off">—</span>'))
+        +(canEdit?'<div style="margin-top:'+(_credDeveKit(d)?'4px':'0')+';"><button class="recep-row-btn" style="margin:0;" onclick="_credKit(\''+sid+'\',true)">entregar kit</button> <button class="recep-row-btn" style="margin:0;" title="Anotar o que faltou no kit" onclick="_credKitFalta(\''+sid+'\')">'+(d.kit_falta?'editar falta':'faltou algo')+'</button></div>':'');
     var actions=(canEdit?toggleBtn:'')+'<button class="recep-print-btn cred-print" onclick="_credPrintEtiqueta(\''+sid+'\')">⎙ etiqueta</button>';
     return'<tr>'+
       '<td style="width:22px;text-align:center;"><input type="checkbox" class="cred-chk" data-id="'+sid+'" onchange="_credToggleSel(\''+sid+'\')"'+(_credSel.has(g.id)?' checked':'')+'></td>'+
       '<td style="width:130px;">'+statusCell+'</td>'+
-      '<td style="width:130px;">'+kitCell+'</td>'+
+      '<td style="width:190px;">'+kitCell+'</td>'+
       '<td style="color:var(--text);font-weight:600;">'+_re(d.name||'—')+'</td>'+
       '<td>'+_recepRoleBadges(d)+'</td>'+
       '<td style="max-width:260px;">'+_recepGuestPills(d)+'</td>'+
@@ -14850,7 +14852,7 @@ function _renderCredenciamento(){
     '</div>'+
     '<table class="recep-table"><thead><tr>'+
       '<th style="width:22px;text-align:center;"><input type="checkbox" id="credSelAll" onclick="_credToggleAll()" title="Selecionar todos"></th>'+
-      '<th style="width:130px;">Status</th><th style="width:130px;">Kit</th><th>Nome</th><th>Papel</th><th>Filmes · Mostras</th><th></th>'+
+      '<th style="width:130px;">Status</th><th style="width:190px;">Kit</th><th>Nome</th><th>Papel</th><th>Filmes · Mostras</th><th></th>'+
     '</tr></thead><tbody>'+(rows||'<tr><td colspan="7" class="recep-empty">Nenhum convidado encontrado.</td></tr>')+'</tbody></table>'
   ):_recepSelectEventPrompt();
   buildPills(document.getElementById('headerEventFilters'),eventColors,activeEventsReceptivo,function(){_renderCredenciamento();});
@@ -14890,11 +14892,26 @@ window._credKit=async function(id,val){
   if(!_recepCanEditArea('credenciamento'))return;
   var g=_recepGuests.find(function(x){return x.id===id;});if(!g)return;
   if(!val&&!confirm('Desfazer a entrega do kit de '+(g.data.name||'convidado')+'?'))return;
-  var fields={kit_entregue:val,kit_entregue_em:val?_credNow():'',updated_at:_recepNow()};
+  var fields={kit_entregue:val,kit_entregue_em:val?_credNow():'',kit_falta:'',updated_at:_recepNow()};
   try{
     await window._olgaGuests.setFields(id,fields);
     window._logFirestoreEdit&&window._logFirestoreEdit('individual',id,fields,'receptivo','credenciamento');
-    g.data.kit_entregue=val;g.data.kit_entregue_em=fields.kit_entregue_em;
+    g.data.kit_entregue=val;g.data.kit_entregue_em=fields.kit_entregue_em;g.data.kit_falta='';
+    _renderCredenciamento();
+  }catch(e){alert('Erro: '+e.message);}
+};
+// parte do kit foi entregue: anota o que ficou faltando; vazio apaga a anotação
+window._credKitFalta=async function(id){
+  if(!_recepCanEditArea('credenciamento'))return;
+  var g=_recepGuests.find(function(x){return x.id===id;});if(!g)return;
+  var v=prompt('O que faltou no kit de '+(g.data.name||'convidado')+'? (ex.: catálogo)',g.data.kit_falta||'');
+  if(v===null)return;
+  v=v.trim();if(v===(g.data.kit_falta||''))return;
+  var fields={kit_falta:v,updated_at:_recepNow()};
+  try{
+    await window._olgaGuests.setFields(id,fields);
+    window._logFirestoreEdit&&window._logFirestoreEdit('individual',id,fields,'receptivo','credenciamento');
+    g.data.kit_falta=v;
     _renderCredenciamento();
   }catch(e){alert('Erro: '+e.message);}
 };
@@ -15161,7 +15178,7 @@ window.saveGuest=async function(curBookId){
   if(!_gEv){var e=document.getElementById('recepMErr');e.textContent='Evento obrigatório.';e.style.display='block';return;}
   var hotelId=document.getElementById('g_hotel').value||'';
   var _gExisting=_recepEditId?_recepGuests.find(function(x){return x.id===_recepEditId;}):null;
-  var data={name:name,event_id:_gEv,roles:Array.from(document.querySelectorAll('input[name="g_role"]:checked')).map(function(x){return x.value;}),contact:{email:(document.getElementById('g_email').value||'').trim(),phone:(document.getElementById('g_phone').value||'').trim()},notes:(document.getElementById('g_notes').value||'').trim(),juri:((document.getElementById('g_juri')||{}).value||'').trim(),ministrante_como:((document.getElementById('g_ministrante_como')||{}).value||'').trim(),bio:((document.getElementById('g_bio')||{}).value||'').trim(),arrival_date:document.getElementById('g_arrival').value||'',departure_date:document.getElementById('g_departure').value||'',hotel_checkin_date:document.getElementById('g_checkin').value||'',hotel_checkout_date:document.getElementById('g_checkout').value||'',mostras:_gMostrasSel.map(function(m){return m.id;}),submostras:_gSubsSel.map(function(s){return s.name;}),filmes:_gFilmesSel.map(function(f){return f.codigo;}),credenciado:!!(_gExisting&&_gExisting.data.credenciado),credenciado_em:(_gExisting&&_gExisting.data.credenciado_em)||'',kit_entregue:!!(_gExisting&&_gExisting.data.kit_entregue),kit_entregue_em:(_gExisting&&_gExisting.data.kit_entregue_em)||'',updated_at:_recepNow()};
+  var data={name:name,event_id:_gEv,roles:Array.from(document.querySelectorAll('input[name="g_role"]:checked')).map(function(x){return x.value;}),contact:{email:(document.getElementById('g_email').value||'').trim(),phone:(document.getElementById('g_phone').value||'').trim()},notes:(document.getElementById('g_notes').value||'').trim(),juri:((document.getElementById('g_juri')||{}).value||'').trim(),ministrante_como:((document.getElementById('g_ministrante_como')||{}).value||'').trim(),bio:((document.getElementById('g_bio')||{}).value||'').trim(),arrival_date:document.getElementById('g_arrival').value||'',departure_date:document.getElementById('g_departure').value||'',hotel_checkin_date:document.getElementById('g_checkin').value||'',hotel_checkout_date:document.getElementById('g_checkout').value||'',mostras:_gMostrasSel.map(function(m){return m.id;}),submostras:_gSubsSel.map(function(s){return s.name;}),filmes:_gFilmesSel.map(function(f){return f.codigo;}),credenciado:!!(_gExisting&&_gExisting.data.credenciado),credenciado_em:(_gExisting&&_gExisting.data.credenciado_em)||'',kit_entregue:!!(_gExisting&&_gExisting.data.kit_entregue),kit_entregue_em:(_gExisting&&_gExisting.data.kit_entregue_em)||'',kit_falta:(_gExisting&&_gExisting.data.kit_falta)||'',updated_at:_recepNow()};
   try{
     var guestId=await window._olgaGuests.save(_recepEditId,data);
     window._logFirestoreEdit&&window._logFirestoreEdit('individual',_recepEditId||guestId,data,'receptivo','convidados');
@@ -23482,7 +23499,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 19/12/2026 18:24';
+  var sysUpdate='última atualização do sistema · 19/12/2026 18:27';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -35853,7 +35870,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 19/12/2026 18:24</span></div>
+<div id="page-footer"><span>última atualização · 19/12/2026 18:27</span></div>
 
 </div>
 
@@ -36937,7 +36954,7 @@ window._mobReceptivoSection=function(sec,noPush){
           var d=g.data;var ev=d.event_id||'';var evCol=evColors[ev];
           var evPill=ev?pill(_re2(ev),evCol?evCol.bg:'var(--surface3)',evCol?evCol.text:'var(--text-dim)'):'';
           var statusPill=d.credenciado?pill('✓ credenciado','rgba(61,186,110,0.15)','var(--ok)'):pill('pendente','var(--surface3)','var(--text-muted)');
-          var kitPill=d.kit_entregue?pill('✓ kit','rgba(61,186,110,0.15)','var(--ok)'):(_credDeveKit(d)?pill('devendo kit','var(--surface3)','var(--warn)'):'');
+          var kitPill=d.kit_entregue?pill('✓ kit','rgba(61,186,110,0.15)','var(--ok)'):(_credDeveKit(d)?pill(_re2(_credKitTxt(d)),'var(--surface3)','var(--warn)'):'');
           var badge='<span style="display:flex;gap:4px;flex-shrink:0;align-items:center;flex-wrap:wrap;justify-content:flex-end;">'+evPill+statusPill+kitPill+'</span>';
           var roles=(d.roles&&d.roles.length)?d.roles.map(function(ro){return _re2(_recepPapelLabel(ro,d));}).join(' · '):null;
           var when=d.credenciado&&d.credenciado_em?'Credenciado em '+_re2(_credFmt(d.credenciado_em)):null;

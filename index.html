@@ -11065,6 +11065,7 @@ function _apVinculoDesatualizado(s){
 async function _apAjustarVinculo(nome){
   var s=sessoesMap[nome];if(!s||!_apCanEdit())return;var sg=_apVinculoDesatualizado(s);if(!sg)return;
   var upd={date:sg.date,time:sg.time};
+  if(!_choqueOk([_choqueDe(upd,s)]))return;
   try{await window._olgaSessoes.saveField(s._docId||s.nome,upd);window._logFirestoreEdit&&window._logFirestoreEdit('individual',s.nome,upd,'programacao','sessoes');await window._olgaSessoes.reload();renderParalelas();}
   catch(e){alert('Erro: '+e.message);}
 }
@@ -11329,6 +11330,7 @@ async function _apSave(){
     available_accessibility:chk('apAcess'),live_accessibility:chk('apAcess')==='Sim'?_acessVivoDoForm('apVivo'):'',for_guests:chk('apParaConv'),
     activity_type:'paralela',activity_duration:dur>0?String(dur):''
   };
+  if(!_choqueOk([_choqueDe(data,ex)]))return;
   var btn=document.getElementById('apSaveBtn');if(btn){btn.disabled=true;btn.textContent='Salvando…';}
   try{
     if(ex){
@@ -11903,6 +11905,7 @@ async function executeSessoesBatchEdit(){
   if(!venue&&!program&&!subprogram&&!nameNew&&!apr&&!deb&&!fg&&!le&&!ac&&!rt&&!tmplBumpers){
     var err=document.getElementById('sbeErr');err.textContent='Nenhum campo foi alterado.';err.style.display='block';return;
   }
+  if(venue&&!_choqueOk(sel.map(function(s){return _choqueDe({venue_name:venue},s);})))return;
   var btn=document.getElementById('sbeSaveBtn');if(btn){btn.disabled=true;btn.textContent='Aplicando…';}
   _olgaPreBackup('sessoes-batch-edit',sel);
   var prog=document.getElementById('sbeProg');
@@ -12275,6 +12278,81 @@ function _agendaDurSecs(s){
   (window._effectiveBumpers?_effectiveBumpers(s):(s.vinhetas||[])).forEach(function(cod){var v=vm[cod];if(v)t+=_agendaVinSecs(v.duracao);});
   if(!t)t=(parseInt(s.atividade_dur,10)||90)*60;
   return t;
+}
+/* ─── Choque de sala ─────────────────────────────────────────────────────────────────────
+   Ao gravar dia, hora, sala ou filmes: se a sessão ocupa a sala junto com outra, avisa e deixa salvar.
+   EMENDA não é choque: programadores marcam de propósito 14h e 16h com filme de 125 min e contam com o
+   atraso, para a grade ficar previsível. Até _CHOQUE_EMENDA min entre sessões seguidas o texto diz "emenda",
+   sem tom de erro. Os dois casos pedem confirmação ao salvar (pedido do usuário, 19/12/2026). */
+var _CHOQUE_EMENDA=30;
+/*
+   Duração = filmes + vinhetas (ou a da atividade); sem nenhuma duração, estimativa (25 min por filme,
+   mínimo 60). Só compara as sessões que a pessoa pode ver. A mesma sessão registrada em dois eventos
+   (ex.: Visto Jamais Visto e Mostra) não é choque. */
+function _choqueDe(data,base){ // campos do banco → objeto de sessão, por cima da sessão atual
+  var o=Object.assign({filmes:[],vinhetas:[],versoes:{}},base||{}),tem=function(k){return data[k]!==undefined;};
+  if(tem('session_id'))o.nome=data.session_id;
+  if(tem('name'))o.name=data.name;
+  if(tem('event_name'))o.evento=data.event_name;
+  if(tem('venue_name'))o.cinema=data.venue_name;
+  if(tem('date')){var p=/^(\d{4})-(\d{2})-(\d{2})/.exec(data.date||'');o.date=p?new Date(+p[1],+p[2]-1,+p[3]):null;}
+  if(tem('time')){var h=/^(\d{1,2}):(\d{2})/.exec(data.time||'');o.time=h?{h:+h[1],m:+h[2],str:h[1].padStart(2,'0')+':'+h[2]}:null;}
+  if(tem('films'))o.filmes=data.films||[];
+  if(tem('film_versions')){o.versoes={};(data.film_versions||[]).forEach(function(id){var v=copiaVersaoMap[id];o.versoes[v?v.film_code:id]=id;});}
+  if(tem('bumpers'))o.vinhetas=data.bumpers||[];
+  if(tem('template_id'))o.template_id=data.template_id;
+  if(tem('activity_duration'))o.atividade_dur=data.activity_duration;
+  return o;
+}
+function _choqueFaixa(s,vm){ // {ini,fim} em minutos corridos, est = duração estimada; null sem sala, dia ou hora
+  if(!s||!s.cinema||!s.date||!s.time||s.time.str==='?')return null;
+  var ini=Date.UTC(s.date.getFullYear(),s.date.getMonth(),s.date.getDate())/60000+s.time.h*60+s.time.m,t=0,est=false;
+  (s.filmes||[]).forEach(function(c){t+=_parseDurSecs((_copiaNaSessao(s,c)||{}).duracao||'');});
+  if(!t)t=(parseInt(s.atividade_dur,10)||0)*60;
+  if(!t){est=true;t=Math.max(60,(s.filmes||[]).length*25)*60;}
+  (window._effectiveBumpers?_effectiveBumpers(s):(s.vinhetas||[])).forEach(function(c){if(vm[c])t+=_agendaVinSecs(vm[c].duracao);});
+  return{ini:ini,fim:ini+t/60,est:est};
+}
+function _choqueEspelho(a,fa,b,fb){
+  if(a.evento===b.evento||fa.ini!==fb.ini)return false;
+  if(!fa.est&&!fb.est&&Math.abs(fa.fim-fb.fim)<=2)return true;
+  var n=function(x){return String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();};
+  var ta=(a.filmes||[]).map(function(c){return n(filmDisplayTitle(c));});
+  return(b.filmes||[]).some(function(c){return ta.indexOf(n(filmDisplayTitle(c)))>=0;})||!!(n(a.name)&&n(a.name)===n(b.name));
+}
+// novas = sessões como vão ficar; devolve os choques que elas causam (só das que mudaram de lugar ou tamanho)
+function _choqueBuscar(novas,todas){
+  var vm={},fut={},out=[],vistos={};(vinhetasArr||[]).forEach(function(v){vm[v.codigo]=v;});
+  novas.forEach(function(s){fut[s.nome]=s;});
+  var sal={};(sessoesArr||[]).filter(function(s){return!fut[s.nome];}).concat(novas).forEach(function(s){if(s.cinema)(sal[s.cinema]=sal[s.cinema]||[]).push(s);});
+  novas.forEach(function(s){
+    var f=_choqueFaixa(s,vm);if(!f)return;
+    var at=sessoesMap[s.nome],fa=at&&_choqueFaixa(at,vm);
+    if(!todas&&fa&&at.cinema===s.cinema&&fa.ini===f.ini&&Math.abs(fa.fim-f.fim)<0.5)return;
+    sal[s.cinema].forEach(function(o){
+      if(o.nome===s.nome||vistos[o.nome+'|'+s.nome])return;
+      var g=_choqueFaixa(o,vm);if(!g)return;
+      var min=Math.floor(Math.min(f.fim,g.fim)-Math.max(f.ini,g.ini)+0.001);
+      if(min<1||_choqueEspelho(s,f,o,g))return;
+      vistos[s.nome+'|'+o.nome]=1;out.push({a:s,fa:f,b:o,fb:g,min:min,emenda:f.ini!==g.ini&&min<=_CHOQUE_EMENDA});
+    });
+  });
+  return out;
+}
+function _choqueHora(m){m=Math.round(m)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');}
+function _choqueTexto(lista){
+  var hh=_choqueHora;
+  var um=function(s,f){var c=stripEvPrefix(s.nome,s.evento);return hh(f.ini)+' às '+hh(f.fim)+' · '+c+(s.name&&s.name!==s.nome&&s.name!==c?' · '+s.name:'')+(s.evento?' ('+s.evento+')':'')+(f.est?' — sem duração, estimei '+Math.round(f.fim-f.ini)+' min':'');};
+  var L=lista.slice().sort(function(a,b){return(a.emenda?1:0)-(b.emenda?1:0);}).slice(0,6).map(function(x){
+    return x.a.cinema+' · '+x.a.date.toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit'})+'\n  '+um(x.a,x.fa)+'\n  '+um(x.b,x.fb)+'\n  '+x.min+' min ao mesmo tempo';
+  });
+  var ch=lista.filter(function(x){return!x.emenda;}).length,em=lista.length-ch;
+  return[ch?'Choque de sala'+(ch>1?' ('+ch+')':''):'',em?'Sessões emendadas, uma entra no horário da outra'+(em>1?' ('+em+')':''):''].filter(Boolean).join(' · ')+'\n\n'+L.join('\n\n')+(lista.length>6?'\n\n… e mais '+(lista.length-6)+'.':'');
+}
+// true = pode gravar (sem choque, ou a pessoa confirmou)
+function _choqueOk(novas){
+  var l;try{l=_choqueBuscar(novas);}catch(e){console.warn('choque de sala:',e);return true;}
+  return!l.length||confirm(_choqueTexto(l)+'\n\nSalvar mesmo assim?');
 }
 function _agendaGradeDesc(s){
   var L=[],e=esc,code=stripEvPrefix(s.nome,s.evento),nm=(s.name&&s.name!==s.nome&&s.name!==code)?s.name:'';
@@ -23643,7 +23721,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 19/12/2026 19:52';
+  var sysUpdate='última atualização do sistema · 19/12/2026 19:57';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -24594,6 +24672,7 @@ async function _pvPropagateRow(rowId,time){
 }
 async function _pvSetColDate(id,val){
   val=val||'';
+  if(!_choqueOk((sessoesArr||[]).filter(function(s){return s.grid_col===id;}).map(function(s){return _choqueDe({date:val},s);}))){_pvRender();return;}
   var cols=(_pvState.grid.cols||[]).map(function(c){return c.id===id?Object.assign({},c,{date:val}):c;});
   await _pvSaveGridField({cols:cols});
   await _pvPropagateCol(id,val);
@@ -24607,6 +24686,7 @@ async function _pvSetColDate(id,val){
 function _pvValidTime(v){return/^([01]\d|2[0-3]):[0-5]\d$/.test(v||'');}
 async function _pvSetRowTime(id,val){
   val=val||'';
+  if(val&&!_choqueOk((sessoesArr||[]).filter(function(s){return s.grid_row===id&&(!s.slot_time||(s.time&&s.time.str===s.slot_time));}).map(function(s){return _choqueDe({time:val},s);}))){_pvRender();return;}
   var rows=(_pvState.grid.rows||[]).map(function(r){return r.id===id?Object.assign({},r,{time:val}):r;});
   await _pvSaveGridField({rows:rows});
   await _pvPropagateRow(id,val);
@@ -24744,6 +24824,14 @@ function _pvCancelPending(key){
 async function _pvCommitPending(){
   var keys=Object.keys(_pvState.pending||{});
   if(!keys.length)return;
+  var _chq=keys.map(function(k){
+    var p=_pvState.pending[k],col=_pvColById(p.colId),row=_pvRowById(p.rowId),d={venue_name:_pvState.venue},b=null;
+    if(col&&col.date)d.date=col.date;if(row&&row.time)d.time=row.time;
+    if(p.kind==='sess'){b=sessoesMap[p.value];if(!b)return null;}
+    else{var sh=_showById(p.value),sd=(sh&&sh.data)||{};d.session_id=_pvState.ev+(sd.code||p.value)+' (nova)';d.name=sd.name||'';d.event_name=_pvState.ev;d.films=sd.films||[];}
+    return _choqueDe(d,b);
+  }).filter(Boolean);
+  if(!_choqueOk(_chq))return;
   var preImgs=keys.map(function(k){var p=_pvState.pending[k];return p.kind==='sess'?sessoesMap[p.value]:null;})
     .filter(Boolean).map(function(s){return Object.assign({},s);});
   if(preImgs.length&&typeof _olgaPreBackup==='function')await _olgaPreBackup('programador-visual-consolidar',preImgs);
@@ -24761,6 +24849,7 @@ async function _pvOverrideTime(nome,val){
   val=(val||'').trim();
   if(!val)return;
   var s=sessoesMap[nome];if(!s)return;
+  if(!_choqueOk([_choqueDe({time:val},s)])){_pvRender();return;}
   try{
     await window._olgaSessoes.saveField(s._docId||nome,{time:val});
     window._logFirestoreEdit&&window._logFirestoreEdit('individual',nome,{time:val},'programacao','sessoes');
@@ -25656,6 +25745,10 @@ async function saveProgBatch(){
   }
   var btn=get('progBatchSaveBtn');
   var selArr=Array.from(_progBatchSelected);
+  if(chk('date')||chk('time')||chk('cinema')){
+    var _chq={};if(chk('date'))_chq.date=val('date')||'';if(chk('time'))_chq.time=val('time')||'';if(chk('cinema'))_chq.venue_name=val('cinema');
+    if(!_choqueOk(selArr.map(function(n){return sessoesMap[n];}).filter(Boolean).map(function(s){return _choqueDe(_chq,s);})))return;
+  }
   _olgaPreBackup('programacao-batch',selArr.map(function(n){return sessoesMap[n];}).filter(Boolean));
   btn.disabled=true;btn.textContent='Salvando…';
   try{
@@ -26514,6 +26607,24 @@ function _progLocalCanonico(txt){
 }
 // acessibilidade no formulário: recursos ao vivo, o que a sessão oferece e avisos da sala
 var _progSessaoAcessVivo='';
+// linha sob a sala: choque em destaque, emenda só como informação
+function _progChoqueUpd(){
+  var box=document.getElementById('progSessaoChoqueBox');if(!box)return;box.innerHTML='';
+  if(_progSessaoVinOnly)return;
+  var v=function(id){return(document.getElementById(id)||{}).value||'';},at=_progSessaoEditNome?sessoesMap[_progSessaoEditNome]:null;
+  if(!v('progSessaoCinemaSelect')||!v('progSessaoDate')||!v('progSessaoTime'))return;
+  var d={date:v('progSessaoDate'),time:v('progSessaoTime'),venue_name:v('progSessaoCinemaSelect'),films:_progSessaoFilmsArr,bumpers:_progSessaoBumpersArr,template_id:_progSessaoTemplateId||''};
+  if(!at){d.session_id='(nova)';var pg=_progData.programs.find(function(p){return p.id===_progSessaoContextProgramId;});d.event_name=(pg&&pg.data.event_id)||'';}
+  var s=_choqueDe(d,at),l=[];s.versoes=_progSessaoVersoes;
+  try{l=_choqueBuscar([s],true);}catch(e){return;}
+  box.innerHTML=l.map(function(x){
+    var c=stripEvPrefix(x.b.nome,x.b.evento),q=esc(c+(x.b.name&&x.b.name!==x.b.nome&&x.b.name!==c?' · '+x.b.name:''));
+    var est=x.fa.est||x.fb.est?' (duração estimada)':'';
+    if(!x.emenda)return'<div style="color:var(--warn);">⚠ Choque de sala: '+q+', '+_choqueHora(x.fb.ini)+' às '+_choqueHora(x.fb.fim)+'. '+x.min+' min ao mesmo tempo'+est+'.</div>';
+    return x.fa.ini<x.fb.ini?'<div>Termina '+_choqueHora(x.fa.fim)+'; a seguinte, '+q+', começa '+_choqueHora(x.fb.ini)+' ('+x.min+' min)'+est+'.</div>'
+      :'<div>A anterior, '+q+', termina '+_choqueHora(x.fb.fim)+' ('+x.min+' min depois do início desta)'+est+'.</div>';
+  }).join('');
+}
 function _progAcessVivoMuda(){_progSessaoAcessVivo=_acessVivoDoForm('progAcessVivo');_progAcessUpd();}
 function _progAcessMarcar(){document.getElementById('progSessaoAcessibilidade').checked=true;_progAcessUpd();}
 function _progAcessUpd(){
@@ -26531,7 +26642,7 @@ function _progAcessUpd(){
   box.innerHTML=h;
 }
 function _progRenderFilmsEdit(){
-  _progAcessUpd();
+  _progAcessUpd();_progChoqueUpd();
   var c=document.getElementById('progSessaoFilmsList');if(!c)return;
   var _mkBtn=document.getElementById('progSessaoMakeShowBtn');
   if(_mkBtn)_mkBtn.style.display=(!_progSessaoShowId&&_progSessaoFilmsArr.length&&!_progSessaoVinOnly&&window._olgaCanEdit&&window._olgaCanEdit('programacao'))?'':'none';
@@ -26588,6 +26699,7 @@ function _progFilmAutocomplete(){
 }
 function _progAddFilm(cod){if(_progSessaoFilmsArr.indexOf(cod)<0)_progSessaoFilmsArr.push(cod);document.getElementById('progFilmSearch').value='';document.getElementById('progFilmResults').style.display='none';_progRenderFilmsEdit();}
 function _progRenderBumpersEdit(){
+  _progChoqueUpd();
   var c=document.getElementById('progSessaoBumpersList');if(!c)return;
   var vMap={};vinhetasArr.forEach(function(v){vMap[v.codigo]=v;});
   if(!_progSessaoBumpersArr.length){c.innerHTML='<span style="font-family:var(--mono);font-size:10px;color:var(--text-muted);">Nenhuma vinheta.</span>';return;}
@@ -26680,6 +26792,7 @@ async function saveProgSessaoModal(){
     notes:(sessoesMap[nome]&&sessoesMap[nome].notes)||''
   };
   Object.assign(data,_cartazCampoDados()||{cartaz:(sessoesMap[nome]&&sessoesMap[nome].cartaz)||'',cartaz_up:(sessoesMap[nome]&&sessoesMap[nome].cartaz_up)||''});
+  if(!_choqueOk([_choqueDe(data,_progSessaoEditNome?sessoesMap[nome]:null)]))return;
   // Sessão vinculada a programa: alterar filmes ou mostra/submostra manualmente desvincula — sempre com aviso.
   if(_progSessaoShowId){
     var _shChk=_showById(_progSessaoShowId);
@@ -27104,6 +27217,7 @@ async function saveCatCriaSessao(){
   var fullId=ev+id;
   var existing=_catCriaSessExistingIds();
   if(existing[fullId.toLowerCase()]){_catCriaSessErr('Código "'+id+'" já está em uso neste evento.');return;}
+  if(!_choqueOk([_choqueDe({session_id:fullId,name:(document.getElementById('catCriaSessaoName').value||'').trim(),event_name:ev,date:date,time:time,venue_name:sala,films:_catCriaSessFilms,bumpers:_catCriaSessBumpers})]))return;
   // Criação a partir de programa: alterar filmes ou mostra/submostra cria desvinculada — sempre com aviso
   if(_catCriaSessShowId){
     var _shC=_showById(_catCriaSessShowId);
@@ -35638,11 +35752,11 @@ function _sxcPrint(){
       <div style="display:flex;gap:14px;">
         <div class="prog-modal-field" style="flex:1;">
           <label class="prog-modal-label">Data</label>
-          <input id="progSessaoDate" type="date" class="prog-modal-input">
+          <input id="progSessaoDate" onchange="_progChoqueUpd()" type="date" class="prog-modal-input">
         </div>
         <div class="prog-modal-field" style="flex:1;">
           <label class="prog-modal-label">Hora</label>
-          <input id="progSessaoTime" type="time" class="prog-modal-input">
+          <input id="progSessaoTime" onchange="_progChoqueUpd()" type="time" class="prog-modal-input">
         </div>
       </div>
       <div class="prog-modal-field" id="progSessaoProgramRow" style="display:none;">
@@ -35655,7 +35769,8 @@ function _sxcPrint(){
       </div>
       <div class="prog-modal-field" id="progSessaoCinemaRow">
         <label class="prog-modal-label">Sala</label>
-        <select id="progSessaoCinemaSelect" class="prog-modal-input" data-sala-busca="form" onchange="_progAcessUpd()"><option value="">— selecionar sala —</option></select>
+        <select id="progSessaoCinemaSelect" class="prog-modal-input" data-sala-busca="form" onchange="_progAcessUpd();_progChoqueUpd()"><option value="">— selecionar sala —</option></select>
+        <div id="progSessaoChoqueBox" style="font-family:var(--mono);font-size:10px;line-height:1.6;color:var(--text-dim);margin-top:3px;"></div>
       </div>
       <div class="prog-modal-field" id="progSessaoLocalRow" style="display:none;">
         <label class="prog-modal-label">Local</label>
@@ -36029,7 +36144,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 19/12/2026 19:52</span></div>
+<div id="page-footer"><span>última atualização · 19/12/2026 19:57</span></div>
 
 </div>
 

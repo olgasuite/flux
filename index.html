@@ -1012,7 +1012,8 @@ td.cpl-cell{background:var(--cpl-bg);border-left:2px solid var(--cpl-border);pad
 .pront-selo.pront-verm{background:#c62828!important;color:#fff!important;}
 .pront-selo.pront-amar{background:#f2b705!important;color:#1b1400!important;}
 .pront-selo.pront-verde{background:#2e7d32!important;color:#fff!important;}
-@media print{.pront-selo{display:none!important;}}
+@media print{.pront-selo,.rel-sp{display:none!important;}}
+.rel-sp:empty{display:none;}.rel-sp .print-btn{padding:3px 9px;font-size:9px;letter-spacing:.04em;white-space:nowrap;}
 .dsd-sess-row{display:flex;align-items:baseline;gap:8px;padding:5px 0;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:10px;font-weight:500;flex-wrap:wrap;}
 .dsd-sess-row:last-child{border-bottom:none;}
 .dsd-sess-alert{background:rgba(255,180,171,0.05);border-left:2px solid var(--warn);padding-left:8px;}
@@ -4750,6 +4751,13 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       await uploadBytes(r, blob, { contentType: tipo, cacheControl: 'public,max-age=31536000' });
       return await getDownloadURL(r);
     },
+    // arquivo com nome próprio (relatórios): abre no navegador, e o nome original vale ao baixar
+    async enviarArquivo(caminho, blob, tipo, nome, meta){
+      await uploadBytes(stRef(storage, caminho), blob, { contentType: tipo, cacheControl: 'private,max-age=0',
+        contentDisposition: "inline; filename*=UTF-8''" + encodeURIComponent(nome).replace(/['()*]/g, function(c){ return '%' + c.charCodeAt(0).toString(16).toUpperCase(); }),
+        customMetadata: meta || {} });
+    },
+    async endereco(caminho){ return await getDownloadURL(stRef(storage, caminho)); },
     async apagar(caminho){
       try { await deleteObject(stRef(storage, caminho)); }
       catch(e){ if(!(e && e.code === 'storage/object-not-found')) throw e; }
@@ -5072,6 +5080,18 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       var r=await addDoc(collection(db,'pt_sources'),data); return r.id;
     },
     removeSource: async function(id){ await deleteDoc(doc(db,'pt_sources',id)); }
+  };
+
+  // API Relatórios de sala (19/12/2026): relatorios/{id}, 1 doc por arquivo; o arquivo fica no Storage
+  window._olgaRelatorios = {
+    novoId: function(){ return doc(collection(db,'relatorios')).id; },
+    listen: function(ev, cb){
+      return onSnapshot(query(collection(db,'relatorios'),where('event_name','==',ev)),function(snap){
+        var m={}; snap.forEach(function(d){m[d.id]=d.data();}); cb(m);
+      },function(e){ console.warn('snapshot relatorios '+ev+':',e); cb(null,e); });
+    },
+    save: async function(id, data){ await setDoc(doc(db,'relatorios',id),data); },
+    remove: async function(id){ await deleteDoc(doc(db,'relatorios',id)); }
   };
 
   // API Fotografia (14/12/2026) — fotografia/{id da sessão}: cobertura + fotos (um listener por evento)
@@ -6191,6 +6211,17 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     var vinTplN=0;
     try{await deleteDoc(doc(db,'vin_templates',evId));vinTplN=1;}catch(e){}
     _step('templates de vinheta',vinTplN);
+    // relatórios: apaga o arquivo e só então a ficha (arquivo sem ficha ficaria perdido no Storage)
+    var relRefs=[];
+    try{
+      var relSnap=await getDocs(query(collection(db,'relatorios'),where('event_name','==',evId))),relDocs=[];
+      relSnap.forEach(function(d){relDocs.push(d);});
+      for(var ri=0;ri<relDocs.length;ri++){
+        try{await window._olgaStorage.apagar(relDocs[ri].data().caminho);relRefs.push(relDocs[ri].ref);}catch(e){console.warn('relatório não apagado:',relDocs[ri].id,e);}
+      }
+      await _delRefs(relRefs);
+    }catch(e){console.warn('relatorios:',e);}
+    _step('relatórios',relRefs.length);
     var showsN=await _delByField('shows','event_name');_step('programas',showsN);
     // cinemas: sala é recurso compartilhado entre eventos — NUNCA apaga a sala, só tira
     // este evento da lista ';'-separada em event_name (a causa raiz do evento "reaparecer").
@@ -10300,7 +10331,7 @@ function _fichaContentHTML(nome,s){
   var _fpUtcTag=_fpCi.utc_offset?'<span style="font-family:var(--mono);font-size:9px;color:var(--text-muted);margin-left:5px;opacity:0.75;">('+_fpCi.utc_offset+')</span>':'';
   var legFootnote=_legStar?'<div class="ficha-leg-note">*não existe um operador de legendagem eletrônica associado a esta sessão, consulte a equipe de programação para confirmar se esta sessão contará com este recurso</div>':'';
   var _fichaShowName=_sessShowName(s);
-  return'<div class="ficha"><div class="ficha-header"><div class="ficha-header-main"><div class="ficha-session-wrap"><div class="ficha-session-name" title="'+esc(nome)+'">'+esc(stripEvPrefix(nome,s.evento))+(_fichaShowName?' <span style="opacity:.7;font-weight:400;">('+esc(_fichaShowName)+')</span>':'')+'</div>'+(s.name?'<div class="prog-sess-display-name-ficha">'+esc(s.name)+'</div>':'')+eventoBadge+(fichaRatingBadge?fichaRatingBadge:'')+_prontSelo(s)+'</div><div class="ficha-meta"><div class="meta-item"><div class="meta-label">Cinema</div><div class="meta-value">'+esc(s.cinema||'—')+_fpUtcTag+'</div></div><div class="meta-item"><div class="meta-label">Data</div><div class="meta-value">'+s.dia+'</div></div><div class="meta-item"><div class="meta-label">Hora</div><div class="meta-value">'+s.hora+'</div></div><div class="meta-item"><div class="meta-label">Filmes</div><div class="meta-value highlight">'+films.length+'</div></div></div></div>'+extraHtml+'</div>'+vinhetasHtml+'<div class="film-table-wrap"><table><thead><tr><th>#</th><th>Filme</th><th class="center">Lente</th><th class="center">Som</th><th>Legenda</th><th class="center">Idioma</th><th class="center">KDM</th><th>CPL</th><th>Duração</th><th>OBS</th><th class="center">FPS · GB</th><th class="center" title="Acessibilidade"><svg width="13" height="13" viewBox="0 0 24 24" style="stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle;"><circle cx="11" cy="4" r="1"/><path d="m11 9 2 7h5l-1.5 3"/><path d="M9 9H7l1 7"/><path d="M13.5 19a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0z"/></svg></th><th class="center">Ingest</th></tr></thead><tbody>'+(rows||'<tr><td colspan="13" style="text-align:center;color:var(--text-muted);padding:24px">Nenhum filme encontrado para esta sessão.</td></tr>')+'</tbody></table></div>'+legFootnote+'<div class="ficha-footer"><div class="footer-total">Duração total dos filmes: <strong>'+totalDur+'</strong>'+(totalVinSecs>0?' &nbsp;·&nbsp; Vinhetas: <strong>'+_secsToHMS(totalVinSecs)+'</strong>':'')+' &nbsp;·&nbsp; Tamanho: <strong>'+totalGBStr+'</strong></div><div class="footer-stamp">OLGA · '+new Date().toLocaleString('pt-BR')+'</div></div></div>';
+  return'<div class="ficha"><div class="ficha-header"><div class="ficha-header-main"><div class="ficha-session-wrap"><div class="ficha-session-name" title="'+esc(nome)+'">'+esc(stripEvPrefix(nome,s.evento))+(_fichaShowName?' <span style="opacity:.7;font-weight:400;">('+esc(_fichaShowName)+')</span>':'')+'</div>'+(s.name?'<div class="prog-sess-display-name-ficha">'+esc(s.name)+'</div>':'')+eventoBadge+(fichaRatingBadge?fichaRatingBadge:'')+_prontSelo(s)+_relBtn(s)+'</div><div class="ficha-meta"><div class="meta-item"><div class="meta-label">Cinema</div><div class="meta-value">'+esc(s.cinema||'—')+_fpUtcTag+'</div></div><div class="meta-item"><div class="meta-label">Data</div><div class="meta-value">'+s.dia+'</div></div><div class="meta-item"><div class="meta-label">Hora</div><div class="meta-value">'+s.hora+'</div></div><div class="meta-item"><div class="meta-label">Filmes</div><div class="meta-value highlight">'+films.length+'</div></div></div></div>'+extraHtml+'</div>'+vinhetasHtml+'<div class="film-table-wrap"><table><thead><tr><th>#</th><th>Filme</th><th class="center">Lente</th><th class="center">Som</th><th>Legenda</th><th class="center">Idioma</th><th class="center">KDM</th><th>CPL</th><th>Duração</th><th>OBS</th><th class="center">FPS · GB</th><th class="center" title="Acessibilidade"><svg width="13" height="13" viewBox="0 0 24 24" style="stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle;"><circle cx="11" cy="4" r="1"/><path d="m11 9 2 7h5l-1.5 3"/><path d="M9 9H7l1 7"/><path d="M13.5 19a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0z"/></svg></th><th class="center">Ingest</th></tr></thead><tbody>'+(rows||'<tr><td colspan="13" style="text-align:center;color:var(--text-muted);padding:24px">Nenhum filme encontrado para esta sessão.</td></tr>')+'</tbody></table></div>'+legFootnote+'<div class="ficha-footer"><div class="footer-total">Duração total dos filmes: <strong>'+totalDur+'</strong>'+(totalVinSecs>0?' &nbsp;·&nbsp; Vinhetas: <strong>'+_secsToHMS(totalVinSecs)+'</strong>':'')+' &nbsp;·&nbsp; Tamanho: <strong>'+totalGBStr+'</strong></div><div class="footer-stamp">OLGA · '+new Date().toLocaleString('pt-BR')+'</div></div></div>';
 }
 
 function _goToFichaFromProg(nome){
@@ -23931,7 +23962,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 19/12/2026 20:07';
+  var sysUpdate='última atualização do sistema · 19/12/2026 20:17';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -26326,7 +26357,7 @@ function _progFichaContentHTML(sessaoNome,s,prog){
   var _progFichaShowName=_sessShowName(s);
   html+='<div class="ficha-session-name" title="'+esc(sessaoNome)+'">'+esc(stripEvPrefix(sessaoNome,s.evento))+(_progFichaShowName?' <span style="opacity:.7;font-weight:400;">('+esc(_progFichaShowName)+')</span>':'')+'</div>';
   if(s.name&&s.name!==sessaoNome)html+='<div class="prog-sess-display-name">'+esc(s.name)+'</div>';
-  html+=_prontSelo(s);
+  html+=_prontSelo(s)+_relBtn(s);
   html+=eventoBadge;
   if(ratingBadge)html+=ratingBadge;
   // Competitivo/Voto popular: herda da SUBMOSTRA quando a sessão pertence a uma; sem
@@ -36355,7 +36386,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 19/12/2026 20:07</span></div>
+<div id="page-footer"><span>última atualização · 19/12/2026 20:17</span></div>
 
 </div>
 
@@ -37193,7 +37224,7 @@ function _mobRenderSessaoFicha(params){
   });
   html+='</div>';
   // recursos de acessibilidade dos filmes (quando acessibilidade está ativa)
-  {var _ps=_prontSelo(s);if(_ps)html+='<div style="margin-bottom:12px;">'+_ps+'</div>';}
+  {var _ps=_prontSelo(s)+_relBtn(s);if(_ps)html+='<div style="margin-bottom:12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;">'+_ps+'</div>';}
   if(s.acessibilidades&&s.acessibilidades.toLowerCase().indexOf('sim')!==-1){
     var acessSet=_acessSessao(s).itens;
     if(acessSet.length)html+='<div style="font-family:var(--mono);font-size:9px;color:var(--text-dim);margin-bottom:12px;">'+esc(acessSet.join(' · '))+'</div>';
@@ -38510,7 +38541,7 @@ function _mobRenderProgSessao(params,noScroll){
       _mobEsc(b.label)+'</div>';
   });
   html+='</div>';
-  {var _ps=_prontSelo(s);if(_ps)html+='<div style="margin-bottom:12px;">'+_ps+'</div>';}
+  {var _ps=_prontSelo(s)+_relBtn(s);if(_ps)html+='<div style="margin-bottom:12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;">'+_ps+'</div>';}
   if(s.acessibilidades&&s.acessibilidades.toLowerCase().indexOf('sim')!==-1){
     var acessSet2=_acessSessao(s).itens;
     if(acessSet2.length)html+='<div style="font-family:var(--mono);font-size:9px;color:var(--text-dim);margin-bottom:12px;">'+esc(acessSet2.join(' · '))+'</div>';
@@ -40895,6 +40926,151 @@ function _trafEventosAtivos(){
 function _mobHasModuleSafe(m){var u=window._olgaUser;if(!u)return false;if(u.role==='admin'||!u.modulos||!u.modulos.length)return true;return u.modulos.indexOf(m)!==-1;}
 function _trafVisivel(v){return !(window._olgaHasRestricao&&window._olgaHasRestricao('trafego.ocultar_'+v));}
 function _trafPrimeiroVisivel(pref){var ord=[pref,'interno','operacao'];for(var i=0;i<ord.length;i++)if((ord[i]==='interno'||ord[i]==='operacao')&&_trafVisivel(ord[i]))return ord[i];return'';}
+/* ═══ RELATÓRIOS DE SALA (19/12/2026) ═════════════════════════════════
+   Arquivos (PDF, foto, planilha, texto) ligados a uma sessão ou ao evento inteiro.
+   Banco: relatorios/{id} (só a ficha). Arquivo: Storage relatorios/{evento}/{id}/{arquivo}.
+   Data, hora e sala ficam copiadas na ficha: se a sessão for excluída, o relatório continua na lista.
+   Envia: quem edita Distribuição/Operação, Acervo Técnico ou Programação, ou tem trafego.operar.
+   Vê: quem envia e quem tem um módulo técnico. As mesmas regras estão em firestore.rules e storage.rules. */
+var _REL_MAX=20*1024*1024,_relDocs={},_relUnsub={},_relErro={},_relAberto=null,_relEnviando=0;
+var _REL_TIPOS={pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',heic:'image/heic',heif:'image/heif',
+  txt:'text/plain',csv:'text/csv',doc:'application/msword',rtf:'application/rtf',zip:'application/zip',xls:'application/vnd.ms-excel',
+  odt:'application/vnd.oasis.opendocument.text',ods:'application/vnd.oasis.opendocument.spreadsheet',
+  docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
+function _relPodeEnviar(){return !!window._olgaRelatorios&&(_trafCanOperar()||!!(window._olgaCanEdit&&(window._olgaCanEdit('projecao')||window._olgaCanEdit('programacao'))));}
+function _relVe(){return !!window._olgaRelatorios&&!window._olgaPlanilhaMode&&(_relPodeEnviar()||_prontVe());}
+function _relPodeApagar(r){var u=window._olgaUser||{};return _trafCanEdit()||(_relPodeEnviar()&&r.por===String(u.email||'').toLowerCase());}
+// uma escuta por evento, só depois que alguém abre uma tela que mostra o botão
+function _relEnsure(ev){
+  if(!ev||_relUnsub[ev]||!_relVe()||!window._olgaSnapshotsActive)return;
+  var un=window._olgaRelatorios.listen(ev,function(m,err){if(err)_relErro[ev]=1;else{delete _relErro[ev];_relDocs[ev]=m;}_relRefresh();});
+  _relUnsub[ev]=un;
+  (window._olgaSnapshotUnsubs=window._olgaSnapshotUnsubs||[]).push(function(){delete _relUnsub[ev];delete _relDocs[ev];un();});
+}
+// sala liberada para quem tem lista de complexos; relatório geral (sem sala) aparece para todos
+function _relLista(ev,nome){
+  var m=_relDocs[ev]||{},as=allowedSalas();
+  return Object.keys(m).map(function(id){return Object.assign({},m[id],{id:id});})
+    .filter(function(r){return(nome==null||r.sessao===nome)&&(!as||!r.sala||as.has(r.sala));})
+    .sort(function(a,b){return String(b.em||'').localeCompare(String(a.em||''));});
+}
+function _relBtnIn(ev,nome){
+  var n=_relLista(ev,nome||null).length;
+  if(!n&&nome&&!_relPodeEnviar())return'';
+  return'<button type="button" class="print-btn" data-ev="'+esc(ev)+'" data-nome="'+esc(nome||'')+'" title="'+(nome?'Relatórios desta sessão':'Todos os relatórios do evento')+'" onclick="event.stopPropagation();event.preventDefault();_relAbrir(this.getAttribute(\'data-ev\'),this.getAttribute(\'data-nome\'))">▤ '+(nome&&!n?'Relatório':'Relatórios'+(n?' ('+n+')':''))+'</button>';
+}
+function _relBtn(s){
+  if(!s||!s.evento||!_relVe())return'';
+  _relEnsure(s.evento);
+  return'<span class="rel-sp" data-rel-ev="'+esc(s.evento)+'" data-rel="'+esc(s.nome)+'">'+_relBtnIn(s.evento,s.nome)+'</span>';
+}
+function _relBtnEv(ev){
+  if(!ev||!_relVe())return'';
+  _relEnsure(ev);
+  return'<span class="rel-sp" data-rel-ev="'+esc(ev)+'" data-rel="">'+_relBtnIn(ev,'')+'</span>';
+}
+// troca só os botões e a lista da janela aberta: o texto que a pessoa está digitando não se perde
+function _relRefresh(){
+  [].forEach.call(document.querySelectorAll('[data-rel-ev]'),function(el){
+    var h=_relBtnIn(el.getAttribute('data-rel-ev'),el.getAttribute('data-rel'));if(el.innerHTML!==h)el.innerHTML=h;
+  });
+  if(_relAberto)_relRenderLista();
+}
+function _relFechar(){_relAberto=null;var m=document.getElementById('relModal');if(m)m.remove();}
+function _relAbrir(ev,nome){
+  _relFechar();if(!_relVe())return;_relEnsure(ev);
+  _relAberto={ev:ev,nome:nome||''};
+  var s=nome?sessoesMap[nome]:null,envia=_relPodeEnviar();
+  var sub=s?'<b>'+esc(stripEvPrefix(s.nome,s.evento))+'</b>'+(_sessShowName(s)?' · '+esc(_sessShowName(s)):'')+'<br><span style="color:var(--text-dim);">'+esc(s.dia)+' · '+esc(s.hora)+' · '+esc(_sessaoLocal(s)||'sem sala')+'</span>':'<b>'+esc(_trafEvNome(ev))+'</b>';
+  var exts='.'+Object.keys(_REL_TIPOS).join(',.');
+  var m=document.createElement('div');m.id='relModal';
+  m.setAttribute('style','position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:900;display:flex;align-items:flex-start;justify-content:center;padding:8vh 14px 14px;overflow-y:auto;');
+  m.setAttribute('onclick','if(_cliqueNoFundo(event))_relFechar()');
+  m.innerHTML='<div role="dialog" aria-modal="true" aria-label="Relatórios" style="background:var(--surface);color:var(--text);border:1px solid var(--border);width:100%;max-width:'+(nome?560:720)+'px;font-family:var(--sans);">'
+    +'<div style="display:flex;align-items:flex-start;gap:10px;padding:14px 18px;border-bottom:1px solid var(--border);"><div style="flex:1;min-width:0;"><div style="font-family:var(--mono);font-size:12px;font-weight:700;color:var(--accent);margin-bottom:3px;">'+(nome?'Relatórios da sessão':'Relatórios do evento')+'</div><div style="font-family:var(--mono);font-size:11px;line-height:1.5;">'+sub+'</div></div>'
+    +'<button type="button" class="print-btn" aria-label="Fechar" onclick="_relFechar()">✕</button></div>'
+    +(nome?'':'<div style="padding:12px 18px 0;"><input class="traf-input" id="relBusca" style="width:100%;padding:6px 9px;" placeholder="buscar por sessão, sala, data, arquivo, pessoa ou observação" oninput="_relRenderLista()"></div>')
+    +'<div id="relLista" style="padding:4px 18px 12px;'+(nome?'':'max-height:52vh;overflow-y:auto;')+'"></div>'
+    +(envia?'<div style="padding:12px 18px 16px;border-top:1px solid var(--border);">'
+      +(nome?'':'<div style="font-size:12px;font-weight:600;margin-bottom:6px;">Relatório geral, sem sessão</div>')
+      +'<textarea class="traf-input" id="relObs" maxlength="1000" style="width:100%;min-height:46px;font-family:var(--sans);font-size:'+(window._mobileActive?16:12)+'px;padding:6px 9px;" placeholder="observação (opcional)"></textarea>'
+      +'<div style="display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap;"><label class="print-btn" style="cursor:pointer;">↑ Enviar arquivo<input type="file" multiple accept="'+exts+'" style="display:none;" onchange="_relEnviar(this)"></label>'
+      +'<span class="traf-muted" id="relMsg" role="status" style="flex:1;min-width:160px;">PDF, foto, Word, Excel, texto ou ZIP, até 20 MB cada</span></div></div>':'')
+    +'</div>';
+  document.body.appendChild(m);_relRenderLista();
+}
+function _relQuando(iso){var d=new Date(iso||'');return isNaN(d)?'':d.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});}
+function _relItemHtml(r,comSessao){
+  var s=r.sessao?sessoesMap[r.sessao]:null,cab='';
+  if(comSessao)cab='<div style="font-family:var(--mono);font-size:10px;color:var(--text-dim);line-height:1.5;">'+(r.sessao
+    ?'<b style="color:var(--text);">'+esc(stripEvPrefix(r.sessao,r.event_name))+'</b>'+(s&&_sessShowName(s)?' · '+esc(_sessShowName(s)):'')+' · '+esc(_trafBr(s&&s.date?_trafIso(s.date):r.sessao_data))+' '+esc(s?s.hora:r.sessao_hora)+' · '+esc((s&&_sessaoLocal(s))||r.sala||'sem sala')+(s?'':' · <span style="color:var(--warn);">sessão excluída</span>')
+    :'<b style="color:var(--text);">Geral do evento</b>')+'</div>';
+  return'<div style="display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);"><div style="flex:1;min-width:0;">'+cab
+    +'<a href="javascript:void(0)" data-id="'+esc(r.id)+'" onclick="_relVer(this.getAttribute(\'data-id\'))" style="font-size:13px;color:var(--accent);overflow-wrap:anywhere;">'+esc(r.nome||'arquivo')+'</a>'
+    +(r.obs?'<div style="font-size:12px;line-height:1.45;margin-top:3px;white-space:pre-wrap;overflow-wrap:anywhere;">'+esc(r.obs)+'</div>':'')
+    +'<div class="traf-muted" style="margin-top:3px;">'+_cfTam(r.tamanho||0)+' · enviado por '+esc(r.por_nome||r.por||'')+' em '+esc(_relQuando(r.em))+'</div></div>'
+    +(_relPodeApagar(r)?'<button type="button" class="print-btn" style="padding:4px 9px;" title="Apagar relatório" aria-label="Apagar relatório" data-id="'+esc(r.id)+'" onclick="_relApagar(this.getAttribute(\'data-id\'),this)">✕</button>':'')+'</div>';
+}
+function _relRenderLista(){
+  var box=document.getElementById('relLista'),A=_relAberto;if(!box||!A)return;
+  if(_relErro[A.ev]){box.innerHTML='<div style="padding:12px 0;font-size:12px;">Não foi possível carregar os relatórios. Recarregue a página; se continuar, confira o seu acesso ao evento.</div>';return;}
+  if(!_relDocs[A.ev]){box.innerHTML='<div class="traf-muted" style="padding:12px 0;">Carregando…</div>';return;}
+  var l=_relLista(A.ev,A.nome||null),b=document.getElementById('relBusca'),fr=normText(b?b.value:'').trim(),q=fr.split(/\s+/).filter(Boolean);
+  if(q.length){
+    var txt=function(r){var s=r.sessao?sessoesMap[r.sessao]:null,t=normText([r.sessao||'geral do evento',s&&s.name,s?_trafBr(_trafIso(s.date)):_trafBr(r.sessao_data),s?s.hora:r.sessao_hora,(s&&_sessaoLocal(s))||r.sala,r.nome,r.obs,r.por_nome,r.por].filter(Boolean).join(' '));return t;};
+    // a frase inteira tem preferência ("sala 1" não traz a sala 2 só porque a data tem 1); senão, todas as palavras
+    var ex=l.filter(function(r){return txt(r).indexOf(fr)!==-1;});
+    l=ex.length?ex:l.filter(function(r){var t=txt(r);return q.every(function(x){return t.indexOf(x)!==-1;});});
+  }
+  box.innerHTML=l.length?l.map(function(r){return _relItemHtml(r,!A.nome);}).join(''):'<div class="traf-muted" style="padding:12px 0;">'+(q.length?'Nenhum relatório encontrado.':'Nenhum relatório enviado.')+'</div>';
+}
+function _relAcha(id){var r=null;Object.keys(_relDocs).some(function(ev){if(_relDocs[ev][id]){r=Object.assign({},_relDocs[ev][id],{id:id});return true;}return false;});return r;}
+function _relErroTxt(e){var c=e&&e.code||'';return c==='storage/unauthorized'||c==='permission-denied'?'sem permissão para relatórios neste evento':c==='storage/object-not-found'?'o arquivo não existe mais':(e&&e.message)||String(e);}
+async function _relVer(id){
+  var r=_relAcha(id);if(!r)return;
+  var w=window.open('','_blank'); // aberta já no clique: depois da espera o navegador bloquearia
+  try{var u=await window._olgaStorage.endereco(r.caminho);if(w){w.opener=null;w.location.href=u;}else location.href=u;}
+  catch(e){if(w)w.close();alert('Não foi possível abrir: '+_relErroTxt(e));}
+}
+async function _relEnviar(input){
+  var A=_relAberto,fs=[].slice.call(input.files||[]);input.value='';
+  if(!A||!fs.length||!_relPodeEnviar())return;
+  var msg=function(t,erro){var el=document.getElementById('relMsg');if(el&&_relAberto===A){el.textContent=t;el.style.color=erro?'var(--warn)':'';}};
+  if(_relEnviando){msg('Aguarde o envio em andamento.',true);return;}
+  var s=A.nome?sessoesMap[A.nome]:null,u=window._olgaUser||{},oe=document.getElementById('relObs'),obs=oe?oe.value.trim():'',errs=[],ok=0;
+  if(A.nome&&!s){msg('Esta sessão não existe mais.',true);return;}
+  _relEnviando=1;
+  for(var i=0;i<fs.length;i++){
+    var f=fs[i],ext=(/\.([a-z0-9]+)$/i.exec(f.name)||[])[1],tipo=_REL_TIPOS[String(ext||'').toLowerCase()];
+    if(!tipo){errs.push(f.name+': tipo de arquivo não aceito');continue;}
+    if(!f.size){errs.push(f.name+': arquivo vazio');continue;}
+    if(f.size>_REL_MAX){errs.push(f.name+': maior que 20 MB');continue;}
+    msg('Enviando '+f.name+(fs.length>1?' ('+(i+1)+' de '+fs.length+')':'')+'…');
+    var id=window._olgaRelatorios.novoId(),eu=String(u.email||'').toLowerCase(),cam='relatorios/'+A.ev+'/'+id+'/relatorio.'+ext.toLowerCase();
+    try{
+      await window._olgaStorage.enviarArquivo(cam,f,tipo,f.name,{por:eu});
+      var d={event_name:A.ev,sessao:A.nome,sessao_data:s?_trafIso(s.date):'',sessao_hora:s?String(s.hora||''):'',sala:s?String(_sessaoLocal(s)):'',complexo:s&&s.cinema?String(_getSalaComplexo(s.cinema)||''):'',
+        nome:f.name,tipo:tipo,tamanho:f.size,caminho:cam,obs:obs,por:eu,por_nome:u.name||u.nome||u.email||'',em:new Date().toISOString()};
+      try{await window._olgaRelatorios.save(id,d);}
+      catch(e){try{await window._olgaStorage.apagar(cam);}catch(_){}throw e;}
+      ok++;window._logFirestoreEdit&&window._logFirestoreEdit('individual',id,{sessao:A.nome,nome:f.name},'trafego','relatorios');
+    }catch(e){errs.push(f.name+': '+_relErroTxt(e));}
+  }
+  _relEnviando=0;
+  if(ok&&!errs.length&&oe&&oe.value.trim()===obs)oe.value='';
+  msg((ok?ok+' arquivo'+(ok>1?'s enviados':' enviado')+'. ':'')+errs.join(' · '),errs.length>0);
+  if(errs.length&&_relAberto!==A)alert('Relatórios não enviados:\n'+errs.join('\n'));
+}
+async function _relApagar(id,btn){
+  var r=_relAcha(id);if(!r||!_relPodeApagar(r))return;
+  if(!confirm('Apagar o relatório "'+(r.nome||'arquivo')+'"? O arquivo não pode ser recuperado.'))return;
+  if(btn)btn.disabled=true;
+  try{
+    await window._olgaStorage.apagar(r.caminho);await window._olgaRelatorios.remove(id);
+    window._logFirestoreEdit&&window._logFirestoreEdit('delete',id,{sessao:r.sessao,nome:r.nome},'trafego','relatorios');
+  }catch(e){if(btn)btn.disabled=false;alert('Não foi possível apagar: '+_relErroTxt(e));}
+}
+
 /* ═══ FOTOGRAFIA (14/12/2026) ═════════════════════════════════════════
    Agenda do(s) fotógrafo(s) + fotos por sessão, para as equipes acharem as fotos fácil.
    fotografia/{id da sessão}: event_name, sessao, cobrir (bool), fotografos [nomes], obs,
@@ -43639,7 +43815,7 @@ function _trafOpSessHtml(s,canOp,hdSel){
         if(si.obs.length)out+='<div class="traf-muted" style="margin-top:6px;"><b>Obs. do acervo:</b> '+esc(si.obs.join(' · '))+'</div>';
         return out;
       })()+
-    '</div>'+_prontSelo(s)+kdmBtn+'</div>'+
+    '</div>'+_prontSelo(s)+_relBtn(s)+kdmBtn+'</div>'+
     (function(){var v=_trafSessInfo(s,films).vin;return v.length?'<div class="ficha-vinhetas"><span class="ficha-vinhetas-label">Vinhetas</span>'+v.map(function(t){return'<span class="ficha-vinheta-tag">'+esc(t)+'</span>';}).join('')+'</div>':'';})();
   html+='<div class="film-table-wrap"><table><thead><tr><th>#</th><th>Filme</th><th class="center">Lente</th><th class="center">Som</th><th>Legenda</th><th>CPL</th><th>HD de envio</th>'+
     '<th class="center">Ingest</th><th>Volume</th><th>Lente cabine</th><th>KDM</th><th>Obs.</th></tr></thead><tbody>';
@@ -43763,7 +43939,7 @@ function _trafRenderOperacao(cont){
     (hdSel?'<span class="traf-chip" style="cursor:pointer;color:var(--accent);border-color:var(--accent);" onclick="_trafOpFiltroSet(\'hd\',\'\')">só '+esc(hdSel.data.nome||'HD')+' ✕</span>':'')+
     (canOp?'':'<span class="traf-muted">somente leitura</span>')+
     (_trafAudioPodeImportar()?'<label class="print-btn" style="margin-left:auto;cursor:pointer;" title="Importa os .olgaaudio.json gerados pela análise de áudio do OLGA DCP Hub (um por DCP; pode selecionar vários). Filmes fora do comum ganham um aviso nas Obs.">♫ importar análise de áudio<input type="file" accept=".json,application/json" multiple style="display:none;" onchange="_trafAudioImportar(this)"></label>':'')+
-    '<button class="print-btn" style="'+(_trafAudioPodeImportar()?'':'margin-left:auto;')+'" onclick="_trafOpImprimirEscolher()" title="Escolha os dias e HDs a imprimir, dentro dos filtros atuais">⎙ imprimir</button>'+
+    '<button class="print-btn" style="'+(_trafAudioPodeImportar()?'':'margin-left:auto;')+'" onclick="_trafOpImprimirEscolher()" title="Escolha os dias e HDs a imprimir, dentro dos filtros atuais">⎙ imprimir</button>'+_relBtnEv(ev)+
   '</div>';
 
   var list=base.filter(function(s){
@@ -43849,7 +44025,7 @@ function _mobTrafOperacaoHtml(p){
     _mobTrafSel("_mobTrafSet('complexo',this.value)",[['','Todos os complexos']].concat(Object.keys(cxs).sort().map(function(c){return[c,c];})),p.complexo||'')+
     _mobTrafSel("_mobTrafSet('sala',this.value)",[['','Todas as salas']].concat(Object.keys(salas).sort().map(function(c){return[c,c];})),p.sala||'')+
     (canOp?'':'<span class="traf-muted">somente leitura</span>')+
-    '<button class="print-btn" onclick="_trafOpImprimirEscolher()">⎙ imprimir (escolher dias e HDs)</button>'+
+    '<button class="print-btn" onclick="_trafOpImprimirEscolher()">⎙ imprimir (escolher dias e HDs)</button>'+_relBtnEv(ev)+
   '</div>';
 
   var list=base.filter(function(s){
@@ -43874,7 +44050,7 @@ function _mobTrafSessHtml(s,canOp,hdSel){
   var html='<div class="mob-sessao-card"><div class="mob-sessao-header"><span class="mob-sessao-hora">'+esc(s.hora)+'</span>'+
     '<div style="flex:1;min-width:0;"><div style="font-family:var(--mono);font-size:12px;font-weight:700;color:var(--text);">'+esc(s.dia)+'</div>'+
     '<div style="font-family:var(--mono);font-size:14px;font-weight:700;color:var(--accent);text-transform:uppercase;">'+esc(s.cinema)+'</div>'+
-    '<div style="font-family:var(--mono);font-size:11px;color:var(--accent);">'+esc(stripEvPrefix(s.nome,s.evento))+(s.name&&s.name!==s.nome?' <span class="traf-muted">'+esc(s.name)+'</span>':'')+'</div>'+(gb?'<div class="traf-muted">'+_trafGbStr(gb)+'</div>':'')+'</div>'+_prontSelo(s)+kdmBtn+'</div>'+
+    '<div style="font-family:var(--mono);font-size:11px;color:var(--accent);">'+esc(stripEvPrefix(s.nome,s.evento))+(s.name&&s.name!==s.nome?' <span class="traf-muted">'+esc(s.name)+'</span>':'')+'</div>'+(gb?'<div class="traf-muted">'+_trafGbStr(gb)+'</div>':'')+'</div>'+_prontSelo(s)+_relBtn(s)+kdmBtn+'</div>'+
     (function(){
       var si=_trafSessInfo(s,films),out='';
       if(si.avisos.length)out+='<div style="display:flex;gap:6px;flex-wrap:wrap;">'+si.avisos.map(function(a){return'<span class="traf-badge traf-ovvf" style="margin:0;">'+esc(a.toUpperCase())+'</span>';}).join('')+'</div>';

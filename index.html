@@ -1013,6 +1013,10 @@ td.cpl-cell{background:var(--cpl-bg);border-left:2px solid var(--cpl-border);pad
 .pront-selo.pront-amar{background:#f2b705!important;color:#1b1400!important;}
 .pront-selo.pront-verde{background:#2e7d32!important;color:#fff!important;}
 @media print{.pront-selo,.rel-sp{display:none!important;}}
+.cv-lin{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border);}
+.cv-ses{font-family:var(--mono);font-size:11px;line-height:1.5;padding:14px 0 4px;}.cv-ses a,.cv-lin a{color:var(--accent);text-decoration:none;}.cv-ses a:hover,.cv-lin a:hover{text-decoration:underline;}
+.cv-alerta{font-size:11px;line-height:1.6;color:var(--warn);margin-top:3px;}
+.cv-sit{font-family:var(--mono);font-size:10px;}.cv-sel{padding:4px 6px;}.cv-sit.cv-confirmado,.cv-sel.cv-confirmado{color:var(--ok);}.cv-sit.cv-recusou,.cv-sel.cv-recusou{color:var(--warn);}.cv-sit.cv-sem,.cv-sel.cv-sem{color:var(--text-muted);}
 .rel-sp:empty{display:none;}.rel-sp .print-btn{padding:3px 9px;font-size:9px;letter-spacing:.04em;white-space:nowrap;}
 .dsd-sess-row{display:flex;align-items:baseline;gap:8px;padding:5px 0;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:10px;font-weight:500;flex-wrap:wrap;}
 .dsd-sess-row:last-child{border-bottom:none;}
@@ -4718,7 +4722,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
   import { getStorage, ref as stRef, uploadBytes, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js';
   import { getAuth, connectAuthEmulator, GoogleAuthProvider, GithubAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
-  import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, collection, doc, getDoc, getDocs, setDoc, deleteDoc, addDoc, serverTimestamp, query, where, documentId, orderBy, onSnapshot, writeBatch, runTransaction, terminate, clearIndexedDbPersistence, arrayUnion, arrayRemove, increment } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+  import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, collection, doc, getDoc, getDocs, setDoc, deleteDoc, deleteField, addDoc, serverTimestamp, query, where, documentId, orderBy, onSnapshot, writeBatch, runTransaction, terminate, clearIndexedDbPersistence, arrayUnion, arrayRemove, increment } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
   const firebaseConfig = {
     apiKey: "AIzaSyDIBhcsqlK3QebTmbWMNqsN_rPPybREj64",
@@ -5362,6 +5366,10 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     },
     save: async function(id,data){
       var p=_guestSepara(data),ref=id?doc(db,'guests',id):doc(collection(db,'guests')),b=writeBatch(db);
+      // convites (situação por sessão) só muda por setConvite: aqui vale o que está no banco, não a cópia da
+      // tela, que pode estar atrasada. Ficha nova ou que mudou de evento começa sem convites.
+      p.pub=Object.assign({},p.pub);delete p.pub.convites;
+      if(id){var at=await getDoc(ref);if(at.exists()&&at.data().convites&&(at.data().event_id||'')===(data.event_id||''))p.pub.convites=at.data().convites;}
       b.set(ref,p.pub);
       if(window._recepVeReservado())b.set(doc(db,'guests_reservado',ref.id),Object.assign({event_id:data.event_id||''},p.res));
       // mudou de evento: as reservas de hotel acompanham o convidado
@@ -5376,6 +5384,17 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       var p=_guestSepara(fields);
       if(Object.keys(p.res).length)throw new Error('campos reservados: usar save');
       await setDoc(doc(db,'guests',id),p.pub,{merge:true});
+    },
+    // fichas de um evento ao vivo, só a parte que a equipe toda vê (sem contato, hotel e viagens)
+    ouvir: function(ev,cb){
+      return onSnapshot(query(collection(db,'guests'),where('event_id','==',ev)),function(snap){
+        var m={};snap.forEach(function(d){m[d.id]=d.data();});cb(m);
+      },function(e){console.warn('snapshot guests '+ev+':',e);cb(null,e);});
+    },
+    // situação do convite numa sessão; entrada null apaga
+    setConvite: async function(id,sid,entrada){
+      var o={};o[sid]=entrada||deleteField();
+      await setDoc(doc(db,'guests',id),{convites:o},{merge:true});
     },
     // apaga o convidado com a parte reservada, as reservas e as viagens dele
     remove: async function(id){
@@ -11184,7 +11203,7 @@ function renderParalelas(){
         +'<div class="ap-row-meta">'+meta.join('')+'</div>'+vinc
         +(s.session_description?'<div class="ap-row-desc">'+esc(s.session_description)+'</div>':'')
         +'</div>'
-        +(canEdit?'<div class="ap-row-acts"><button class="print-btn" title="Duplicar" onclick="event.stopPropagation();openApModal(null,\''+safe+'\')">⧉ duplicar</button></div>':'')
+        +'<div class="ap-row-acts">'+_cvBtn(s)+(canEdit?'<button class="print-btn" title="Duplicar" onclick="event.stopPropagation();openApModal(null,\''+safe+'\')">⧉ duplicar</button>':'')+'</div>'
         +'</div>';
     });
   }
@@ -12477,6 +12496,7 @@ function _prontSessao(s){
         add('amar','HD de envio ainda não marcado como pronto: '+hs.map(function(h){return h.data.nome||'HD';}).join(', '),c,'hd');
     }
   });
+  if(perto)_cvProntidao(s,add,info);
   if(kdmF.length){
     var k=_kdmResults[s.nome];
     if(k&&k.status==='ok')info.push('KDM testado e válido');
@@ -12535,6 +12555,7 @@ function _prontAbrir(nome){
   var s=sessoesMap[nome],p=s&&_prontSessao(s);_prontFechar();if(!p)return;_prontAberta=nome;
   var mob=!!window._mobileActive,q=_prontRot(p),cod=stripEvPrefix(s.nome,s.evento);
   var bt=function(it){
+    if(it.ir==='conv')return _cvVe()?'<button type="button" class="print-btn" data-ir="conv" data-nome="'+esc(nome)+'" onclick="_prontIr(this)">Convidados ↗</button>':'';
     if(mob||!it.ir)return'';
     var d={copia:['projecao','Acervo Técnico'],kdm:['kdm','KDM'],hd:['trafego','Distribuição'],prog:['programacao','Sessão']}[it.ir];
     if(!_mobHasModuleSafe(d[0])||(it.ir==='hd'&&!_trafVisivel('interno')))return'';
@@ -12556,6 +12577,7 @@ function _prontAbrir(nome){
 }
 function _prontIr(b){
   var ir=b.getAttribute('data-ir'),cod=b.getAttribute('data-cod'),nome=b.getAttribute('data-nome');_prontFechar();
+  if(ir==='conv'){_cvAbrir(nome);return;}
   if(ir==='copia')goToBuscaCod(cod);
   else if(ir==='kdm')switchMode('kdm');
   else if(ir==='hd')switchMode('trafego');
@@ -15154,6 +15176,7 @@ window._gRemoveSub=function(i){_gSubsSel.splice(i,1);_gRenderSubChips();};
 
 function _renderConvidados(){
   _recepSyncSelectedEvent();
+  var _cvOn=_cvVe();if(_cvOn&&_recepSelectedEvent)_cvEnsure(_recepSelectedEvent);
   var canEdit=_recepCanEditArea('convidados');
   var hotelMap={};_recepHotels.forEach(function(h){hotelMap[h.id]=h.data.name||h.id;});
   var bookMap={},guestBooks={};_recepBookings.forEach(function(b){if(b.data.guest_id){bookMap[b.data.guest_id]=hotelMap[b.data.hotel_id]||'—';(guestBooks[b.data.guest_id]=guestBooks[b.data.guest_id]||[]).push(b);}});
@@ -15192,6 +15215,7 @@ function _renderConvidados(){
       '<td>'+_recepRoleBadges(d)+'</td>'+
       '<td>'+(d.event_id&&_recepEvLabel(d.event_id)?'<span style="display:inline-block;font-family:var(--sans);font-size:9px;font-weight:700;letter-spacing:0.04em;padding:2px 8px;border-radius:var(--r-pill);white-space:nowrap;background:'+(eventColors[d.event_id]?eventColors[d.event_id].bg:'var(--surface2)')+';color:'+(eventColors[d.event_id]?eventColors[d.event_id].text:'var(--text-muted)')+'">'+_re(_recepEvLabel(d.event_id))+'</span>':'—')+'</td>'+
       '<td>'+hotelCell(g,sid)+'</td>'+
+      (_cvOn?'<td style="white-space:nowrap;"><button type="button" title="Abrir a ficha" style="background:none;border:none;font:inherit;color:inherit;cursor:pointer;padding:0;text-align:left;" onclick="openGuestDetail(\''+sid+'\')"><span data-cv-g="'+sid+'" data-ev="'+_re(d.event_id||'')+'">'+_cvCelHtml(d.event_id,g.id)+'</span></button></td>':'')+
       '<td style="max-width:300px;">'+_recepGuestPills(d)+'</td>'+
       '<td>'+(canEdit?'<button class="recep-row-btn" onclick="openGuestModal(\''+sid+'\')">editar</button>':'')+'<button class="recep-row-btn" onclick="dupeGuest(\''+sid+'\')">duplicar</button></td>'+
     '</tr>';
@@ -15200,6 +15224,7 @@ function _renderConvidados(){
     '<button class="recep-back-btn" onclick="renderReceptivo()">← Receptivo</button>'+
     '<span class="recep-bar-title">Convidados</span>'+
     _recepEventBankSelect()+
+    (_cvOn&&_recepSelectedEvent?'<button class="recep-print-btn" onclick="_cvAbrirEvento(_recepSelectedEvent)" title="Todas as sessões com convidados, com a situação de cada convite e os avisos de mudança">convidados por sessão</button>':'')+
     '<button class="recep-print-btn" onclick="_recepPrint()">imprimir</button>'+
     (canEdit?'<button id="recepSyncPessoasBtn" class="recep-print-btn" onclick="window._recepSyncTodasPessoas()" title="Sincroniza diretores, equipe técnica e elenco de todos os filmes dos Selecionados para o banco de pessoas">sincronizar equipe e elenco</button>':'')+
     (canEdit?'<button class="recep-print-btn" onclick="openImportPessoasModal()">importar pessoa</button>':'')+
@@ -15231,9 +15256,10 @@ function _renderConvidados(){
       '<th>Papel</th>'+
       _recepSortTh('Evento','evento','convidados')+
       _recepSortTh('Hotel','hotel','convidados')+
+      (_cvOn?'<th>Sessões</th>':'')+
       '<th>Filmes · Mostras</th>'+
       '<th></th></tr></thead>'+
-    '<tbody>'+(rows||'<tr><td colspan="8" class="recep-empty">Nenhum convidado encontrado.</td></tr>')+'</tbody></table>'
+    '<tbody>'+(rows||'<tr><td colspan="9" class="recep-empty">Nenhum convidado encontrado.</td></tr>')+'</tbody></table>'
   ):_recepSelectEventPrompt();
   buildPills(document.getElementById('headerEventFilters'),eventColors,activeEventsReceptivo,function(){_renderConvidados();});
 }
@@ -15646,6 +15672,11 @@ window.saveGuest=async function(curBookId){
     var guestId=await window._olgaGuests.save(_recepEditId,data);
     window._logFirestoreEdit&&window._logFirestoreEdit('individual',_recepEditId||guestId,data,'receptivo','convidados');
     var resolvedId=_recepEditId||guestId;
+    // nome corrigido na ficha: corrige nas sessões, para não perder a ligação
+    if(_gExisting&&_gExisting.data.event_id===_gEv&&(_gExisting.data.name||'').trim()!==name&&_recepGuests.filter(function(x){return x.data.event_id===_gEv&&_cvNorm(x.data.name)===_cvNorm(_gExisting.data.name);}).length===1){
+      try{await _cvRenomear(_gEv,(_gExisting.data.name||'').trim(),name);}
+      catch(e2){alert('A ficha foi salva, mas o nome não foi corrigido nas sessões: '+_cvErroTxt(e2));}
+    }
     if(hotelId){
       var _curBk=curBookId?_recepBookings.find(function(x){return x.id===curBookId;}):null;
       if(_curBk){
@@ -15793,6 +15824,7 @@ function _renderGuestDetail(guestId){
       '</div>'+
       (d.notes?'<div style="margin-top:8px;font-family:var(--mono);font-size:10px;color:var(--text-muted);">'+_re(d.notes)+'</div>':'')+
     '</div>'+
+    _cvFichaSec(d.event_id,guestId)+
     (window._recepVeReservado&&!window._recepVeReservado()?'<div class="recep-empty">Contato, hotel e viagens aparecem só para a equipe do Receptivo.</div>':
     '<div class="recep-section"><div class="recep-section-header"><span class="recep-section-title">Voos</span>'+(canEdit?'<button class="recep-add-btn" style="margin-left:0;" onclick="openVooModal(null,\''+sid+'\',null,\'\')">+ Voo</button>':'')+'</div>'+
     secTable(['Tipo','Voo','Rota','Data/Hora',''],flightRows,'Nenhum voo registrado.')+'</div>'+
@@ -23962,7 +23994,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 19/12/2026 20:17';
+  var sysUpdate='última atualização do sistema · 19/12/2026 20:31';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -26296,7 +26328,7 @@ function _progFichaContentHTML(sessaoNome,s,prog){
   if(hasExtra){
     var checkFields=(s.apresentacao||s.leg_eletronica||s.col_ag||s.acessibilidades||s.para_convidados)?'<div class="fe-checks">'+feCheck('Apresentação',s.apresentacao)+feCheck('Leg. elet.',s.leg_eletronica)+feCheck('Debate',s.col_ag)+feCheck('Acessibilidade',s.acessibilidades)+feCheck('P/ convidados',s.para_convidados)+'</div>':'';
     var acessSet2=_acessSim(s)?_acessSessao(s).itens:[];
-    extraHtml='<div class="ficha-extra">'+(s.convidados&&!_hideGuests()?feRow('Convidados',s.convidados):'')+feRow('Acesso',s.access_type)+(s.ticket_url&&/^https?:\/\//i.test(s.ticket_url)?'<div class="fe-row"><span class="fe-label">Ingresso</span><span class="fe-value accent"><a href="'+esc(s.ticket_url)+'" target="_blank" rel="noopener" style="color:inherit;">comprar</a></span></div>':'')+(s.ingressos?feRow('Ing. reservados',s.ingressos):'')+checkFields+(s.operador&&s.operador.length?'<div class="fe-row"><span class="fe-value accent">'+esc(s.operador.join(', '))+' <span style="opacity:0.6;font-weight:400;">(op. de leg.)</span></span></div>':'')+(acessSet2.length?feRow('Recursos acessib.',esc(acessSet2.join(' · '))):'')+'</div>';
+    extraHtml='<div class="ficha-extra">'+(s.convidados&&!_hideGuests()?feRow('Convidados',esc(s.convidados)):'')+feRow('Acesso',s.access_type)+(s.ticket_url&&/^https?:\/\//i.test(s.ticket_url)?'<div class="fe-row"><span class="fe-label">Ingresso</span><span class="fe-value accent"><a href="'+esc(s.ticket_url)+'" target="_blank" rel="noopener" style="color:inherit;">comprar</a></span></div>':'')+(s.ingressos?feRow('Ing. reservados',s.ingressos):'')+checkFields+(s.operador&&s.operador.length?'<div class="fe-row"><span class="fe-value accent">'+esc(s.operador.join(', '))+' <span style="opacity:0.6;font-weight:400;">(op. de leg.)</span></span></div>':'')+(acessSet2.length?feRow('Recursos acessib.',esc(acessSet2.join(' · '))):'')+'</div>';
   }
   var vinhetasHtml='';
   var totalVinSecs=0;
@@ -26357,7 +26389,7 @@ function _progFichaContentHTML(sessaoNome,s,prog){
   var _progFichaShowName=_sessShowName(s);
   html+='<div class="ficha-session-name" title="'+esc(sessaoNome)+'">'+esc(stripEvPrefix(sessaoNome,s.evento))+(_progFichaShowName?' <span style="opacity:.7;font-weight:400;">('+esc(_progFichaShowName)+')</span>':'')+'</div>';
   if(s.name&&s.name!==sessaoNome)html+='<div class="prog-sess-display-name">'+esc(s.name)+'</div>';
-  html+=_prontSelo(s)+_relBtn(s);
+  html+=_prontSelo(s)+_cvBtn(s)+_relBtn(s);
   html+=eventoBadge;
   if(ratingBadge)html+=ratingBadge;
   // Competitivo/Voto popular: herda da SUBMOSTRA quando a sessão pertence a uma; sem
@@ -26743,16 +26775,23 @@ function openProgSessaoModal(sessaoNome,programId,subprogramId){
   ['progSessaoName','progSessaoDate','progSessaoTime','progSessaoCinemaSelect','progSessaoSubprogramSelect','progSessaoShowSelect','progSessaoDesc','progSessaoIngressos','progSessaoTicketUrl','progSessaoAccessType','progSessaoAcessibilidade','progSessaoApresentacao','progSessaoLegEletronica','progSessaoDebate','progSessaoParaConvidados','progFilmSearch'].forEach(function(fid){var el=document.getElementById(fid);if(el){el.disabled=_progSessaoVinOnly;el.style.opacity=_progSessaoVinOnly?'0.4':'';}});
   document.getElementById('progSessaoModalTitle').textContent=_progSessaoVinOnly?'editar vinhetas · '+sessaoNome:'';
   document.getElementById('progSessaoModal').style.display='flex';
+  if(_cvVe())_cvEnsure(_progSessaoEvento);
   _progRenderConvidadosTags();
 }
 function _progRenderConvidadosTags(){
   var wrap=document.getElementById('progConvidadosTagWrap');if(!wrap)return;
   var disabled=_progSessaoVinOnly;
   var chips=_progSessaoConvidadosTags.map(function(name,i){
-    return'<span class="convidados-tag-chip">'+esc(name)+(disabled?'':'<button type="button" class="convidados-tag-rm" onmousedown="event.preventDefault();_progConvidadosRemove('+i+')">×</button>')+'</span>';
+    return'<span class="convidados-tag-chip"'+_cvChipTit(name)+'>'+esc(name)+(disabled?'':'<button type="button" class="convidados-tag-rm" onmousedown="event.preventDefault();_progConvidadosRemove('+i+')">×</button>')+'</span>';
   }).join('');
   wrap.innerHTML=chips+'<input id="progConvidadosInput" type="text" class="convidados-tag-input" autocomplete="off" placeholder="'+(disabled?'':(!_progSessaoConvidadosTags.length?'nome + Enter…':''))+'"'+(disabled?' disabled':'')
     +' oninput="_progConvidadosSuggest()" onkeydown="_progConvidadosKeydown(event)" onblur="setTimeout(function(){var r=document.getElementById(\'progConvidadosSugg\');if(r)r.style.display=\'none\';},200)">';
+}
+// dica do chip: situação do convite, ou que o nome não tem ficha
+function _cvChipTit(name){
+  var ev=_progSessaoEvento,s=_progSessaoEditNome&&sessoesMap[_progSessaoEditNome];if(!ev||!_cvVe()||!_cvDocs[ev])return'';
+  var f=_cvFichaDe(ev,name),c=f.id&&s?((_cvDocs[ev][f.id].convites||{})[_cvSid(s)]||{}).sit:'';
+  return' title="'+esc(f.homon?'mais de uma ficha com este nome':!f.id?'nome livre, sem ficha no Receptivo':c?_CV_SIT[c]:'tem ficha no Receptivo, sem situação')+'"'+(f.id?' style="border-color:var(--'+(c==='confirmado'?'ok':c==='recusou'?'warn':'accent')+');"':'');
 }
 function _progConvidadosKeydown(e){
   var inp=document.getElementById('progConvidadosInput');if(!inp)return;
@@ -36386,7 +36425,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 19/12/2026 20:17</span></div>
+<div id="page-footer"><span>última atualização · 19/12/2026 20:31</span></div>
 
 </div>
 
@@ -37224,7 +37263,7 @@ function _mobRenderSessaoFicha(params){
   });
   html+='</div>';
   // recursos de acessibilidade dos filmes (quando acessibilidade está ativa)
-  {var _ps=_prontSelo(s)+_relBtn(s);if(_ps)html+='<div style="margin-bottom:12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;">'+_ps+'</div>';}
+  {var _ps=_prontSelo(s)+_cvBtn(s)+_relBtn(s);if(_ps)html+='<div style="margin-bottom:12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;">'+_ps+'</div>';}
   if(s.acessibilidades&&s.acessibilidades.toLowerCase().indexOf('sim')!==-1){
     var acessSet=_acessSessao(s).itens;
     if(acessSet.length)html+='<div style="font-family:var(--mono);font-size:9px;color:var(--text-dim);margin-bottom:12px;">'+esc(acessSet.join(' · '))+'</div>';
@@ -38541,7 +38580,7 @@ function _mobRenderProgSessao(params,noScroll){
       _mobEsc(b.label)+'</div>';
   });
   html+='</div>';
-  {var _ps=_prontSelo(s)+_relBtn(s);if(_ps)html+='<div style="margin-bottom:12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;">'+_ps+'</div>';}
+  {var _ps=_prontSelo(s)+_cvBtn(s)+_relBtn(s);if(_ps)html+='<div style="margin-bottom:12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;">'+_ps+'</div>';}
   if(s.acessibilidades&&s.acessibilidades.toLowerCase().indexOf('sim')!==-1){
     var acessSet2=_acessSessao(s).itens;
     if(acessSet2.length)html+='<div style="font-family:var(--mono);font-size:9px;color:var(--text-dim);margin-bottom:12px;">'+esc(acessSet2.join(' · '))+'</div>';
@@ -40926,6 +40965,301 @@ function _trafEventosAtivos(){
 function _mobHasModuleSafe(m){var u=window._olgaUser;if(!u)return false;if(u.role==='admin'||!u.modulos||!u.modulos.length)return true;return u.modulos.indexOf(m)!==-1;}
 function _trafVisivel(v){return !(window._olgaHasRestricao&&window._olgaHasRestricao('trafego.ocultar_'+v));}
 function _trafPrimeiroVisivel(pref){var ord=[pref,'interno','operacao'];for(var i=0;i<ord.length;i++)if((ord[i]==='interno'||ord[i]==='operacao')&&_trafVisivel(ord[i]))return ord[i];return'';}
+/* ═══ CONVIDADO LIGADO À SESSÃO (19/12/2026) ══════════════════════════
+   Quem está na sessão: a lista de nomes da própria sessão (sessoes.guests), como sempre. O nome igual ao de
+   UMA ficha do evento fica ligado a ela; sem ficha, é nome livre (e homônimo não se liga a ninguém).
+   Situação do convite: na ficha, guests.convites[id da sessão] = {sit, data, hora, local, por, em}, com o dia, a
+   hora e o local combinados naquele momento. Por isso a ficha percebe qualquer mudança (formulário, lote ou
+   script): sessão mudou, foi excluída, ou o nome saiu da lista. */
+var _CV_SIT={convidado:'Convidado',confirmado:'Confirmado',recusou:'Recusou'};
+var _cvDocs={},_cvUnsub={},_cvErro={},_cvAberto=null,_cvRefT=null,_cvIdx={};
+function _cvVe(){return!!(window._olgaGuests&&window._olgaGuests.ouvir)&&!window._olgaPlanilhaMode&&!_hideGuests();}
+function _cvPodeSit(){return _recepCanEditArea('convidados');}
+function _cvPodeLista(){return!!(window._olgaSessoes&&((window._olgaCanEdit&&window._olgaCanEdit('programacao')&&!window._olgaHasRestricao('sessoes.somente_vinhetas'))||_recepCanEditArea('convidados')||window._olgaHasRestricao('sessoes.editar_convidados')));}
+function _cvNorm(n){return normText(n).replace(/[\s,]+/g,' ').trim();}
+function _cvNomesTxt(s){return String((s&&s.convidados)||'').split(',').map(function(x){return x.trim();}).filter(Boolean);}
+function _cvSid(s){return String(s._docId||s.nome);}
+// fichas do evento: uma escuta por evento, aberta só quando alguma tela precisa
+function _cvEnsure(ev){
+  if(!ev||_cvUnsub[ev]||!window._olgaSnapshotsActive||!(window._olgaGuests&&window._olgaGuests.ouvir))return;
+  var un=window._olgaGuests.ouvir(ev,function(m,err){if(err)_cvErro[ev]=1;else{delete _cvErro[ev];_cvDocs[ev]=m;delete _cvIdx[ev];}_cvRefresh();});
+  _cvUnsub[ev]=un;
+  (window._olgaSnapshotUnsubs=window._olgaSnapshotUnsubs||[]).push(function(){delete _cvUnsub[ev];delete _cvDocs[ev];delete _cvIdx[ev];un();});
+}
+// nome → fichas; id da sessão → fichas com situação gravada para ela
+function _cvIndice(ev){
+  if(_cvIdx[ev])return _cvIdx[ev];
+  var m=_cvDocs[ev]||{},nm={},sid={};
+  Object.keys(m).forEach(function(id){
+    var k=_cvNorm(m[id].name);if(k)(nm[k]=nm[k]||[]).push(id);
+    Object.keys(m[id].convites||{}).forEach(function(x){if((m[id].convites[x]||{}).sit)(sid[x]=sid[x]||[]).push(id);});
+  });
+  return _cvIdx[ev]={nm:nm,sid:sid};
+}
+function _cvFichaDe(ev,nome){var a=_cvIndice(ev).nm[_cvNorm(nome)]||[];return{id:a.length===1?a[0]:'',homon:a.length>1};}
+function _cvAgoraSess(s){return{data:s.date?_trafIso(s.date):'',hora:s.time&&s.time.str!=='?'?s.time.str:'',local:_sessaoLocal(s)};}
+function _cvQuando(c){return[_trafBr(c.data),c.hora,c.local].filter(Boolean).join(' · ')||'sem data';}
+function _cvMudou(c,s){
+  if(!c||(c.sit!=='convidado'&&c.sit!=='confirmado'))return false;
+  var a=_cvAgoraSess(s);return c.data!==a.data||c.hora!==a.hora||c.local!==a.local;
+}
+// [{nome,id,homon,c,sit,naLista,mudou}]: os nomes da sessão e quem tem situação gravada mas saiu da lista
+function _cvDaSessao(s){
+  var ev=s.evento,m=_cvDocs[ev]||{},ix=_cvIndice(ev),sid=_cvSid(s),vis={},out=[];
+  _cvNomesTxt(s).forEach(function(n){
+    var f=_cvFichaDe(ev,n),c=f.id?((m[f.id].convites||{})[sid]||null):null;if(f.id)vis[f.id]=1;
+    out.push({nome:n,id:f.id,homon:f.homon,c:c,sit:(c&&c.sit)||'',naLista:true,mudou:_cvMudou(c,s)});
+  });
+  (ix.sid[sid]||[]).forEach(function(id){if(vis[id])return;var c=m[id].convites[sid];out.push({nome:m[id].name||'',id:id,homon:false,c:c,sit:c.sit,naLista:false,mudou:false});});
+  return out;
+}
+// tudo de uma ficha: sessões em que o nome está, as que perderam o nome e as excluídas
+function _cvDaFicha(ev,id){
+  var g=(_cvDocs[ev]||{})[id];if(!g)return[];
+  var cs=g.convites||{},so=_cvFichaDe(ev,g.name).id===id,k=_cvNorm(g.name),out=[],vis={};
+  sessoesArr.forEach(function(s){
+    if(s.evento!==ev)return;var sid=_cvSid(s),c=cs[sid]&&cs[sid].sit?cs[sid]:null;
+    var na=so&&_cvNomesTxt(s).some(function(n){return _cvNorm(n)===k;});
+    if(!na&&!c)return;vis[sid]=1;
+    out.push({s:s,sid:sid,c:c,sit:c?c.sit:'',naLista:na,mudou:na&&_cvMudou(c,s)});
+  });
+  Object.keys(cs).forEach(function(sid){if(!vis[sid]&&cs[sid]&&cs[sid].sit)out.push({s:null,sid:sid,c:cs[sid],sit:cs[sid].sit,naLista:false,mudou:false});});
+  var q=function(x){return x.s?_cvAgoraSess(x.s):x.c;};
+  return out.sort(function(a,b){var A=q(a),B=q(b);return(A.data+A.hora).localeCompare(B.data+B.hora);});
+}
+// o que pede ação do Receptivo: mudou, saiu da lista ou foi excluída sem a pessoa saber, recusou e o nome continua
+function _cvAlerta(x,s){
+  if(x.mudou)return'a sessão mudou; combinado: '+_cvQuando(x.c);
+  if(x.sit==='recusou')return x.naLista?'recusou, e o nome continua na sessão':'';
+  if(x.sit&&!s)return'sessão excluída; combinado: '+_cvQuando(x.c);
+  if(x.sit&&!x.naLista)return'o nome saiu da sessão';
+  return'';
+}
+// o evento registra situação no Flux? (ao menos 20% dos nomes ligados têm situação) — senão a prontidão não cobra
+function _cvUsa(ev){
+  var ix=_cvIndice(ev);if(ix.usa!=null&&Date.now()-ix.t<3000)return ix.usa;
+  var t=0,n=0;sessoesArr.forEach(function(s){if(s.evento===ev&&s.convidados)_cvDaSessao(s).forEach(function(x){if(x.id&&x.naLista){t++;if(x.sit)n++;}});});
+  ix.t=Date.now();return ix.usa=t>0&&n/t>=0.2;
+}
+function _cvProntidao(s,add,info){
+  if(!s.convidados||!s.evento)return;_cvEnsure(s.evento);if(!_cvDocs[s.evento])return;
+  var l=_cvDaSessao(s),ocul=_hideGuests(),nomes=function(a){return ocul?String(a.length):a.map(function(x){return x.nome;}).join(', ');};
+  var mud=l.filter(function(x){return x.mudou;}),rec=l.filter(function(x){return x.sit==='recusou'&&x.naLista;}),sem=l.filter(function(x){return x.id&&x.naLista&&!x.mudou&&(x.sit===''||x.sit==='convidado');}),ok=l.filter(function(x){return x.sit==='confirmado'&&x.naLista&&!x.mudou;});
+  if(mud.length)add('amar','Convidado a avisar, a sessão mudou: '+nomes(mud),'','conv');
+  if(rec.length)add('amar','Recusou o convite e continua na sessão: '+nomes(rec),'','conv');
+  if(sem.length&&_cvUsa(s.evento))add('amar','Convidado sem confirmação: '+nomes(sem),'','conv');
+  if(ok.length)info.push('Convidados confirmados: '+ok.length+' de '+l.filter(function(x){return x.naLista;}).length);
+}
+/* ─── gravação ─── */
+async function _cvGravar(ev,id,sid,entrada){
+  await window._olgaGuests.setConvite(id,sid,entrada);
+  var g=(_cvDocs[ev]||{})[id];if(g){g.convites=Object.assign({},g.convites);if(entrada)g.convites[sid]=entrada;else delete g.convites[sid];delete _cvIdx[ev];}
+  window._logFirestoreEdit&&window._logFirestoreEdit('individual',id,{sessao:sid,situacao:entrada?entrada.sit:''},'receptivo','convidados');
+}
+async function _cvGravarNomes(s,nomes){
+  var d={guests:nomes.join(', ')};
+  await window._olgaSessoes.saveField(_cvSid(s),d);
+  window._logFirestoreEdit&&window._logFirestoreEdit('individual',s.nome,d,'receptivo','sessoes');
+  s.convidados=d.guests;var atual=sessoesMap[s.nome];if(atual)atual.convidados=d.guests;delete _cvIdx[s.evento];
+}
+function _cvErroTxt(e){return e&&e.code==='permission-denied'?'sem permissão neste evento':(e&&e.message)||String(e);}
+function _cvSessPorId(sid){return sessoesArr.find(function(x){return _cvSid(x)===sid;})||null;}
+function _cvQuem(){return{por:((window._olgaUser||{}).email||'').toLowerCase(),em:new Date().toISOString()};}
+async function _cvSit(el){
+  var ev=el.getAttribute('data-ev'),id=el.getAttribute('data-id'),sid=el.getAttribute('data-sid'),sit=el.value,g=(_cvDocs[ev]||{})[id],s=_cvSessPorId(sid);
+  if(!g||!_cvPodeSit()){_cvRefresh();return;}
+  el.disabled=true;
+  try{
+    var ant=(g.convites||{})[sid]||{},a=s?_cvAgoraSess(s):{data:ant.data||'',hora:ant.hora||'',local:ant.local||''};
+    await _cvGravar(ev,id,sid,sit?Object.assign({sit:sit},a,_cvQuem()):null);
+    if(s&&_cvPodeLista()){
+      var k=_cvNorm(g.name),nomes=_cvNomesTxt(s),na=nomes.some(function(n){return _cvNorm(n)===k;});
+      if(sit==='recusou'&&na&&confirm(g.name+' recusou. Tirar o nome desta sessão?\n\n'+_cvSessTxt(s)+'\n\nCom o nome na sessão, a pessoa continua aparecendo na programação e na Revista.'))await _cvGravarNomes(s,nomes.filter(function(n){return _cvNorm(n)!==k;}));
+      else if((sit==='convidado'||sit==='confirmado')&&!na&&confirm('O nome de '+g.name+' não está nesta sessão. Incluir?\n\n'+_cvSessTxt(s)))await _cvGravarNomes(s,nomes.concat(String(g.name).replace(/,/g,' ').replace(/\s+/g,' ').trim()));
+    }
+  }catch(e){alert('Não foi possível gravar: '+_cvErroTxt(e));}
+  _cvRefreshJa();
+}
+// a pessoa já sabe: se a sessão mudou, guarda o novo dia, hora e local com a mesma situação; se ela foi
+// excluída ou o nome saiu da lista, apaga a situação
+async function _cvAvisado(b){
+  var ev=b.getAttribute('data-ev'),id=b.getAttribute('data-id'),sid=b.getAttribute('data-sid'),s=_cvSessPorId(sid),g=(_cvDocs[ev]||{})[id],c=g&&(g.convites||{})[sid];
+  if(!c||!_cvPodeSit())return;b.disabled=true;
+  var na=s&&_cvDaSessao(s).some(function(x){return x.id===id&&x.naLista;});
+  try{await _cvGravar(ev,id,sid,na?Object.assign({},c,_cvAgoraSess(s),_cvQuem()):null);}
+  catch(e){alert('Não foi possível gravar: '+_cvErroTxt(e));}
+  _cvRefreshJa();
+}
+async function _cvIncluir(s,nome){
+  nome=String(nome||'').replace(/,/g,' ').replace(/\s+/g,' ').trim();if(!nome||!s||!_cvPodeLista())return false;
+  var f=_cvFichaDe(s.evento,nome),k=_cvNorm(nome),nomes=_cvNomesTxt(s);if(f.id)nome=String(_cvDocs[s.evento][f.id].name).replace(/,/g,' ').replace(/\s+/g,' ').trim();
+  if(nomes.some(function(n){return _cvNorm(n)===k;})){alert(nome+' já está nesta sessão.');return false;}
+  try{await _cvGravarNomes(s,nomes.concat(nome));}catch(e){alert('Não foi possível gravar: '+_cvErroTxt(e));return false;}
+  _cvRefreshJa();return true;
+}
+async function _cvTirar(b){
+  var s=sessoesMap[b.getAttribute('data-nome')],n=b.getAttribute('data-conv');if(!s||!_cvPodeLista())return;
+  if(!confirm('Tirar '+n+' desta sessão?\n\n'+_cvSessTxt(s)))return;
+  var ev=s.evento,f=_cvFichaDe(ev,n),sid=_cvSid(s),k=_cvNorm(n);
+  try{
+    await _cvGravarNomes(s,_cvNomesTxt(s).filter(function(x){return _cvNorm(x)!==k;}));
+    // quem cuida dos convites está tirando a pessoa: a situação vai junto (menos a recusa, que fica registrada).
+    // Sem essa permissão ela fica, e o Receptivo vê que o nome saiu da sessão.
+    var c=f.id?((_cvDocs[ev][f.id].convites||{})[sid]||{}):{};
+    if(c.sit&&c.sit!=='recusou'&&_cvPodeSit())await _cvGravar(ev,f.id,sid,null);
+  }catch(e){alert('Não foi possível gravar: '+_cvErroTxt(e));}
+  _cvRefreshJa();
+}
+// nome corrigido na ficha: corrige também nas sessões do evento
+async function _cvRenomear(ev,antigo,novo){
+  var k=_cvNorm(antigo);novo=String(novo||'').replace(/,/g,' ').replace(/\s+/g,' ').trim();if(!k||!novo||antigo===novo)return;
+  var l=sessoesArr.filter(function(s){return s.evento===ev&&_cvNomesTxt(s).some(function(n){return _cvNorm(n)===k;});});
+  for(var i=0;i<l.length;i++)await _cvGravarNomes(l[i],_cvNomesTxt(l[i]).map(function(n){return _cvNorm(n)===k?novo:n;}));
+}
+/* ─── telas ─── */
+function _cvTit(s){return _sessShowName(s)||(s.filmes||[]).map(filmDisplayTitle).join(', ')||stripEvPrefix(s.nome,s.evento);}
+function _cvSessTxt(s){return _cvQuando(_cvAgoraSess(s))+' · '+_cvTit(s);}
+function _cvSelHtml(ev,id,sid,sit){
+  if(!_cvPodeSit())return'<span class="cv-sit cv-'+(sit||'sem')+'">'+(_CV_SIT[sit]||'sem situação')+'</span>';
+  return'<select class="traf-input cv-sel cv-'+(sit||'sem')+'" aria-label="Situação do convite" data-ev="'+esc(ev)+'" data-id="'+esc(id)+'" data-sid="'+esc(sid)+'" onchange="_cvSit(this)">'
+    +[['','sem situação']].concat(Object.keys(_CV_SIT).map(function(k){return[k,_CV_SIT[k]];})).map(function(o){return'<option value="'+o[0]+'"'+(o[0]===(sit||'')?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select>';
+}
+function _cvAlertaHtml(ev,id,sid,x,s){
+  var t=_cvAlerta(x,s);if(!t)return'';
+  var bt=_cvPodeSit()&&x.sit!=='recusou'?'<button type="button" class="print-btn" style="padding:2px 8px;font-size:9px;" data-ev="'+esc(ev)+'" data-id="'+esc(id)+'" data-sid="'+esc(sid)+'" title="'+(x.mudou?'Guarda o novo dia, hora e local como combinados':'Encerra este aviso e apaga a situação')+'" onclick="_cvAvisado(this)">já avisei</button>':'';
+  return'<div class="cv-alerta">⚠ '+esc(t)+' '+bt+'</div>';
+}
+function _cvLinhaHtml(s,x){
+  var sid=_cvSid(s);
+  return'<div class="cv-lin"><div style="flex:1;min-width:130px;'+(x.sit==='recusou'||!x.naLista?'opacity:.7;':'')+'"><div style="font-size:13px;overflow-wrap:anywhere;">'+esc(x.nome)+'</div>'
+    +(x.id?'':'<div class="traf-muted">'+(x.homon?'mais de uma ficha com este nome':'sem ficha no Receptivo')+'</div>')+(x.id?_cvAlertaHtml(s.evento,x.id,sid,x,s):'')+'</div>'
+    +(x.id?_cvSelHtml(s.evento,x.id,sid,x.sit):'')
+    +(x.naLista&&_cvPodeLista()?'<button type="button" class="print-btn" style="padding:4px 9px;" title="Tirar da sessão" aria-label="Tirar da sessão" data-nome="'+esc(s.nome)+'" data-conv="'+esc(x.nome)+'" onclick="_cvTirar(this)">✕</button>':'')+'</div>';
+}
+function _cvBtnIn(s){
+  var n=_cvNomesTxt(s).length,al=_cvDocs[s.evento]?_cvDaSessao(s).filter(function(x){return _cvAlerta(x,s);}).length:0;
+  if(!n&&!al&&!_cvPodeLista())return'';
+  return'<button type="button" class="print-btn" data-nome="'+esc(s.nome)+'" onclick="event.stopPropagation();event.preventDefault();_cvAbrir(this.getAttribute(\'data-nome\'))">Convidados'+(n?' ('+n+')':'')+(al?' ⚠':'')+'</button>';
+}
+function _cvBtn(s){
+  if(!s||!s.evento||!_cvVe())return'';if(s.convidados)_cvEnsure(s.evento);
+  return'<span class="rel-sp" data-cv-s="'+esc(s.nome)+'">'+_cvBtnIn(s)+'</span>';
+}
+function _cvModal(tit,corpo,larg){
+  var m=document.createElement('div');m.id='cvModal';
+  m.setAttribute('style','position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:900;display:flex;align-items:flex-start;justify-content:center;padding:8vh 14px 14px;overflow-y:auto;');
+  m.setAttribute('onclick','if(_cliqueNoFundo(event))_cvFechar()');
+  m.innerHTML='<div role="dialog" aria-modal="true" aria-label="Convidados" style="background:var(--surface);color:var(--text);border:1px solid var(--border);width:100%;max-width:'+larg+'px;font-family:var(--sans);">'
+    +'<div style="display:flex;align-items:flex-start;gap:10px;padding:14px 18px;border-bottom:1px solid var(--border);"><div style="flex:1;min-width:0;font-family:var(--mono);font-size:11px;line-height:1.5;">'+tit+'</div>'
+    +'<button type="button" class="print-btn" aria-label="Fechar" onclick="_cvFechar()">✕</button></div>'+corpo+'</div>';
+  document.body.appendChild(m);
+}
+function _cvFechar(){_cvAberto=null;var m=document.getElementById('cvModal');if(m)m.remove();}
+function _cvAbrir(nome){
+  var s=sessoesMap[nome];_cvFechar();if(!s||!_cvVe())return;_cvEnsure(s.evento);_cvAberto={nome:nome};
+  _cvModal('<div style="font-size:12px;font-weight:700;color:var(--accent);margin-bottom:3px;">Convidados da sessão</div><b>'+esc(stripEvPrefix(s.nome,s.evento))+'</b>'+(_sessShowName(s)?' · '+esc(_sessShowName(s)):'')+'<br><span style="color:var(--text-dim);">'+esc(_cvQuando(_cvAgoraSess(s)))+'</span>',
+    '<div id="cvLista" style="padding:4px 18px 12px;"></div>'
+    +(_cvPodeLista()?'<div style="padding:12px 18px 16px;border-top:1px solid var(--border);display:flex;gap:8px;"><input class="traf-input" id="cvNovo" list="cvNovoLista" autocomplete="off" style="flex:1;min-width:0;padding:6px 9px;font-size:'+(window._mobileActive?16:12)+'px;" placeholder="incluir: nome da ficha ou nome livre" onkeydown="if(event.key===\'Enter\'){event.preventDefault();_cvIncluirForm();}"><datalist id="cvNovoLista"></datalist><button type="button" class="print-btn" onclick="_cvIncluirForm()">Incluir</button></div>':''),560);
+  _cvRenderAberto();
+}
+async function _cvIncluirForm(){
+  var i=document.getElementById('cvNovo'),s=_cvAberto&&sessoesMap[_cvAberto.nome];if(!i||!s||i.disabled||!i.value.trim())return;
+  i.disabled=true;var ok=await _cvIncluir(s,i.value);i.disabled=false;if(ok)i.value='';i.focus();
+}
+var _cvF={q:'',f:'',enc:false};
+function _cvAbrirEvento(ev){
+  _cvFechar();if(!ev||!_cvVe())return;_cvEnsure(ev);_cvAberto={ev:ev};_cvF={q:'',f:'',enc:false};
+  _cvModal('<div style="font-size:12px;font-weight:700;color:var(--accent);margin-bottom:3px;">Convidados por sessão</div><b>'+esc(_trafEvNome(ev))+'</b>',
+    '<div style="padding:12px 18px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><input class="traf-input" style="flex:1;min-width:180px;padding:6px 9px;" placeholder="buscar por convidado, sessão, filme, sala ou data" oninput="_cvF.q=this.value;_cvRenderAberto()">'
+    +'<select class="traf-input" aria-label="Filtrar" onchange="_cvF.f=this.value;_cvRenderAberto()"><option value="">todos</option><option value="sem">sem confirmação</option><option value="av">com aviso ⚠</option><option value="confirmado">confirmados</option><option value="recusou">recusaram</option><option value="livre">sem ficha</option></select>'
+    +'<label class="traf-muted" style="display:flex;gap:5px;align-items:center;cursor:pointer;"><input type="checkbox" onchange="_cvF.enc=this.checked;_cvRenderAberto()">dias anteriores</label></div>'
+    +'<div id="cvLista" style="padding:4px 18px 14px;max-height:62vh;overflow-y:auto;"></div>',760);
+  _cvRenderAberto();
+}
+function _cvEventoHtml(ev){
+  var hoje=_trafIso(new Date()),F=_cvF,fr=_cvNorm(F.q),q=fr.split(' ').filter(Boolean),ant=0,sid={},ix=_cvIndice(ev),m=_cvDocs[ev]||{};
+  var passa=function(x,s){return!F.f||(F.f==='sem'?x.naLista&&!!x.id&&(x.sit===''||x.sit==='convidado'):F.f==='av'?!!_cvAlerta(x,s):F.f==='livre'?!x.id:x.sit===F.f);};
+  var l=sessoesArr.filter(function(s){if(s.evento!==ev)return false;sid[_cvSid(s)]=1;return s.convidados||ix.sid[_cvSid(s)];}).sort(_trafSort).map(function(s){
+    if(!F.enc&&s.date&&_trafIso(s.date)<hoje){ant++;return'';}
+    var ses=_cvNorm([stripEvPrefix(s.nome,ev),s.name,_cvQuando(_cvAgoraSess(s)),(s.filmes||[]).map(filmDisplayTitle).join(' ')].join(' '));
+    var xs=_cvDaSessao(s).filter(function(x){var t=_cvNorm(x.nome)+' | '+ses;return passa(x,s)&&(!fr||t.indexOf(fr)>=0||q.every(function(w){return t.indexOf(w)>=0;}));});
+    if(!xs.length)return'';
+    return'<div class="cv-ses"><a href="javascript:void(0)" data-nome="'+esc(s.nome)+'" onclick="_cvAbrir(this.getAttribute(\'data-nome\'))"><b>'+esc(_cvQuando(_cvAgoraSess(s)))+'</b> · '+esc(_cvTit(s))+'</a></div>'+xs.map(function(x){return _cvLinhaHtml(s,x);}).join('');
+  }).join('');
+  // sessões excluídas: só existem na ficha de quem tinha sido convidado
+  var ex='';
+  Object.keys(m).forEach(function(id){Object.keys(m[id].convites||{}).forEach(function(k){
+    var c=m[id].convites[k];if(sid[k]||!c||!c.sit||c.sit==='recusou'||(F.f&&F.f!=='av')||(fr&&_cvNorm(m[id].name+' '+_cvQuando(c)).indexOf(fr)<0))return;
+    if(!F.enc&&c.data&&c.data<hoje)return;
+    ex+='<div class="cv-lin"><div style="flex:1;"><div style="font-size:13px;">'+esc(m[id].name||'')+'</div>'+_cvAlertaHtml(ev,id,k,{sit:c.sit,c:c,naLista:false,mudou:false},null)+'</div></div>';
+  });});
+  if(ex)l='<div class="cv-ses"><b>Sessões excluídas</b></div>'+ex+l;
+  return l||'<div class="traf-muted" style="padding:14px 0;">'+(F.q||F.f?'Nada encontrado.':ant?'Nenhuma sessão com convidados de hoje em diante. Marque "dias anteriores" para ver '+(ant===1?'a que já passou':'as '+ant+' que já passaram')+'.':'Nenhuma sessão com convidados.')+'</div>';
+}
+function _cvRenderAberto(){
+  var box=document.getElementById('cvLista'),A=_cvAberto;if(!box||!A)return;
+  var s=A.nome?sessoesMap[A.nome]:null,ev=A.ev||(s&&s.evento);
+  if(A.nome&&!s){box.innerHTML='<div style="padding:12px 0;font-size:12px;">Esta sessão não existe mais.</div>';return;}
+  if(_cvErro[ev]){box.innerHTML='<div style="padding:12px 0;font-size:12px;">Não foi possível carregar os convidados. Recarregue a página; se continuar, confira o seu acesso ao evento.</div>';return;}
+  if(!_cvDocs[ev]){box.innerHTML='<div class="traf-muted" style="padding:12px 0;">Carregando…</div>';return;}
+  if(A.ev){box.innerHTML=_cvEventoHtml(ev);return;}
+  var l=_cvDaSessao(s);
+  box.innerHTML=l.length?l.map(function(x){return _cvLinhaHtml(s,x);}).join(''):'<div class="traf-muted" style="padding:12px 0;">Nenhum convidado nesta sessão.</div>';
+  var dl=document.getElementById('cvNovoLista'),na={};l.forEach(function(x){if(x.naLista)na[_cvNorm(x.nome)]=1;});
+  if(dl)dl.innerHTML=Object.keys(_cvDocs[ev]).map(function(id){return String(_cvDocs[ev][id].name||'').trim();}).filter(function(n){return n&&!na[_cvNorm(n)];}).sort(function(a,b){return a.localeCompare(b,'pt-BR');}).map(function(n){return'<option value="'+esc(n)+'">';}).join('');
+}
+// lista de Convidados (Receptivo): quantas sessões, confirmadas e avisos
+function _cvCelHtml(ev,id){
+  if(!_cvDocs[ev])return'<span class="traf-muted">…</span>';
+  var l=_cvDaFicha(ev,id),na=l.filter(function(x){return x.naLista;}),ok=na.filter(function(x){return x.sit==='confirmado';}).length,al=l.filter(function(x){return _cvAlerta(x,x.s);}).length;
+  if(!na.length&&!al)return'—';
+  return esc(na.length+(na.length===1?' sessão':' sessões'))+(ok?'<br><span style="color:var(--ok);">'+ok+' confirmada'+(ok>1?'s':'')+'</span>':'')+(al?'<br><span style="color:var(--warn);">⚠ '+al+' aviso'+(al>1?'s':'')+'</span>':'');
+}
+// ficha do convidado: seção Sessões
+function _cvFichaHtml(ev,id){
+  if(_cvErro[ev])return'<div class="recep-empty">Não foi possível carregar as sessões deste convidado.</div>';
+  if(!_cvDocs[ev])return'<div class="recep-empty">Carregando…</div>';
+  var g=_cvDocs[ev][id];if(!g)return'';
+  var h=_cvFichaDe(ev,g.name).homon?'<div class="recep-empty">Há outra ficha com este nome no evento. Para ligar as sessões, deixe os nomes diferentes.</div>':'';
+  var l=_cvDaFicha(ev,id);
+  h+=l.length?l.map(function(x){
+    return'<div class="cv-lin"><div style="flex:1;min-width:160px;font-size:12px;line-height:1.5;">'+(x.s?'<a href="javascript:void(0)" data-nome="'+esc(x.s.nome)+'" onclick="_cvAbrir(this.getAttribute(\'data-nome\'))"><b>'+esc(_cvQuando(_cvAgoraSess(x.s)))+'</b></a> · '+esc(_cvTit(x.s)):'<b>Sessão excluída</b>')+_cvAlertaHtml(ev,id,x.sid,x,x.s)+'</div>'+(x.s?_cvSelHtml(ev,id,x.sid,x.sit):'')+'</div>';
+  }).join(''):h?'':'<div class="recep-empty">Nenhuma sessão com este nome.</div>';
+  return h;
+}
+function _cvFichaSec(ev,id){
+  if(!_cvVe()||!ev)return'';_cvEnsure(ev);
+  return'<div class="recep-section"><div class="recep-section-header"><span class="recep-section-title">Sessões</span>'+(_cvPodeLista()?'<button class="recep-add-btn" style="margin-left:0;" data-ev="'+esc(ev)+'" data-id="'+esc(id)+'" onclick="_cvAddSessao(this)">+ Sessão</button>':'')+'</div><div id="cvAddBox" style="padding:0 28px;"></div><div style="padding:0 28px;" data-cv-ficha="'+esc(id)+'" data-ev="'+esc(ev)+'">'+_cvFichaHtml(ev,id)+'</div></div>';
+}
+var _cvAddMap={};
+function _cvAddSessao(b){
+  var ev=b.getAttribute('data-ev'),id=b.getAttribute('data-id'),box=document.getElementById('cvAddBox');if(!box)return;
+  if(box.innerHTML){box.innerHTML='';return;}
+  _cvAddMap={};var hoje=_trafIso(new Date()),todas=sessoesArr.filter(function(s){return s.evento===ev;}).sort(_trafSort),fut=todas.filter(function(s){return s.date&&_trafIso(s.date)>=hoje;});
+  var ops=(fut.length?fut:todas).map(function(s){var t=_cvQuando(_cvAgoraSess(s))+' · '+(_sessShowName(s)||(s.filmes||[]).map(filmDisplayTitle).join(', ').slice(0,70))+' ['+stripEvPrefix(s.nome,ev)+']';_cvAddMap[t]=s.nome;return'<option value="'+esc(t)+'">';}).join('');
+  box.innerHTML='<div style="display:flex;gap:8px;margin:0 0 10px;"><input class="traf-input" id="cvAddInp" list="cvAddL" autocomplete="off" style="flex:1;min-width:0;padding:6px 9px;" placeholder="data, hora, sala, filme ou código da sessão"><datalist id="cvAddL">'+ops+'</datalist><button type="button" class="print-btn" data-ev="'+esc(ev)+'" data-id="'+esc(id)+'" onclick="_cvAddOk(this)">Incluir</button></div>';
+  document.getElementById('cvAddInp').focus();
+}
+async function _cvAddOk(b){
+  var v=(document.getElementById('cvAddInp').value||'').trim(),ev=b.getAttribute('data-ev'),g=(_cvDocs[ev]||{})[b.getAttribute('data-id')],nm=_cvAddMap[v];
+  if(!nm){var k=_cvNorm(v),a=Object.keys(_cvAddMap).filter(function(t){return k&&_cvNorm(t).indexOf(k)>=0;});if(a.length===1)nm=_cvAddMap[a[0]];}
+  if(!g||!nm){alert('Escolha uma sessão da lista.');return;}
+  b.disabled=true;var ok=await _cvIncluir(sessoesMap[nm],g.name);b.disabled=false;
+  if(ok){var x=document.getElementById('cvAddBox');if(x)x.innerHTML='';}
+}
+// atualiza só os pedaços da tela, sem redesenhar formulário nem busca
+function _cvRefresh(){clearTimeout(_cvRefT);_cvRefT=setTimeout(_cvRefreshJa,120);}
+function _cvRefreshJa(){
+  clearTimeout(_cvRefT);
+  var foco=document.activeElement,ocup=foco&&foco.classList&&foco.classList.contains('cv-sel')&&!foco.disabled; // lista aberta: não trocar debaixo da mão
+  [].forEach.call(document.querySelectorAll('[data-cv-s]'),function(el){var s=sessoesMap[el.getAttribute('data-cv-s')];if(s){var h=_cvBtnIn(s);if(h!==el.innerHTML)el.innerHTML=h;}});
+  [].forEach.call(document.querySelectorAll('[data-cv-g]'),function(el){el.innerHTML=_cvCelHtml(el.getAttribute('data-ev'),el.getAttribute('data-cv-g'));});
+  if(ocup){_cvRefT=setTimeout(_cvRefreshJa,1500);return;}
+  [].forEach.call(document.querySelectorAll('[data-cv-ficha]'),function(el){el.innerHTML=_cvFichaHtml(el.getAttribute('data-ev'),el.getAttribute('data-cv-ficha'));});
+  if(_cvAberto)_cvRenderAberto();
+  _prontRefresh();
+}
+
 /* ═══ RELATÓRIOS DE SALA (19/12/2026) ═════════════════════════════════
    Arquivos (PDF, foto, planilha, texto) ligados a uma sessão ou ao evento inteiro.
    Banco: relatorios/{id} (só a ficha). Arquivo: Storage relatorios/{evento}/{id}/{arquivo}.

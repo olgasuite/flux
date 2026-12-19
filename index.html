@@ -9979,9 +9979,9 @@ function _acessSalaCine(sala){
   var c=sala&&(cinemasArr||[]).find(function(x){return x.sala===sala;}),v=String((c&&c.cineassista)||'').trim();
   return/^s(im)?$/i.test(v)?'sim':/^n([ãa]o)?$/i.test(v)?'nao':'';
 }
-// o que a sessão oferece de fato: {itens:[textos], tipos:[sem contagem de filmes], avisos:[textos]}
+// o que a sessão oferece de fato: {itens:[textos], tipos:[sem contagem de filmes], avisos:[alertas], notas:[só informação]}
 function _acessSessao(s){
-  var films=(s&&s.filmes)||[],tot=films.length,cont={},itens=[],tipos=[],avisos=[],semSis=[],semInfo=false,sala=_acessSalaCine(s&&s.cinema);
+  var films=(s&&s.filmes)||[],tot=films.length,cont={},itens=[],tipos=[],avisos=[],notas=[],semSis=[],semInfo=false,sala=_acessSalaCine(s&&s.cinema);
   films.forEach(function(c){_acessTags((_copiaNaSessao(s,c)||{}).acessibilidade).forEach(function(k){cont[k]=(cont[k]||0)+1;});});
   Object.keys(cont).sort(function(a,b){return _acessOrd(a)-_acessOrd(b);}).forEach(function(k){
     var l=_acessLe(k);
@@ -9990,9 +9990,13 @@ function _acessSessao(s){
     itens.push(_acessRotulo(k)+(cont[k]<tot?' em '+cont[k]+' de '+tot+' filmes':''));
   });
   _acessVivo(s).forEach(function(r){tipos.push(r+' ao vivo');itens.push(r+' ao vivo');});
-  if(semSis.length)avisos.push('a cópia tem '+semSis.join(', ')+' em CineAssista, mas esta sala não tem o sistema');
+  // sala sem CineAssista: o filme passa normalmente, só o recurso não conta; alerta apenas se a sessão ficar sem nenhum
+  if(semSis.length){
+    if(itens.length)notas.push(semSis.join(', ')+' em CineAssista não conta nesta sala, que não tem o sistema');
+    else{avisos.push('esta sessão não terá acessibilidade: depende do CineAssista, e a sala não tem o sistema (o filme passa normalmente)');tipos.push('CineAssista, sala sem o sistema');}
+  }
   if(semInfo)avisos.push('há recurso em CineAssista e o cadastro da sala não diz se ela tem o sistema');
-  return{itens:itens,tipos:tipos,avisos:avisos};
+  return{itens:itens,tipos:tipos,avisos:avisos,notas:notas};
 }
 // recursos ao vivo no formulário da sessão e no da atividade paralela
 function _acessVivoHtml(pref,sel,dis,onch){
@@ -23639,7 +23643,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 19/12/2026 19:49';
+  var sysUpdate='última atualização do sistema · 19/12/2026 19:52';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -26518,10 +26522,11 @@ function _progAcessUpd(){
   var txt='font-family:var(--mono);font-size:10px;line-height:1.6;color:var(--text-dim);',h='';
   if(ck.checked){
     h=_acessVivoHtml('progAcessVivo',_acessVivo({acess_vivo:_progSessaoAcessVivo}),_progSessaoVinOnly,'_progAcessVivoMuda()')
-      +'<div style="'+txt+'margin-top:6px;">'+(info.itens.length?'Nesta sessão: <b>'+esc(info.itens.join(' · '))+'</b>':'Nenhum recurso informado nas cópias nem ao vivo.')+'</div>';
+      +'<div style="'+txt+'margin-top:6px;">'+(info.itens.length?'Nesta sessão: <b>'+esc(info.itens.join(' · '))+'</b>':(info.avisos.length?'':'Nenhum recurso informado nas cópias nem ao vivo.'))+'</div>';
   }else if(info.itens.length){
     h='<div style="'+txt+'">As cópias têm: '+esc(info.itens.join(' · '))+'. A sessão não está marcada como acessível.'+(_progSessaoVinOnly?'':' <button type="button" class="print-btn" onclick="_progAcessMarcar()">Marcar</button>')+'</div>';
   }
+  if(h&&info.notas.length)h+='<div style="'+txt+'">'+esc(info.notas.join(' · '))+'</div>';
   if(h&&info.avisos.length)h+='<div style="'+txt+'color:var(--warn);">⚠ '+esc(info.avisos.join(' · '))+'</div>';
   box.innerHTML=h;
 }
@@ -36024,7 +36029,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 19/12/2026 19:49</span></div>
+<div id="page-footer"><span>última atualização · 19/12/2026 19:52</span></div>
 
 </div>
 

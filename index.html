@@ -5475,7 +5475,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
         awards:fsArr(data.awards),director_filmography:fsArr(data.director_filmography),
         keywords:fsArr(data.keywords||[]),producers:fsArr(data.producers||[]),executive_producers:fsArr(data.executive_producers||[]),world_sales:fsArr(data.world_sales||[]),print_source:fsArr(data.print_source||[]),source_url:fsStr(data.source_url||''),external_id:fsStr(data.external_id||''),
         uf:fsArr(data.uf||[]),
-        film_color:fsStr(data.film_color||''),aspect_ratio:fsStr(data.aspect_ratio||''),
+        film_color:fsStr(_cromiaNorm(data.film_color)),aspect_ratio:fsStr(data.aspect_ratio||''),
         shooting_format:fsArr(data.shooting_format||[]),original_format:fsArr(data.original_format||[]),student_project:fsStr(data.student_project||''),
         ff_submission_id:fsStr(data.ff_submission_id||''),ff_link:fsStr(data.ff_link||''),
         ff_rating:fsStr(data.ff_rating||''),ff_category:fsStr(data.ff_category||''),
@@ -5647,7 +5647,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
         shooting_format:fsArr(data.shooting_format||[]),original_format:fsArr(data.original_format||[]),
         cpb:fsStr(data.cpb||''),forma_selecao:fsStr(data.forma_selecao||''),
         executive_producers:fsArr(data.executive_producers||[]),world_sales:fsArr(data.world_sales||[]),print_source:fsArr(data.print_source||[]),
-        source_url:fsStr(data.source_url||''),external_id:fsStr(data.external_id||''),film_color:fsStr(data.film_color||''),aspect_ratio:fsStr(data.aspect_ratio||''),
+        source_url:fsStr(data.source_url||''),external_id:fsStr(data.external_id||''),film_color:fsStr(_cromiaNorm(data.film_color)),aspect_ratio:fsStr(data.aspect_ratio||''),
         copy_arrival_forecast:fsStr(data.copy_arrival_forecast||''),copy_notes:fsStr(data.copy_notes||''),
         exhibition_format:fsStr(data.exhibition_format||''),exhibition_format_notes:fsStr(data.exhibition_format_notes||''),dcp_subtitle_code:fsStr(data.dcp_subtitle_code||''),
         director_filmography:fsArr(data.director_filmography||[]),
@@ -21733,6 +21733,7 @@ function _buildBatchForm(){
     +tagInp('director_filmography','Filmografia do diretor',true)
     +tagInp('shooting_format','Formato de captação')
     +tagInp('original_format','Formato original')
+    +sel('film_color','Cromia',_CROMIA_OPTS)
     +tagInp('keywords','Palavras-chave',true)
     +tagInp('responsaveis','Responsáveis',true)
     +inp('screener','Screener URL','mantém o atual',true)
@@ -21760,7 +21761,7 @@ async function executeBatchSave(){
   var allChanged={};
 
   // Ler campos simples
-  var simples=['title_pt','original_title','english_title','year','film_type','content_rating','selecao','screener','contact_email','synopsis'];
+  var simples=['title_pt','original_title','english_title','year','film_type','film_color','content_rating','selecao','screener','contact_email','synopsis'];
   var arrays=['director','genre','countries','uf','production_company','distribution_company','awards','director_filmography','shooting_format','original_format','keywords','responsaveis'];
   // Status DCP é separado — vai pra `copias`, não `filmes`
   var statusDcpVal=null;
@@ -22075,7 +22076,7 @@ function renderBuscaResults(){
             lenteBadge(clean(f.lente))+
             somBadge(clean(f.som))+
             (f.exhibition_format?'<span class="cp cp-meta" title="'+(f.exhibition_format_notes?clean(f.exhibition_format_notes).replace(/"/g,'&quot;'):'')+'"><span class="cp-lbl">Form</span>'+clean(f.exhibition_format)+'</span>':'')+
-            (function(){var m=(catalogoFilmesMap&&catalogoFilmesMap[f.film_code||f.codigo])||{};return[['shooting_format','Capt','Formato de captação'],['original_format','Orig','Formato original']].map(function(x){var l=_fmtFilmeLista(m[x[0]]);return l.length?'<span class="cp cp-meta" title="'+x[2]+'"><span class="cp-lbl">'+x[1]+'</span>'+esc(l.join(', '))+'</span>':'';}).join('');})()+
+            (function(){var m=(catalogoFilmesMap&&catalogoFilmesMap[f.film_code||f.codigo])||{};return[['shooting_format','Capt','Formato de captação'],['original_format','Orig','Formato original'],['film_color','Cromia','Cromia do filme']].map(function(x){var l=_fmtFilmeLista(x[0]==='film_color'?_cromiaNorm(m.film_color):m[x[0]]);return l.length?'<span class="cp cp-meta" title="'+x[2]+'"><span class="cp-lbl">'+x[1]+'</span>'+esc(l.join(', '))+'</span>':'';}).join('');})()+
             (hd?'<span class="cp cp-meta"><span class="cp-lbl">HD</span>'+hl(hd,buscaQuery)+'</span>':'')+
             (f.idioma?'<span class="cp cp-meta"><span class="cp-lbl">Idioma</span>'+hl(f.idioma,buscaQuery)+'</span>':'')+
             (legStr?'<span class="cp cp-meta cp-leg"><span class="cp-lbl">Leg</span>'+hl(legStr,buscaQuery)+'</span>':'')+
@@ -23458,7 +23459,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 19/12/2026 17:14';
+  var sysUpdate='última atualização do sistema · 19/12/2026 18:17';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -29801,9 +29802,21 @@ function _fmtFilmeAlterna(id,v){
   if(i>=0)tags.splice(i,1);else tags.push(v);
   catSetTags(id,tags);
 }
+// Cromia do filme (film_color): Cor, P&B ou Cor e P&B. A da cópia em película é fmt_cromia (laudo).
+var _CROMIA_OPTS=['Cor','P&B','Cor e P&B'];
+function _cromiaNorm(v){
+  var o=String(v==null?'':v).trim(),s=o.toLowerCase();if(!s)return'';
+  var cor=/^cor|\bcor\b|colorido|colou?r/.test(s),pb=/p\s*[&\/e]?\s*b\b|bp$|preto|black/.test(s);
+  return cor&&pb?'Cor e P&B':(pb?'P&B':(cor?'Cor':o));
+}
+function _cromiaSel(v){
+  var c=_cromiaNorm(v),opts=_CROMIA_OPTS.slice();if(c&&opts.indexOf(c)<0)opts.push(c);
+  return'<select class="cat-input" id="catf_film_color"><option value="">—</option>'+opts.map(function(o){return'<option value="'+esc(o)+'"'+(c===o?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select>';
+}
 function _fmtFilmeGrid(meta,edit){
   function c(id,l){return catFld(l,edit?_fmtFilmeInp(id,meta[id]):catTags(_fmtFilmeLista(meta[id]).map(esc)));}
-  return'<div class="cat-grid">'+c('shooting_format','Formato de captação')+c('original_format','Formato original')+'</div>';
+  return'<div class="cat-grid">'+c('shooting_format','Formato de captação')+c('original_format','Formato original')+'</div>'
+    +'<div class="cat-grid">'+catFld('Cromia',edit?_cromiaSel(meta.film_color):(esc(_cromiaNorm(meta.film_color))||'—'))+'</div>';
 }
 // "COR, 25min, 270m, 24q, Eastmancolor 7296 16mm" → ['16mm']; sem formato reconhecido → []
 function _fmtDeMaterial(s){
@@ -29900,7 +29913,7 @@ async function doSaveCat(){
       producers:catGetTags('producers'),
       executive_producers:catGetTags('executive_producers'),
       world_sales:catGetTags('world_sales'),print_source:catGetTags('print_source'),
-      shooting_format:catGetTags('shooting_format'),original_format:catGetTags('original_format'),
+      shooting_format:catGetTags('shooting_format'),original_format:catGetTags('original_format'),film_color:gv('film_color'),
       source_url:gv('source_url'),external_id:gv('external_id'),
       countries:catGetTags('countries'),genre:catGetTags('genre'),
       production_company:catGetTags('production_company'),
@@ -30505,7 +30518,7 @@ async function doCreateFilm(){
     awards:catGetTags('awards'),director_filmography:catGetTags('director_filmography'),
     keywords:catGetTags('keywords'),
     producers:catGetTags('producers'),executive_producers:catGetTags('executive_producers'),
-    shooting_format:catGetTags('shooting_format'),original_format:catGetTags('original_format'),
+    shooting_format:catGetTags('shooting_format'),original_format:catGetTags('original_format'),film_color:gv('film_color'),
     crew:{
       cinematography:catGetTags('crew_cinematography'),screenplay:catGetTags('crew_screenplay'),
       editing:catGetTags('crew_editing'),direct_sound:catGetTags('crew_direct_sound'),sound_editing:catGetTags('crew_sound_editing'),soundtrack:catGetTags('crew_soundtrack'),
@@ -30570,6 +30583,7 @@ async function doCreateFilm(){
         if(cinMapped.synopsis&&!catalogData.synopsis)catalogData.synopsis=cinMapped.synopsis;
         if(cinMapped.film_type&&!catalogData.film_type)catalogData.film_type=cinMapped.film_type;
         if(cinMapped.original_format&&!(catalogData.original_format||[]).length)catalogData.original_format=cinMapped.original_format;
+        if(cinMapped.film_color&&!catalogData.film_color)catalogData.film_color=cinMapped.film_color;
         if(cinMapped.runtime&&!durHMMSS){durHMMSS=_catMinToHMMSS(cinMapped.runtime);}
         if(cinMapped.runtime&&!catalogData.runtime)catalogData.runtime=cinMapped.runtime;
         if(cinMapped.production_company&&cinMapped.production_company.length&&!catalogData.production_company.length)catalogData.production_company=cinMapped.production_company;
@@ -30919,6 +30933,7 @@ async function _catBulkSaveAll(){
             if(cinMapped.keywords&&cinMapped.keywords.length&&!catData.keywords.length)catData.keywords=cinMapped.keywords;
             if(cinMapped.film_type&&!catData.film_type)catData.film_type=cinMapped.film_type;
             if(cinMapped.original_format&&!(catData.original_format||[]).length)catData.original_format=cinMapped.original_format;
+            if(cinMapped.film_color&&!catData.film_color)catData.film_color=cinMapped.film_color;
             if(cinMapped.runtime&&!catData.runtime)catData.runtime=cinMapped.runtime;
             if(cinMapped.cpb&&!catData.cpb)catData.cpb=cinMapped.cpb;
             if(cinMapped.crew){
@@ -31231,6 +31246,9 @@ function _cinToCatalog(cd){
     if(mm)r.runtime=parseInt(mm[1]);
     var _fo=_fmtDeMaterial(cd['Material original']);
     if(_fo.length)r.original_format=_fo;
+    // o 1º item é a cromia: COR, BP ou COReBP
+    var _cr=String(cd['Material original']).split(',')[0].trim();
+    if(/^(COR|BP|COR\s*e\s*BP)$/i.test(_cr))r.film_color=_cromiaNorm(_cr);
   }
 
   if(cd['Categorias']){
@@ -31309,7 +31327,7 @@ var _CIN_LABELS={
   distribution_company:'Distribuidora',producers:'Produtores',executive_producers:'Produção executiva',
   world_sales:'World sales',print_source:'Fonte da cópia',trailer:'Trailer',website:'Website',
   english_title:'Título em inglês',synopsis_en:'Sinopse em inglês',original_language:'Idioma original',cpb:'CPB',
-  shooting_format:'Formato de captação',original_format:'Formato original',
+  shooting_format:'Formato de captação',original_format:'Formato original',film_color:'Cromia',
   keywords:'Palavras-chave',awards:'Prêmios',poster:'Cartaz',foto_principal:'Foto principal',
   'crew.screenplay':'Roteiro','crew.cinematography':'Fotografia',
   'crew.editing':'Montagem','crew.direct_sound':'Som direto','crew.sound_editing':'Edição de som','crew.soundtrack':'Música','crew.art_direction':'Direção de arte',
@@ -32148,7 +32166,7 @@ function _openAcervoEditCopia(f){
     +aeRow('Observações do formato','<input class="cat-input" id="ae_exhibition_format_notes" type="text" value="'+esc(f.exhibition_format_notes||'')+'" placeholder="(opcional)">')
     +'</div>'
     // captação e original são do filme: vêm dos Selecionados, aqui só leitura
-    +(function(){var m=catalogoFilmesMap[_ehExtra?f.film_code:f.codigo]||{};function l(k,r){return aeRow(r,'<div class="cat-input" style="opacity:.75;" title="Definido nos Selecionados">'+(esc(_fmtFilmeLista(m[k]).join(', '))||'—')+'</div>');}return'<div class="cat-grid">'+l('shooting_format','Formato de captação')+l('original_format','Formato original')+'</div>';})()
+    +(function(){var m=catalogoFilmesMap[_ehExtra?f.film_code:f.codigo]||{};function l(k,r){return aeRow(r,'<div class="cat-input" style="opacity:.75;" title="Definido nos Selecionados">'+(esc(_fmtFilmeLista(m[k]).join(', '))||'—')+'</div>');}return'<div class="cat-grid">'+l('shooting_format','Formato de captação')+l('original_format','Formato original')+'</div>'+aeRow('Cromia do filme','<div class="cat-input" style="opacity:.75;" title="Definida nos Selecionados">'+(esc(_cromiaNorm(m.film_color))||'—')+'</div>');})()
     +'<div id="ae_fmt_sec">'+(_aeFmtVals=Object.assign({},f.fmt||{}),_fmtEditHtml(f.exhibition_format||''))+'</div>'
     +'<div class="cat-grid">'
     +aeRow('Status de recebimento',_copiaEntSelect('ae_entrega','cat-input',_copiaEntrega(f)))
@@ -33233,7 +33251,7 @@ var IU_SCHEMAS={
       {f:'student_project',l:'Projeto estudantil (sim/não)',t:'b'},
       {f:'ff_first_time',l:'Primeiro filme (sim/não)',t:'b'},
       {f:'ff_school',l:'Escola/instituição',t:'s'},
-      {f:'film_color',l:'Cor',t:'s'},
+      {f:'film_color',l:'Cromia',t:'s',aka:['cor']},
       {f:'aspect_ratio',l:'Proporção',t:'s'},
       {f:'shooting_format',l:'Formato de captação',t:'a'},
       {f:'original_format',l:'Formato original',t:'a'},
@@ -33291,7 +33309,7 @@ var IU_SCHEMAS={
       {f:'awards',l:'Prêmios',t:'a'},
       {f:'director_filmography',l:'Filmografia do diretor',t:'a'},
       {f:'ff_other_credits',l:'Outros créditos',t:'s'},
-      {f:'film_color',l:'Cor',t:'s'},
+      {f:'film_color',l:'Cromia',t:'s',aka:['cor']},
       {f:'aspect_ratio',l:'Proporção',t:'s'},
       {f:'shooting_format',l:'Formato de captação',t:'a'},
       {f:'original_format',l:'Formato original',t:'a'},
@@ -33743,7 +33761,7 @@ function _iuRenderStep2(){
   sch.fields.forEach(function(fd){
     if(_iuState.map[fd.f])return;
     var nf=_normalize(fd.f),nl=_normalize(fd.l);
-    var hit=hdrs.find(function(h){var n=_normalize(h);return n===nf||n===nl;});
+    var hit=hdrs.find(function(h){var n=_normalize(h);return n===nf||n===nl||(fd.aka||[]).indexOf(n)>=0;});
     if(hit)_iuState.map[fd.f]=hit;
   });
   var colOpts='<option value="">— não mapear —</option>'+hdrs.map(function(h){return'<option value="'+esc(h).replace(/"/g,'&quot;')+'">'+esc(h)+'</option>';}).join('');
@@ -34595,7 +34613,7 @@ var _CAT_EXP_FIELDS={
     {f:'original_language',l:'Idioma original'},{f:'subtitles',l:'Legendas'},
     {f:'contact_email',l:'Contato'},{f:'awards',l:'Prêmios'},
     {f:'runtime',l:'Duração (min)'},{f:'uf',l:'UF'},
-    {f:'film_color',l:'Cor'},{f:'aspect_ratio',l:'Proporção'},{f:'shooting_format',l:'Formato de captação'},{f:'original_format',l:'Formato original'},
+    {f:'film_color',l:'Cromia'},{f:'aspect_ratio',l:'Proporção'},{f:'shooting_format',l:'Formato de captação'},{f:'original_format',l:'Formato original'},
     {f:'selecao',l:'Seleção'},{f:'screener',l:'Screener'},{f:'trailer',l:'Trailer'},
     {f:'copy_arrival_forecast',l:'Previsão chegada'},{f:'copy_notes',l:'Obs cópia (selecionados)'},
     {f:'keywords',l:'Palavras-chave'},{f:'forma_selecao',l:'Forma seleção'},
@@ -35812,7 +35830,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 19/12/2026 17:14</span></div>
+<div id="page-footer"><span>última atualização · 19/12/2026 18:17</span></div>
 
 </div>
 
@@ -37491,7 +37509,7 @@ function _mobRenderCatalogoDetail(params){
     row('Direção',cm.director)+row('Ano',cm.year)+row('País',cm.countries)+
     row('Duração',f&&(typeof fmtDur==='function'?fmtDur(f.duracao):f.duracao))+
     row('Gênero',cm.genre)+row('Tipo',cm.film_type)+row('Classif.',cm.content_rating)+
-    row('Captação',_fmtFilmeLista(cm.shooting_format).join(', '))+row('Formato original',_fmtFilmeLista(cm.original_format).join(', '))+
+    row('Captação',_fmtFilmeLista(cm.shooting_format).join(', '))+row('Formato original',_fmtFilmeLista(cm.original_format).join(', '))+row('Cromia',_cromiaNorm(cm.film_color))+
     row('Fonte da cópia',(Array.isArray(cm.print_source)?cm.print_source:(cm.print_source?[cm.print_source]:[])).filter(function(n){return n&&!/^(-+|x)$/i.test(String(n).trim());}).join(', '))+
     _mobCatVersoesHtml(cod)+
     (cm.synopsis?'<div style="font-family:var(--sans);font-size:12px;color:var(--text-dim);line-height:1.6;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">'+_mobEsc(cm.synopsis)+'</div>':'')+
@@ -38316,6 +38334,7 @@ function _buildTriagemBatchForm(){
     +tagInp('distribution_company','Distribuidora',true)
     +tagInp('shooting_format','Formato de captação')
     +tagInp('original_format','Formato original')
+    +sel('film_color','Cromia',_CROMIA_OPTS)
     +tagInp('keywords','Palavras-chave',true)
     +tagInp('avaliadores','Avaliadores (emails)',true)
     +tagInp('responsaveis','Responsáveis',true)
@@ -38334,7 +38353,7 @@ async function executeTriagemBatchSave(){
   var prog=document.getElementById('batchProgress');
   btn.disabled=true;
   var errors=[];
-  var simples=['selecao','film_type','original_language','year','synopsis'];
+  var simples=['selecao','film_type','film_color','original_language','year','synopsis'];
   var arrays=['director','genre','countries','uf','production_company','distribution_company','shooting_format','original_format','keywords','avaliadores','responsaveis'];
   for(var i=0;i<codes.length;i++){
     var cod=codes[i];
@@ -39235,7 +39254,7 @@ function _trColetar(orig){
     director:tags('director',orig.director),producers:tags('producers',orig.producers),executive_producers:tags('executive_producers',orig.executive_producers),
     genre:tags('genre',orig.genre),countries:tags('countries',orig.countries),uf:tags('uf',orig.uf),
     production_company:tags('production_company',orig.production_company),distribution_company:tags('distribution_company',orig.distribution_company),
-    shooting_format:tags('shooting_format',orig.shooting_format),original_format:tags('original_format',orig.original_format),
+    shooting_format:tags('shooting_format',orig.shooting_format),original_format:tags('original_format',orig.original_format),film_color:txt('film_color'),
     world_sales:tags('world_sales',orig.world_sales),print_source:tags('print_source',orig.print_source),
     keywords:tags('keywords',orig.keywords),responsaveis:tags('responsaveis',orig.responsaveis),
     awards:tags('awards',orig.awards),director_filmography:tags('director_filmography',orig.director_filmography),

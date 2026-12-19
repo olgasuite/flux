@@ -5171,17 +5171,27 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     }
   };
 
-  // Programas OLGA (instaladores): metadados em programas_olga, conteúdo binário em pedaços em
-  // programas_olga_partes ({prefixo}__{i}, campo d = Bytes). Publicados por programas_olga_publicar.py.
+  // Programas OLGA (instaladores): metadados em programas_olga (Firestore), arquivo no Storage em
+  // p.storage (programas/{prefixo}/{arquivo}). Publicados por programas_olga_publicar.py.
   window._olgaProgramas = {
     list: async function() {
       var s = await getDocs(collection(db, 'programas_olga'));
       var a = []; s.forEach(function(d){ a.push(Object.assign({ id: d.id }, d.data())); }); return a;
     },
-    parte: async function(prefixo, i) {
-      var s = await getDoc(doc(db, 'programas_olga_partes', prefixo + '__' + i));
-      if (!s.exists()) throw new Error('pedaço ' + i + ' não encontrado');
-      return s.data().d.toUint8Array();
+    // Download com o login da pessoa (passa pelas regras do Storage), sem link público. Mesmo pedido do
+    // getBlob do SDK, feito com fetch para mostrar o progresso e não cair no limite de 2 min do SDK.
+    baixar: async function(caminho, progresso) {
+      if (!auth.currentUser) throw new Error('entre de novo no Flux');
+      var t = await auth.currentUser.getIdToken();
+      var r = await fetch('https://firebasestorage.googleapis.com/v0/b/' + app.options.storageBucket + '/o/' + encodeURIComponent(caminho) + '?alt=media',
+        { headers: { Authorization: 'Firebase ' + t }, cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status === 403 ? 'sem permissão para baixar' : r.status === 404 ? 'instalador não encontrado' : 'erro ' + r.status);
+      var leitor = r.body.getReader(), pedacos = [], lido = 0;
+      for (;;) {
+        var x = await leitor.read(); if (x.done) break;
+        pedacos.push(x.value); lido += x.value.length; if (progresso) progresso(lido);
+      }
+      return new Blob(pedacos, { type: 'application/octet-stream' });
     }
   };
 
@@ -23499,7 +23509,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 19/12/2026 18:27';
+  var sysUpdate='última atualização do sistema · 19/12/2026 18:52';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -35870,7 +35880,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 19/12/2026 18:27</span></div>
+<div id="page-footer"><span>última atualização · 19/12/2026 18:52</span></div>
 
 </div>
 
@@ -42656,7 +42666,7 @@ function _trafLenteOp(op,f,herd){return op.lente||herd||clean(f.lente)||'';}
 
 /* ─── Programas OLGA (instaladores para Windows que conversam com o Flux) ─────────────
    Lista vem de programas_olga (publicada por programas_olga_publicar.py); textos fixos aqui.
-   Download: junta os pedaços do Firestore, confere o SHA-256 e entrega o .exe pelo navegador. */
+   Download: lê o arquivo do Storage, confere o SHA-256 e entrega o .exe pelo navegador. */
 var _PROG_OLGA_INFO={
   'dcp-hub':{
     grupo:'flux',icon:'clapperboard',
@@ -42755,14 +42765,11 @@ async function _progOlgaBaixar(id){
   function msg(t,cor){if(st){st.style.display='';st.style.color=cor||'var(--text-muted)';st.textContent=t;}}
   _progOlgaBaixando=true;if(btn)btn.disabled=true;
   try{
-    var n=p.partes||0,pedacos=[],tot=0;
-    for(var i=0;i<n;i++){
-      msg('Baixando… '+Math.round(i/n*100)+'%');
-      var u=await window._olgaProgramas.parte(p.prefixo,i);pedacos.push(u);tot+=u.length;
-    }
-    if(tot!==p.tamanho)throw new Error('tamanho diferente do publicado ('+tot+' de '+p.tamanho+' bytes)');
+    if(!p.storage)throw new Error('instalador ainda não publicado');
+    msg('Baixando… 0%');
+    var blob=await window._olgaProgramas.baixar(p.storage,function(n){msg('Baixando… '+Math.min(100,Math.round(n/(p.tamanho||1)*100))+'%');});
+    if(blob.size!==p.tamanho)throw new Error('tamanho diferente do publicado ('+blob.size+' de '+p.tamanho+' bytes)');
     msg('Conferindo o arquivo…');
-    var blob=new Blob(pedacos,{type:'application/octet-stream'});
     if(window.crypto&&crypto.subtle){
       var dig=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
       var hex=Array.from(new Uint8Array(dig)).map(function(b){return b.toString(16).padStart(2,'0');}).join('');

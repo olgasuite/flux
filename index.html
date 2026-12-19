@@ -5282,11 +5282,34 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   };
 
   // ── Receptivo APIs ────────────────────────────────────────────
-  function _recepApiOf(colName){
+  // Eventos que a pessoa pode ler (null = todos, só administrador). As regras do Firestore conferem o evento
+  // de cada documento, por isso quem não é administrador consulta evento a evento.
+  async function _recepEventos(){
+    var u=window._olgaUser||{},fora=u.eventos_fora||[],evs=u.eventos&&u.eventos.length?u.eventos.slice():null;
+    if(!evs){
+      if(u.role==='admin')return null;
+      evs=[];(await getDocs(collection(db,'eventos'))).forEach(function(d){evs.push(d.id);});
+    }
+    return evs.filter(function(e){return e&&fora.indexOf(e)<0;});
+  }
+  // Parte reservada do Receptivo (contato, datas, observações, hotel e viagens): só quem tem o módulo
+  // Receptivo, sem a restrição "só Credenciamento". Espelha temReceptivo() do firestore.rules.
+  window._recepVeReservado=function(){
+    var u=window._olgaUser;if(!u)return false;
+    if(u.role==='admin'||u.role==='admin_evento')return true;
+    if(u.modulos&&u.modulos.length&&u.modulos.indexOf('receptivo')<0)return false;
+    return !window._olgaHasRestricao('receptivo.somente_credenciamento');
+  };
+  async function _recepLer(colName,evs){
+    if(!evs)evs=await _recepEventos();
+    var snaps=evs?await Promise.all(evs.map(function(e){return getDocs(query(collection(db,colName),where('event_id','==',e)));})):[await getDocs(collection(db,colName))];
+    var arr=[];snaps.forEach(function(s){s.forEach(function(d){arr.push({id:d.id,data:d.data()});});});return arr;
+  }
+  function _recepApiOf(colName,reservado){
     return {
-      list: async function(){
-        var snap=await getDocs(collection(db,colName));
-        var arr=[];snap.forEach(function(d){arr.push({id:d.id,data:d.data()});});return arr;
+      list: async function(evs){
+        if(reservado&&!window._recepVeReservado())return [];
+        return await _recepLer(colName,evs);
       },
       save: async function(id,data){
         if(id){await setDoc(doc(db,colName,id),data);return id;}
@@ -5295,13 +5318,63 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       remove: async function(id){await deleteDoc(doc(db,colName,id));}
     };
   }
-  window._olgaGuests   = _recepApiOf('guests');
-  window._olgaGuests.setFields = async function(id,fields){await setDoc(doc(db,'guests',id),fields,{merge:true});};
-  window._olgaHotels   = _recepApiOf('hotels');
-  var _bookingsBase=_recepApiOf('hotel_bookings');
-  window._olgaBookings=Object.assign({},_bookingsBase,{saveField:async function(id,partial){await setDoc(doc(db,'hotel_bookings',id),partial,{merge:true});}});
-  window._olgaFlights  = _recepApiOf('flights');
-  window._olgaTransfers= _recepApiOf('transfers');
+  // Convidados: guests = o que a equipe do evento vê; guests_reservado (mesmo id) = _GUEST_RES, só o Receptivo.
+  // list() junta as duas partes e save() separa, então as telas usam g.data como um registro só.
+  var _GUEST_RES=['contact','notes','arrival_date','departure_date','hotel_checkin_date','hotel_checkout_date'];
+  function _guestSepara(data){
+    var pub={},res={};
+    Object.keys(data).forEach(function(k){(_GUEST_RES.indexOf(k)>=0?res:pub)[k]=data[k];});
+    return {pub:pub,res:res};
+  }
+  window._olgaGuests={
+    list: async function(){
+      var evs=await _recepEventos();
+      var r=await Promise.all([_recepLer('guests',evs),window._recepVeReservado()?_recepLer('guests_reservado',evs):[]]);
+      var m={};r[1].forEach(function(x){m[x.id]=_guestSepara(x.data).res;});
+      r[0].forEach(function(g){if(m[g.id])g.data=Object.assign({},g.data,m[g.id]);});
+      return r[0];
+    },
+    save: async function(id,data){
+      var p=_guestSepara(data),ref=id?doc(db,'guests',id):doc(collection(db,'guests')),b=writeBatch(db);
+      b.set(ref,p.pub);
+      if(window._recepVeReservado())b.set(doc(db,'guests_reservado',ref.id),Object.assign({event_id:data.event_id||''},p.res));
+      // mudou de evento: as reservas de hotel acompanham o convidado
+      if(id&&window._recepVeReservado()){
+        var evs=await _recepEventos(),cb=collection(db,'hotel_bookings'),porGuest=where('guest_id','==',id);
+        var rs=await Promise.all(evs?evs.map(function(e){return getDocs(query(cb,where('event_id','==',e),porGuest));}):[getDocs(query(cb,porGuest))]);
+        rs.forEach(function(s){s.forEach(function(d){if(d.data().event_id!==data.event_id)b.update(d.ref,{event_id:data.event_id||''});});});
+      }
+      await b.commit();return ref.id;
+    },
+    setFields: async function(id,fields){
+      var p=_guestSepara(fields);
+      if(Object.keys(p.res).length)throw new Error('campos reservados: usar save');
+      await setDoc(doc(db,'guests',id),p.pub,{merge:true});
+    },
+    // apaga o convidado com a parte reservada, as reservas e as viagens dele
+    remove: async function(id){
+      var g=await getDoc(doc(db,'guests',id)),ev=g.exists()?(g.data().event_id||''):'',b=writeBatch(db);
+      var r=await Promise.all(['hotel_bookings','flights','transfers'].map(function(c){return getDocs(query(collection(db,c),where('event_id','==',ev),where('guest_id','==',id)));}));
+      r.forEach(function(s){s.forEach(function(d){b.delete(d.ref);});});
+      b.delete(doc(db,'guests_reservado',id));b.delete(doc(db,'guests',id));
+      await b.commit();
+    }
+  };
+  window._olgaHotels   = _recepApiOf('hotels',true);
+  var _bookingsBase=_recepApiOf('hotel_bookings',true);
+  window._olgaBookings=Object.assign({},_bookingsBase,{
+    // a reserva guarda o evento do convidado (as regras de acesso dependem dele)
+    save:async function(id,data){
+      if(!data.event_id){
+        var g=data.guest_id?await getDoc(doc(db,'guests',data.guest_id)):null;
+        data=Object.assign({},data,{event_id:(g&&g.exists()&&g.data().event_id)||''});
+      }
+      return await _bookingsBase.save(id,data);
+    },
+    saveField:async function(id,partial){await setDoc(doc(db,'hotel_bookings',id),partial,{merge:true});}
+  });
+  window._olgaFlights  = _recepApiOf('flights',true);
+  window._olgaTransfers= _recepApiOf('transfers',true);
   var _pessoasBase=_recepApiOf('pessoas');
   window._olgaPessoas=Object.assign({},_pessoasBase,{
     get:async function(id){try{var d=await getDoc(doc(db,'pessoas',id));return d.exists()?{id:d.id,data:d.data()}:null;}catch(e){return null;}},
@@ -6105,7 +6178,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     var programsN=await _delByField('programs','event_id');_step('mostras',programsN);
     var subprogramsN=await _delByField('subprograms','event_id');_step('submostras',subprogramsN);
     var vinhetasN=await _delByField('vinhetas','event_name');_step('vinhetas',vinhetasN);
-    var guestsN=await _delByField('guests','event_id');_step('convidados',guestsN);
+    await _delByField('guests_reservado','event_id');var guestsN=await _delByField('guests','event_id');_step('convidados',guestsN);
     var hotelsN=await _delByField('hotels','event_id');_step('hotéis',hotelsN);
     var flightsN=await _delByField('flights','event_id');_step('voos',flightsN);
     var transfersN=await _delByField('transfers','event_id');_step('transportes',transfersN);
@@ -14063,6 +14136,11 @@ function _recepAllowedEvs(){
 // Edição por área do Receptivo. 'somente_credenciamento' trava tudo menos Credenciamento
 // (Etiquetas não grava nada, então segue livre). Vale para editor e viewer.
 function _recepDataBr(v){var m=/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?/.exec(v||'');return m?m[3]+'/'+m[2]+'/'+m[1]+(m[4]?' '+m[4]:''):(v||'');}
+// hotel e viagens são da parte reservada: quem só faz o credenciamento não abre essas áreas
+function _recepSecVisivel(sec){
+  if(window._olgaHasRestricao&&window._olgaHasRestricao('receptivo.'+sec))return false;
+  return ['hoteis','voos','onibus','transporte'].indexOf(sec)<0||!window._recepVeReservado||window._recepVeReservado();
+}
 function _recepCanEditArea(area){
   if(!(window._olgaCanEdit&&window._olgaCanEdit('receptivo')))return false;
   if(window._olgaHasRestricao&&window._olgaHasRestricao('receptivo.somente_credenciamento'))return area==='credenciamento';
@@ -14079,7 +14157,7 @@ function renderReceptivo(){
   var SVG_BADGE='<svg width="26" height="26" viewBox="0 0 24 24" style="stroke:currentColor;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round;"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M7 16a3 3 0 0 1 4 0"/><line x1="14" y1="9" x2="18" y2="9"/><line x1="14" y1="13" x2="18" y2="13"/></svg>';
   var SVG_TAG='<svg width="26" height="26" viewBox="0 0 24 24" style="stroke:currentColor;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round;"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>';
   function card(sec,icon,name,desc){
-    if(window._olgaHasRestricao&&window._olgaHasRestricao('receptivo.'+sec))return '';
+    if(!_recepSecVisivel(sec))return '';
     return '<button class="recep-card" onclick="openRecepSection(\''+sec+'\')">'+
       '<div class="recep-card-icon">'+icon+'</div>'+
       '<div class="recep-card-name">'+name+'</div>'+
@@ -14104,7 +14182,7 @@ function renderReceptivo(){
 }
 
 function openRecepSection(section){
-  if(window._olgaHasRestricao&&window._olgaHasRestricao('receptivo.'+section)){renderReceptivo();return;}
+  if(!_recepSecVisivel(section)){renderReceptivo();return;}
   _recepSection=section;_recepEvFilter='';_recepParentId=null;_recepGuestSearch='';
   if(section!==_recepSort.sec)_recepSort={sec:'',field:'',dir:1};
   if(section==='transporte'){_recepTransDate='';_recepTransVeh='';}
@@ -14197,6 +14275,7 @@ function _recepGuestPills(d){
   return html||'<span style="font-family:var(--mono);font-size:9px;color:var(--text-muted);">—</span>';
 }
 function _guestStatusDot(d){
+  if(window._recepVeReservado&&!window._recepVeReservado())return'';
   var a=d.arrival_date,p=d.departure_date;
   var cls='recep-pres-gray';
   if(a&&p){
@@ -14353,7 +14432,7 @@ window.openImportPessoasModal=async function(){
     '<div class="recep-modal-foot"><span id="importPessoasSel" style="font-family:var(--mono);font-size:10px;color:var(--text-muted);margin-right:auto;">0 selecionada(s)</span><button class="recep-btn-cancel" onclick="_recepCloseModal()">Cancelar</button><button class="recep-btn-save" id="importPessoasBtn" onclick="_importarPessoasSelecionadas()" disabled>Importar</button></div>'+
   '</div>');
   try{
-    _recepPessoas=await window._olgaPessoas.list();
+    _recepPessoas=await window._olgaPessoas.list([_recepSelectedEvent]);
     _renderImportPessoas('');
   }catch(e){
     var b=document.getElementById('importPessoasBody');
@@ -15340,6 +15419,7 @@ function _renderGuestDetail(guestId){
       '</div>'+
       (d.notes?'<div style="margin-top:8px;font-family:var(--mono);font-size:10px;color:var(--text-muted);">'+_re(d.notes)+'</div>':'')+
     '</div>'+
+    (window._recepVeReservado&&!window._recepVeReservado()?'<div class="recep-empty">Contato, hotel e viagens aparecem só para a equipe do Receptivo.</div>':
     '<div class="recep-section"><div class="recep-section-header"><span class="recep-section-title">Voos</span>'+(canEdit?'<button class="recep-add-btn" style="margin-left:0;" onclick="openVooModal(null,\''+sid+'\',null,\'\')">+ Voo</button>':'')+'</div>'+
     secTable(['Tipo','Voo','Rota','Data/Hora',''],flightRows,'Nenhum voo registrado.')+'</div>'+
     ((_hideBus&&!busRows.length)?'':'<div class="recep-section"><div class="recep-section-header"><span class="recep-section-title">Ônibus</span>'+(canEdit?'<button class="recep-add-btn" style="margin-left:0;" onclick="openVooModal(null,\''+sid+'\',null,\'onibus\')">+ Viagem de ônibus</button>':'')+'</div>'+
@@ -15347,7 +15427,7 @@ function _renderGuestDetail(guestId){
     '<div class="recep-section"><div class="recep-section-header"><span class="recep-section-title">Hospedagem</span>'+(canEdit?'<button class="recep-add-btn" style="margin-left:0;" onclick="openBookingModal(null,\''+sid+'\')">+ Hotel e quarto</button>':'')+'</div>'+
     secTable(['Hotel','Quarto','Período','Status',''],bookRows,'Nenhuma reserva registrada.')+'</div>'+
     '<div class="recep-section"><div class="recep-section-header"><span class="recep-section-title">Transfer</span>'+(canEdit?'<button class="recep-add-btn" style="margin-left:0;" onclick="openTransferModal(null,\''+sid+'\')">+ Transfer</button>':'')+'</div>'+
-    secTable(['Tipo','Rota','Veículo','Data/Hora','Status',''],transRows,'Nenhum transfer registrado.')+'</div>';
+    secTable(['Tipo','Rota','Veículo','Data/Hora','Status',''],transRows,'Nenhum transfer registrado.')+'</div>');
 }
 
 /* ─── HOTÉIS ─── */
@@ -23509,7 +23589,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 19/12/2026 18:52';
+  var sysUpdate='última atualização do sistema · 19/12/2026 19:12';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -27593,6 +27673,7 @@ function renderEquipeTable(){
     {id:'vinhetas',label:'Vinhetas'},
     {id:'vin_templates',label:'Templates de vinheta'},
     {id:'guests',label:'Convidados (guests)'},
+    {id:'guests_reservado',label:'Convidados · contatos, datas e observações'},
     {id:'hotels',label:'Hotéis'},
     {id:'hotel_bookings',label:'Reservas de hotel'},
     {id:'flights',label:'Voos (flights)'},
@@ -35880,7 +35961,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 19/12/2026 18:52</span></div>
+<div id="page-footer"><span>última atualização · 19/12/2026 19:12</span></div>
 
 </div>
 
@@ -36903,7 +36984,7 @@ function _mobRenderReceptivo(params){
   var html=_mobEventFilterHtml(_filtroEvs);
   html+='<div style="padding:16px;">';
   html+='<div style="font-family:var(--mono);font-size:10px;color:var(--text-muted);margin-bottom:16px;">Gestão de convidados, hospedagem, deslocamentos e logística de transporte.</div>';
-  html+=AREAS.filter(function(a){return!(window._olgaHasRestricao&&window._olgaHasRestricao('receptivo.'+a.sec));}).map(function(a){
+  html+=AREAS.filter(function(a){return _recepSecVisivel(a.sec);}).map(function(a){
     return'<div onclick="_mobReceptivoSection(\''+_mobEsc(a.sec)+'\')" style="display:flex;align-items:center;gap:14px;background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:16px;margin-bottom:10px;cursor:pointer;">'+
       '<svg style="width:26px;height:26px;stroke:var(--accent);stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0;" viewBox="0 0 24 24">'+a.icon+'</svg>'+
       '<div style="flex:1;min-width:0;">'+
@@ -36918,7 +36999,7 @@ function _mobRenderReceptivo(params){
 }
 
 window._mobReceptivoSection=function(sec,noPush){
-  if(window._olgaHasRestricao&&window._olgaHasRestricao('receptivo.'+sec)){_mobRenderReceptivo({});return;}
+  if(!_recepSecVisivel(sec)){_mobRenderReceptivo({});return;}
   if(!noPush)_mobPush({view:'receptivo-'+sec,params:{sec:sec}});
   _mobSetContent('<div class="mob-empty">Carregando…</div>');
   function _re2(s){return(s||'').toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
@@ -37101,6 +37182,7 @@ function _mobRenderConvidadoDetalhe(params){
     if(meta.length)html+='<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);line-height:1.7;margin-top:8px;">'+meta.join('<br>')+'</div>';
     if(d.notes)html+='<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);font-style:italic;margin-top:8px;">'+_re(d.notes)+'</div>';
     html+='</div>';
+    if(window._recepVeReservado&&!window._recepVeReservado()){_mobSetContent(html+'<div class="mob-empty">Contato, hotel e viagens aparecem só para a equipe do Receptivo.</div>');return;}
     html+='<div class="mob-section-title">Voos e ônibus · '+gFlights.length+'</div>';
     if(gFlights.length){
       gFlights.forEach(function(f){

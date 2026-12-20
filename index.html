@@ -4847,13 +4847,16 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
 
   // API de gestão de usuários exposta ao escopo global
   window._olgaUsuarios = {
+    // administrador de evento recebe só as pessoas dos eventos dele
     list: async function() {
-      var snap = await getDocs(collection(db, 'usuarios'));
+      var u = window._olgaUser || {}, col = collection(db, 'usuarios');
+      var snap = await getDocs(u.role === 'admin' ? col : query(col, where('eventos', 'array-contains-any', (u.admin_eventos || []).slice(0, 30))));
       var arr = [];
       snap.forEach(function(d) { arr.push({ id: d.id, data: d.data() }); });
       return arr;
     },
-    // cada gravação em /usuarios refaz a lista de fotógrafos (fotografia_equipe/lista) — ver _fotoEquipeAtualizar
+    get: async function(id) { var d = await getDoc(doc(db, 'usuarios', id)); return d.exists() ? { id: d.id, data: d.data() } : null; },
+    // cada gravação em /usuarios refaz a lista de fotógrafos (fotografia_equipe) — ver _fotoEquipeAtualizar
     save: async function(id, data) {
       await setDoc(doc(db, 'usuarios', id), data);
       if (window._fotoEquipeAtualizar) window._fotoEquipeAtualizar();
@@ -4868,12 +4871,13 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     }
   };
 
-  // Lista de fotógrafos (quem tem o papel Fotógrafo), legível por todo membro: fotografia_equipe/lista
+  // Fotógrafos de cada evento (quem tem o papel Fotógrafo): fotografia_equipe/{evento}, lida por quem tem a Fotografia nele
   window._olgaFotoEquipe = {
-    listen: function(cb){
-      return onSnapshot(doc(db,'fotografia_equipe','lista'),function(d){ cb(d.exists()?d.data():null); },function(e){ console.warn('snapshot fotografia_equipe:',e); });
+    listen: function(ev,cb){
+      return onSnapshot(doc(db,'fotografia_equipe',ev),function(d){ cb(d.exists()?d.data():null); },function(e){ console.warn('snapshot fotografia_equipe '+ev+':',e); });
     },
-    save: async function(data){ await setDoc(doc(db,'fotografia_equipe','lista'),data); }
+    get: async function(ev){ var d=await getDoc(doc(db,'fotografia_equipe',ev)); return d.exists()?d.data():null; },
+    save: async function(ev,data){ await setDoc(doc(db,'fotografia_equipe',ev),data); }
   };
 
   // API templates de papel
@@ -4930,13 +4934,102 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     }
   };
 
+  // ── Cada pessoa recebe do banco só o que a tela dela mostra (19/12/2026) ──────────
+  // O firestore.rules confere o evento de cada documento e, nas partes reservadas, o módulo e as restrições.
+  // Consulta que possa trazer um documento proibido é recusada inteira: por isso quem não é administrador
+  // consulta evento a evento. _fxVe espelha vePublico/veRenda/veConvidados/veFilmeRes do firestore.rules.
+  window._fxModulo=function(mods){
+    var u=window._olgaUser;if(!u)return false;
+    if(u.role==='admin'||u.role==='admin_evento')return true;
+    return !u.modulos||!u.modulos.length||mods.some(function(m){return u.modulos.indexOf(m)>=0;});
+  };
+  function _fxChefe(){var u=window._olgaUser;return !!u&&(u.role==='admin'||u.role==='admin_evento');}
+  function _fxR(k){return !!window._olgaHasRestricao(k);}
+  window._fxVe={
+    publico:function(){var m=window._fxModulo;return _fxChefe()||_fxR('bilheteria.editar_bordero')||m(['bilheteria'])||
+      (m(['cinemas'])&&!_fxR('cinemas.publico'))||(m(['sessoes'])&&!_fxR('sessoes.publico'))||(m(['vinhetas'])&&!_fxR('vinhetas.publico'))||
+      (m(['dash'])&&!(_fxR('dashboard.publico')&&_fxR('dashboard.publico_total')&&_fxR('dashboard.publico_dias')&&_fxR('dashboard.bilheteria')));},
+    renda:function(){var m=window._fxModulo;return _fxChefe()||_fxR('bilheteria.editar_bordero')||m(['bilheteria'])||
+      (m(['cinemas'])&&!_fxR('cinemas.renda'))||(m(['sessoes'])&&!_fxR('sessoes.renda'))||
+      (m(['dash'])&&!(_fxR('dashboard.renda')&&_fxR('dashboard.bilheteria')));},
+    convidados:function(){return _fxChefe()||!_fxR('convidados.ocultar');},
+    filme:function(){return window._fxModulo(['catalogo','triagem','printtraffic']);}
+  };
+  async function _lerEvs(col,campo){
+    var evs=await _recepEventos();
+    var ss=evs?await Promise.all(evs.map(function(e){return getDocs(query(collection(db,col),where(campo,'==',e)));})):[await getDocs(collection(db,col))];
+    var arr=[];ss.forEach(function(s){s.forEach(function(d){arr.push({id:d.id,data:d.data()});});});return arr;
+  }
+  // ouve a coleção evento a evento e entrega tudo junto, no formato de um snapshot (evs null = coleção inteira)
+  function _ouvirEvs(col,campo,evs,cb,err,extra){
+    if(!evs)return onSnapshot(collection(db,col),cb,err);
+    var qs=[],partes=[],chegou=0,un=[];
+    evs.forEach(function(e){(extra||[[]]).forEach(function(x){qs.push(query.apply(null,[collection(db,col),where(campo,'==',e)].concat(x)));});});
+    function emite(ult){
+      if(chegou<qs.length)return;
+      var ok=partes.filter(Boolean);
+      if(!ok.length&&qs.length){err(new Error('sem acesso a '+col));return;}
+      cb({size:ok.reduce(function(a,s){return a+s.size;},0),
+        forEach:function(f){ok.forEach(function(s){s.forEach(f);});},
+        docChanges:function(){return ult?ult.docChanges():[];},
+        metadata:ult?ult.metadata:{}});
+    }
+    if(!qs.length)setTimeout(emite,0);
+    qs.forEach(function(q,i){
+      var veio=false,marca=function(){if(!veio){veio=true;chegou++;}};
+      un.push(onSnapshot(q,function(s){partes[i]=s;marca();emite(s);},function(e){console.warn('snapshot '+col+':',e);partes[i]=null;marca();emite();}));
+    });
+    return function(){un.forEach(function(f){try{f();}catch(e){}});};
+  }
+  // Filmes: contato, screener e notas da cópia ficam em filmes_reservado/{código} (Selecionados, Curadoria e Print Traffic)
+  var _FILME_RES=['contact_email','screener','copy_notes'];
+  var _filmRes={};
+  function _filmResAplica(map){
+    Object.keys(map).forEach(function(c){var r=_filmRes[c];if(r)_FILME_RES.forEach(function(k){if(r[k]!==undefined)map[c][k]=String(r[k]||'');});});
+    return map;
+  }
+  // Avaliações da Curadoria: avaliacoes/{código}__{e-mail}, uma por pessoa. aberta = filme já decidido
+  // (quem não vê a avaliação dos outros passa a ver depois da decisão)
+  var _avalDocs={},_avalMap={};
+  window._avalDe=function(cod){return _avalMap[cod]=_avalMap[cod]||{};};
+  function _avalRecebe(snap){
+    _avalDocs={};Object.keys(_avalMap).forEach(function(c){var m=_avalMap[c];Object.keys(m).forEach(function(k){delete m[k];});});
+    snap.forEach(function(d){var r=d.data();_avalDocs[d.id]=r;window._avalDe(r.codigo)[r.email]={nota:parseInt(r.nota)||0,obs:r.obs||'',ts:r.ts||''};});
+  }
+  async function _avalAbrir(cod,aberta){
+    var ids=Object.keys(_avalDocs).filter(function(i){return _avalDocs[i].codigo===cod&&!!_avalDocs[i].aberta!==aberta;});
+    if(!ids.length)return;
+    try{var b=writeBatch(db);ids.forEach(function(i){b.set(doc(db,'avaliacoes',i),{aberta:aberta},{merge:true});});await b.commit();}catch(e){console.warn('avaliações:',e);}
+  }
+  // Sessões: convidados, público e renda ficam em coleções próprias, com o mesmo id da sessão. As telas e os
+  // formulários continuam vendo um registro só: parseSessoesSnap junta e _sessGravar separa.
+  var _SESS_PARTES=[{c:'sessoes_convidados',k:'guests',l:'convidados',ve:'convidados'},{c:'sessoes_publico',k:'total_audience',l:'publico',ve:'publico'},{c:'sessoes_renda',k:'total_revenue',l:'renda',ve:'renda'}];
+  var _sessP={sessoes_convidados:{},sessoes_publico:{},sessoes_renda:{}};
+  function _sessConta(v){return String(v||'').split(',').map(function(x){return x.trim();}).filter(Boolean).length;}
+  function _sessCampo(i,id,r){
+    var p=_SESS_PARTES[i],v=_sessP[p.c][id];if(v===undefined)v=r[p.k];
+    // quem não vê os nomes fica sabendo só quantos convidados há
+    if(!v&&p.k==='guests'&&r.guests_n&&!window._fxVe.convidados())return Array(Math.min(parseInt(r.guests_n)||0,99)).fill('•').join(', ');
+    return v===null||v===undefined?'':String(v).trim();
+  }
+  async function _sessGravar(id,data){
+    var at=(sessoesArr||[]).find(function(s){return s._docId===id;})||null,main=Object.assign({},data),b=writeBatch(db);
+    var ev=data.event_name||(at&&at.evento)||'',mudou=!!(at&&data.event_name&&data.event_name!==at.evento);
+    _SESS_PARTES.forEach(function(p){
+      var tem=Object.prototype.hasOwnProperty.call(main,p.k),v=tem&&main[p.k]!=null?String(main[p.k]).trim():'',ve=window._fxVe[p.ve](),o={event_name:ev};
+      delete main[p.k];
+      if(tem&&ve&&v!==(at?String(at[p.l]||''):'')){o[p.k]=v;if(p.k==='guests')main.guests_n=_sessConta(v);}
+      else if(!mudou||(ve&&!at[p.l]))return;   // sessão que mudou de evento leva as partes junto
+      b.set(doc(db,p.c,id),o,{merge:true});
+    });
+    if(Object.keys(main).length)b.set(doc(db,'sessoes',id),main,{merge:true});
+    await b.commit();
+  }
+
   // API programação — coleção programs
   window._olgaPrograms = {
     list: async function() {
-      var snap = await getDocs(collection(db, 'programs'));
-      var arr = [];
-      snap.forEach(function(d) { arr.push({ id: d.id, data: d.data() }); });
-      return arr;
+      return await _lerEvs('programs','event_id');
     },
     save: async function(id, data) { await setDoc(doc(db, 'programs', id), data); },
     remove: async function(id) { await deleteDoc(doc(db, 'programs', id)); }
@@ -4945,10 +5038,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   // API programação — coleção subprograms
   window._olgaSubprograms = {
     list: async function() {
-      var snap = await getDocs(collection(db, 'subprograms'));
-      var arr = [];
-      snap.forEach(function(d) { arr.push({ id: d.id, data: d.data() }); });
-      return arr;
+      return await _lerEvs('subprograms','event_id');
     },
     save: async function(id, data) { await setDoc(doc(db, 'subprograms', id), data); },
     remove: async function(id) { await deleteDoc(doc(db, 'subprograms', id)); }
@@ -4959,10 +5049,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   // editar o programa propaga films para as sessões vinculadas.
   window._olgaShows = {
     list: async function() {
-      var snap = await getDocs(collection(db, 'shows'));
-      var arr = [];
-      snap.forEach(function(d) { arr.push({ id: d.id, data: d.data() }); });
-      return arr;
+      return await _lerEvs('shows','event_name');
     },
     save: async function(id, data) { await setDoc(doc(db, 'shows', id), data, {merge:true}); },
     remove: async function(id) { await deleteDoc(doc(db, 'shows', id)); }
@@ -4973,10 +5060,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   // event_name+venue_name+date+slot_time no momento do render.
   window._olgaProgGrids = {
     list: async function() {
-      var snap = await getDocs(collection(db, 'prog_grids'));
-      var arr = [];
-      snap.forEach(function(d) { arr.push({ id: d.id, data: d.data() }); });
-      return arr;
+      return await _lerEvs('prog_grids','event_id');
     },
     save: async function(id, data) { await setDoc(doc(db, 'prog_grids', id), data, {merge:true}); },
     remove: async function(id) { await deleteDoc(doc(db, 'prog_grids', id)); }
@@ -4994,17 +5078,17 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   window._olgaSessoes = {
     save: async function(id, data) {
       var _av=_avSessaoPrep(id,data), _mu=_mudPrep(id,data);
-      await setDoc(doc(db,'sessoes',id),data,{merge:true});
+      await _sessGravar(id,data);
       if(_av)_av();
       if(_mu)_mu();
     },
     saveField: async function(id, partial) {
       var _av=_avSessaoPrep(id,partial), _mu=_mudPrep(id,partial);
-      await setDoc(doc(db,'sessoes',id),partial,{merge:true});
+      await _sessGravar(id,partial);
       if(_av)_av();
       if(_mu)_mu();
     },
-    remove: async function(id) { var _av=_avSessaoPrep(id,null,'remove'), _mu=_mudPrep(id,null,'remove'); await deleteDoc(doc(db, 'sessoes', id)); if(_av)_av(); if(_mu)_mu(); },
+    remove: async function(id) { var _av=_avSessaoPrep(id,null,'remove'), _mu=_mudPrep(id,null,'remove'); var b=writeBatch(db); _SESS_PARTES.forEach(function(p){b.delete(doc(db,p.c,id));}); b.delete(doc(db,'sessoes',id)); await b.commit(); if(_av)_av(); if(_mu)_mu(); },
     reload: async function() {
       // Quando o snapshot de sessoes está ativo, o estado já fica atualizado
       // automaticamente após cada save/remove — não há motivo para reler tudo.
@@ -5027,7 +5111,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
         if(Array.isArray(r['bumpers'])&&r['bumpers'].length){r['bumpers'].forEach(function(vc){var vcs=_fs(vc);if(vcs&&vcs!=='-'&&!/^=/.test(vcs))vin2.push(vcs);});}
         else{for(var vi=1;vi<=10;vi++){var vc=_fs(r['bumper_'+vi]);if(vc&&vc!=='-'&&!/^=/.test(vc))vin2.push(vc);}}
         var dv=_fs(r['date']),tv=_fs(r['time']);
-        var s={nome:nome,cinema:_fs(r['venue_name']),local_livre:_fs(r['venue_custom']),dia:_fd(dv),hora:tv?tv.slice(0,5):'—',filmes:codes,date:_pd(dv),time:_pt(tv),evento:evento,vinhetas:vin2,convidados:_fs(r['guests']),apresentacao:_fs(r['has_introduction']),publico:_fs(r['total_audience']),renda:_fs(r['total_revenue']),ingressos:_fs(r['reserved_tickets']),leg_eletronica:_fs(r['has_electronic_subtitles']),acessibilidades:_fs(r['available_accessibility']),acess_vivo:_fs(r['live_accessibility']),col_ag:_fs(r['has_debate']),para_convidados:_fs(r['for_guests']),name:_fs(r['name']),program_id:_fs(r['program_id']),_docId:d.id,subprogram_id:_fs(r['subprogram_id']),session_description:_fs(r['session_description']),notes:_fs(r['notes']),operador:_parseOperadores(r['subtitle_operators']),template_id:_fs(r['template_id']),show_id:_fs(r['show_id']),slot_time:_fs(r['slot_time']),grid_col:_fs(r['grid_col']),grid_row:_fs(r['grid_row']),ticket_url:_fs(r['ticket_url']),access_type:_fs(r['access_type']),atividade:_fs(r['activity_type']),atividade_dur:_fs(r['activity_duration']),name_en:_fs(r['name_en']),atividade_apos:_fs(r['activity_after']),atividade_img:_fs(r['activity_image']),idiomas:_fs(r['activity_languages']),traducao:_fs(r['activity_translation']),classif:_fs(r['age_rating']),cartaz:_fs(r['cartaz']),cartaz_up:_fs(r['cartaz_up']),versoes:window._olgaParseFilmVersions(r['film_versions'])};
+        var s={nome:nome,cinema:_fs(r['venue_name']),local_livre:_fs(r['venue_custom']),dia:_fd(dv),hora:tv?tv.slice(0,5):'—',filmes:codes,date:_pd(dv),time:_pt(tv),evento:evento,vinhetas:vin2,convidados:_sessCampo(0,d.id,r),apresentacao:_fs(r['has_introduction']),publico:_sessCampo(1,d.id,r),renda:_sessCampo(2,d.id,r),ingressos:_fs(r['reserved_tickets']),leg_eletronica:_fs(r['has_electronic_subtitles']),acessibilidades:_fs(r['available_accessibility']),acess_vivo:_fs(r['live_accessibility']),col_ag:_fs(r['has_debate']),para_convidados:_fs(r['for_guests']),name:_fs(r['name']),program_id:_fs(r['program_id']),_docId:d.id,subprogram_id:_fs(r['subprogram_id']),session_description:_fs(r['session_description']),notes:_fs(r['notes']),operador:_parseOperadores(r['subtitle_operators']),template_id:_fs(r['template_id']),show_id:_fs(r['show_id']),slot_time:_fs(r['slot_time']),grid_col:_fs(r['grid_col']),grid_row:_fs(r['grid_row']),ticket_url:_fs(r['ticket_url']),access_type:_fs(r['access_type']),atividade:_fs(r['activity_type']),atividade_dur:_fs(r['activity_duration']),name_en:_fs(r['name_en']),atividade_apos:_fs(r['activity_after']),atividade_img:_fs(r['activity_image']),idiomas:_fs(r['activity_languages']),traducao:_fs(r['activity_translation']),classif:_fs(r['age_rating']),cartaz:_fs(r['cartaz']),cartaz_up:_fs(r['cartaz_up']),versoes:window._olgaParseFilmVersions(r['film_versions'])};
         a2.push(s);m2[nome]=s;
         codes.forEach(function(c){if(!r2[c])r2[c]=[];r2[c].push(nome);});
         vin2.forEach(function(c){if(!vr2[c])vr2[c]=[];vr2[c].push(nome);});
@@ -5059,7 +5143,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
 
   // API legendagem_files — arquivos (lista de diálogos / SRT traduzido) por filme
   window._olgaLegFiles = {
-    list: async function(){ var snap=await getDocs(collection(db,'legendagem_files')); var arr=[]; snap.forEach(function(d){arr.push({id:d.id,data:d.data()});}); return arr; },
+    list: async function(){ return window._fxModulo(['legendagem'])?await _lerEvs('legendagem_files','event_name'):[]; },
     get: async function(id){ var s=await getDoc(doc(db,'legendagem_files',id)); return s.exists()?s.data():null; },
     saveField: async function(id, partial){ await setDoc(doc(db,'legendagem_files',id),partial,{merge:true}); },
     remove: async function(id){ await deleteDoc(doc(db,'legendagem_files',id)); }
@@ -5203,20 +5287,35 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     setMeta: async function(fotoId, meta){ await setDoc(doc(db,'fotografia_fotos',fotoId),{meta:meta},{merge:true}); }
   };
 
+  // e-mails do cinema ficam em cinemas_reservado (mesmo id): só quem tem o módulo Cinemas
+  var _CIN_RES = ['kdm_email', 'mgmt_email'], _cinRes = {};
+  function _cinSepara(f) {
+    var s = { pub: {}, res: {} };
+    Object.keys(f).forEach(function(k) { (_CIN_RES.indexOf(k) >= 0 ? s.res : s.pub)[k] = f[k]; });
+    return s;
+  }
   // API cinemas — escrita de campos cert_*
   window._olgaCinemas = {
     saveCert: async function(docId, certData) {
       await setDoc(doc(db, 'cinemas', docId), certData, {merge:true});
     },
     saveSala: async function(docId, fields) {
-      await setDoc(doc(db, 'cinemas', docId), fields, {merge:true});
+      var s = _cinSepara(fields), b = writeBatch(db);
+      if (Object.keys(s.pub).length) b.set(doc(db, 'cinemas', docId), s.pub, {merge:true});
+      if (Object.keys(s.res).length) b.set(doc(db, 'cinemas_reservado', docId), s.res, {merge:true});
+      await b.commit();
     },
     createSala: async function(fields) {
-      var ref = await addDoc(collection(db, 'cinemas'), fields);
+      var s = _cinSepara(fields), b = writeBatch(db), ref = doc(collection(db, 'cinemas'));
+      b.set(ref, s.pub);
+      if (Object.keys(s.res).length) b.set(doc(db, 'cinemas_reservado', ref.id), s.res);
+      await b.commit();
       return ref.id;
     },
     removeSala: async function(docId) {
-      await deleteDoc(doc(db, 'cinemas', docId));
+      var b = writeBatch(db);
+      b.delete(doc(db, 'cinemas_reservado', docId)); b.delete(doc(db, 'cinemas', docId));
+      await b.commit();
     },
     // Arquivo de certificado para envio (zip/pem/xml) — blob em coleção separada (cinema_files),
     // buscado só sob demanda (download). O nome fica no doc da sala (cert_file_name) para a UI.
@@ -5229,7 +5328,8 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   // meta em copia_files ({copia_id}__{ts}) e o conteúdo base64 em pedaços em copia_files_data ({id}__{i})
   window._olgaCopiaFiles = {
     list: async function(copiaId) {
-      var s = await getDocs(query(collection(db, 'copia_files'), where('copia_id', '==', copiaId)));
+      var cp = _copiaPorId(copiaId); if (!cp || !cp.evento) return [];
+      var s = await getDocs(query(collection(db, 'copia_files'), where('event_name', '==', cp.evento), where('copia_id', '==', copiaId)));
       var a = []; s.forEach(function(d){ a.push(Object.assign({ id: d.id }, d.data())); }); return a;
     },
     save: async function(meta, partes) {
@@ -5478,7 +5578,9 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   // API templates de exportação especial do Catálogo (coleção cat_export_templates)
   window._olgaCatExportTemplates = {
     list: async function(){
-      var snap=await getDocs(collection(db,'cat_export_templates'));
+      var evs=await _recepEventos(),col=collection(db,'cat_export_templates');
+      if(evs&&!evs.length)return [];
+      var snap=await getDocs(evs?query(col,where('eventos','array-contains-any',evs.slice(0,30))):col);
       var arr=[];snap.forEach(function(d){arr.push({id:d.id,data:d.data()});});
       return arr.sort(function(a,b){return((a.data&&a.data.name)||'').localeCompare((b.data&&b.data.name)||'','pt-BR');});
     },
@@ -5513,10 +5615,19 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     }
   };
 
-  // API resultados de teste de KDM (documento único: kdm_results/global)
+  // API resultados de teste de KDM: kdm_results/{evento} = {s: {sessão: JSON do resultado}}
   window._olgaKDMResults = {
-    save: async function(results) {
-      try { await setDoc(doc(db, 'kdm_results', 'global'), {r: JSON.stringify(results)}); } catch(e) {}
+    load: async function() {
+      var evs = await _recepEventos(), m = {}, ds = [];
+      if (evs) (await Promise.all(evs.map(function(e){ return getDoc(doc(db, 'kdm_results', e)).catch(function(){ return null; }); }))).forEach(function(d){ if (d && d.exists()) ds.push(d.data()); });
+      else (await getDocs(collection(db, 'kdm_results'))).forEach(function(d){ ds.push(d.data()); });
+      ds.forEach(function(d){ Object.keys(d.s || {}).forEach(function(k){ try { m[k] = JSON.parse(d.s[k]); } catch(e) {} }); });
+      return m;
+    },
+    save: async function(ev, sessao, resultado) {
+      if (!ev) return;
+      var o = {s: {}}; o.s[sessao] = JSON.stringify(resultado);
+      try { await setDoc(doc(db, 'kdm_results', ev), o, {merge: true}); } catch(e) { console.warn('kdm_results:', e); }
     }
   };
 
@@ -5558,7 +5669,8 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   window._olgaCatalogo = {
     load: async function() {
       try {
-        var snap = await getDocs(collection(db, 'filmes'));
+        var _fe = await _recepEventos();
+        var snap = await getDocs(_fe ? query(collection(db, 'filmes'), where('evento', 'in', _fe.length ? _fe : ['_nenhum'])) : collection(db, 'filmes'));
         var map = {};
         snap.forEach(function(d) {
           var r = d.data();
@@ -5596,7 +5708,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
             retirada:(r.retirada&&typeof r.retirada==='object')?r.retirada:null, hist_situacao:Array.isArray(r.hist_situacao)?r.hist_situacao:[],
             evento:fss(r.evento),
             responsaveis:fsa(r.responsaveis),
-            avaliacoes:(r.avaliacoes&&typeof r.avaliacoes==='object')?r.avaliacoes:{},
+            avaliacoes:window._avalDe(cod),
             crew:r.crew?{
               cinematography:fsa(r.crew.cinematography), screenplay:fsa(r.crew.screenplay),
               editing:fsa(r.crew.editing), sound:fsa(r.crew.sound),
@@ -5611,23 +5723,33 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
             imagens_up:_catImgUpParse(r.imagens_up)
           };
         });
-        return map;
+        return _filmResAplica(map);
       } catch(e){console.warn('catalogo load:',e);return{};}
     },
     save: async function(codigo, data, originalData) {
       // Com originalData: PATCH com updateMask só dos campos alterados — o servidor
       // preserva campos concorrentes/desconhecidos. Sem originalData: escrita completa (criação/importação).
-      var maskKeys = null;
+      // Os campos _FILME_RES vão para filmes_reservado; as avaliações têm coleção própria.
+      var maskKeys = null, res = {};
       var _av = _avFilmePrep(codigo, data, originalData);
       if (originalData) {
         var diff = {};
         Object.keys(data).forEach(function(k) {
-          if (JSON.stringify(data[k]) !== JSON.stringify(originalData[k])) diff[k] = data[k];
+          if (k !== 'avaliacoes' && JSON.stringify(data[k]) !== JSON.stringify(originalData[k])) diff[k] = data[k];
         });
         if (!Object.keys(diff).length) return;
-        maskKeys = Object.keys(diff);
+        _FILME_RES.forEach(function(k){ if (k in diff) res[k] = diff[k]; });
+        maskKeys = Object.keys(diff).filter(function(k){ return _FILME_RES.indexOf(k) < 0; });
+        if (diff.evento !== undefined && _filmRes[codigo]) res.evento = diff.evento;
         data = Object.assign({}, originalData, diff);
-      }
+      } else _FILME_RES.forEach(function(k){ if (data[k] || _filmRes[codigo]) res[k] = data[k]; });
+      var _gravaRes = async function() {
+        if (!window._fxVe.filme() || !Object.keys(res).length) return;
+        var o = { evento: String(data.evento || '') };
+        _FILME_RES.forEach(function(k){ if (k in res) { var v = Array.isArray(res[k]) ? res[k][0] : res[k]; o[k] = String(v || ''); } });
+        await setDoc(doc(db, 'filmes_reservado', codigo), o, { merge: true });
+      };
+      if (maskKeys && !maskKeys.length) { await _gravaRes(); return; }
       function fsStr(v){if(Array.isArray(v))v=v[0]||'';return{stringValue:v||''};}
       function fsInt(v){return{integerValue:String(parseInt(v)||0)};}
       function fsArr(a){var arr=Array.isArray(a)?a:(a&&typeof a==='string'?a.split(',').map(function(s){return s.trim();}).filter(Boolean):[]);return{arrayValue:{values:arr.map(function(x){return fsStr(String(x));})}};}
@@ -5643,10 +5765,8 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
         synopsis:fsStr(data.synopsis),synopsis_en:fsStr(data.synopsis_en||''),
         film_type:fsStr(data.film_type),
         content_rating:fsStr(data.content_rating),original_language:fsStr(data.original_language),
-        screener:fsStr(data.screener),trailer:fsStr(data.trailer||''),selecao:fsStr(data.selecao),
-        contact_email:fsStr(data.contact_email),website:fsStr(data.website||''),
-        copy_arrival_forecast:fsStr(data.copy_arrival_forecast),
-        copy_notes:fsStr(data.copy_notes),year:data.year?fsInt(data.year):fsStr(''),
+        trailer:fsStr(data.trailer||''),selecao:fsStr(data.selecao),website:fsStr(data.website||''),
+        copy_arrival_forecast:fsStr(data.copy_arrival_forecast),year:data.year?fsInt(data.year):fsStr(''),
         director:fsArr(data.director),
         countries:fsArr(data.countries),genre:fsArr(data.genre),
         production_company:fsArr(data.production_company),distribution_company:fsArr(data.distribution_company),
@@ -5678,15 +5798,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
         poster:fsStr(data.poster||''),foto_principal:fsStr(data.foto_principal||''),foto_principal_legenda:fsStr(data.foto_principal_legenda||''),
         fotos:{arrayValue:{values:_catFotosParse(data.fotos).map(function(f){return{mapValue:{fields:{url:{stringValue:f.url},legenda:{stringValue:f.legenda}}}};})}},
         // arquivos enviados ao Storage (JSON): {id:{med,thumb,orig,base,ext,nome,bytes,w,h,em,por}}
-        imagens_up:fsStr(JSON.stringify(data.imagens_up||{})),
-        avaliacoes:(function(){
-          var av=data.avaliacoes||{};var fs={};
-          Object.keys(av).forEach(function(em){
-            var v=av[em]||{};
-            fs[em]={mapValue:{fields:{nota:{integerValue:String(parseInt(v.nota)||0)},obs:{stringValue:String(v.obs||'')},ts:{stringValue:String(v.ts||'')}}}};
-          });
-          return{mapValue:{fields:fs}};
-        })()
+        imagens_up:fsStr(JSON.stringify(data.imagens_up||{}))
       };
       var token = await auth.currentUser.getIdToken();
       var _fsBase=(location.hostname==='localhost'||location.hostname==='127.0.0.1')?'http://127.0.0.1:8080/v1/projects/olga-suite/databases/(default)/documents':'https://firestore.googleapis.com/v1/projects/olga-suite/databases/(default)/documents';
@@ -5694,6 +5806,8 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       if(maskKeys)url+='?'+maskKeys.map(function(k){return 'updateMask.fieldPaths='+encodeURIComponent(k);}).join('&');
       var resp=await fetch(url,{method:'PATCH',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({fields:fields})});
       if(!resp.ok)throw new Error(await resp.text());
+      await _gravaRes();
+      if(String(data.selecao||'').trim())await _avalAbrir(codigo,true);
       if(_av)_av();
     },
     remove: async function(codigo) {
@@ -5702,6 +5816,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       var url=_fsBase+'/filmes/'+encodeURIComponent(codigo);
       var resp=await fetch(url,{method:'DELETE',headers:{'Authorization':'Bearer '+token}});
       if(!resp.ok&&resp.status!==404)throw new Error(await resp.text());
+      await deleteDoc(doc(db,'filmes_reservado',codigo)).catch(function(e){console.warn('filmes_reservado:',e);});
     }
   };
 
@@ -5714,10 +5829,9 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
         return window.triagemFilmesMap;
       }
       try {
-        var snap = await getDocs(collection(db, 'triagem'));
         var map = {};
-        snap.forEach(function(d) {
-          var r = d.data();
+        (await _lerEvs('triagem','evento')).forEach(function(d) {
+          var r = d.data;
           var cod = r['festival_code'] || d.id; if (!cod) return;
           function fss(v){return(v===null||v===undefined)?'':(typeof v==='string'?v.trim():String(v));}
           function fsa(v){if(!v)return[];if(Array.isArray(v))return v.map(fss);return[];}
@@ -5770,7 +5884,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
             importado_catalogo:!!(r.importado_catalogo),
             importado_em:fss(r.importado_em),
             responsaveis:fsa(r.responsaveis),
-            avaliacoes:(r.avaliacoes&&typeof r.avaliacoes==='object')?r.avaliacoes:{},
+            avaliacoes:window._avalDe(cod),
             avaliadores:Array.isArray(r.avaliadores)?r.avaliadores.map(function(e){return String(e||'').trim();}).filter(Boolean):[]
           };
         });
@@ -5784,7 +5898,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       if (originalData) {
         var diff = {};
         Object.keys(data).forEach(function(k) {
-          if (JSON.stringify(data[k]) !== JSON.stringify(originalData[k])) diff[k] = data[k];
+          if (k !== 'avaliacoes' && JSON.stringify(data[k]) !== JSON.stringify(originalData[k])) diff[k] = data[k];
         });
         if (!Object.keys(diff).length) return;
         maskKeys = Object.keys(diff);
@@ -5835,14 +5949,6 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
         import_source:fsStr(data.import_source||''),
         importado_catalogo:fsBool(data.importado_catalogo),
         importado_em:fsStr(data.importado_em||''),
-        avaliacoes:(function(){
-          var av=data.avaliacoes||{};var fs={};
-          Object.keys(av).forEach(function(em){
-            var v=av[em]||{};
-            fs[em]={mapValue:{fields:{nota:{integerValue:String(parseInt(v.nota)||0)},obs:{stringValue:String(v.obs||'')},ts:{stringValue:String(v.ts||'')}}}};
-          });
-          return{mapValue:{fields:fs}};
-        })(),
         avaliadores:fsArr(data.avaliadores||[]),
         responsaveis:fsArr(data.responsaveis||[])
       };
@@ -5852,6 +5958,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       if(maskKeys)url+='?'+maskKeys.map(function(k){return 'updateMask.fieldPaths='+encodeURIComponent(k);}).join('&');
       var resp=await fetch(url,{method:'PATCH',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({fields:fields})});
       if(!resp.ok)throw new Error(await resp.text());
+      await _avalAbrir(codigo,!!(String(data.selecao||'').trim()||((catalogoFilmesMap||{})[codigo]||{}).selecao));
     },
     remove: async function(codigo) {
       var token = await auth.currentUser.getIdToken();
@@ -5859,29 +5966,22 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       var url=_fsBase+'/triagem/'+encodeURIComponent(codigo);
       var resp=await fetch(url,{method:'DELETE',headers:{'Authorization':'Bearer '+token}});
       if(!resp.ok&&resp.status!==404)throw new Error(await resp.text());
+      // as avaliações vão junto, a não ser que o filme já esteja nos Selecionados (a ficha de lá as mostra)
+      if(!(catalogoFilmesMap||{})[codigo]){
+        var _ai=Object.keys(_avalDocs).filter(function(x){return _avalDocs[x].codigo===codigo;});
+        if(_ai.length){var _ab=writeBatch(db);_ai.forEach(function(x){_ab.delete(doc(db,'avaliacoes',x));});await _ab.commit().catch(function(er){console.warn('avaliacoes:',er);});}
+      }
     }
   };
 
-  // API de avaliações da triagem: cada usuário escreve só a própria entrada em
-  // avaliacoes.<email> via merge — não exige permissão de editor.
-  // Também replica no doc do catálogo (filmes/{codigo}) se ele existir, pra que a ficha
-  // do filme no Catálogo mostre as notas atualizadas sem precisar reimportar.
+  // Avaliação da Curadoria: cada pessoa grava só a própria (firestore.rules: avaliacoes)
   window._olgaTriagemAvaliacao = {
     save: async function(codigo, email, nota, obs){
       if(!codigo||!email)throw new Error('Código e e-mail são obrigatórios.');
-      var payload={};payload[email]={nota:parseInt(nota)||0,obs:String(obs||''),ts:new Date().toISOString()};
-      await setDoc(doc(db,'triagem',codigo),{avaliacoes:payload},{merge:true});
-      try{
-        var snap=await getDoc(doc(db,'filmes',codigo));
-        if(snap.exists())await setDoc(doc(db,'filmes',codigo),{avaliacoes:payload},{merge:true});
-      }catch(e){console.warn('avaliacao→catalogo:',e);}
+      var f=(triagemFilmesMap||{})[codigo]||{};email=email.toLowerCase();
+      await setDoc(doc(db,'avaliacoes',codigo+'__'+email),{codigo:codigo,evento:f.evento||'',email:email,
+        nota:parseInt(nota)||0,obs:String(obs||''),ts:new Date().toISOString(),aberta:!!(f.selecao||'').trim()});
     }
-  };
-  // Fallback usado pela ficha do Catálogo pra puxar avaliacoes direto do doc da triagem
-  // (caso o filme tenha sido importado antes do sync automático)
-  window._olgaTriagemAvaliacaoFetch = async function(codigo){
-    try{var s=await getDoc(doc(db,'triagem',codigo));if(!s.exists())return null;var r=s.data()||{};return{avaliacoes:(r.avaliacoes&&typeof r.avaliacoes==='object')?r.avaliacoes:{}};}
-    catch(e){return null;}
   };
 
   // _olgaUser: perfil do usuário logado
@@ -6269,6 +6369,9 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     _step('filmes (selecionados)',filmesN);
     var copiasN=await _delByField('copias','event_name');_step('cópias',copiasN);
     var triagemN=await _delByField('triagem','evento');_step('triagem',triagemN);
+    await _delByField('filmes_reservado','evento');await _delByField('avaliacoes','evento');
+    for(var sp=0;sp<_SESS_PARTES.length;sp++)await _delByField(_SESS_PARTES[sp].c,'event_name');
+    await deleteDoc(doc(db,'kdm_results',evId));await deleteDoc(doc(db,'fotografia_equipe',evId));
     var sessoesN=await _delByField('sessoes','event_name');_step('sessões',sessoesN);
     var programsN=await _delByField('programs','event_id');_step('mostras',programsN);
     var subprogramsN=await _delByField('subprograms','event_id');_step('submostras',subprogramsN);
@@ -6456,7 +6559,9 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       Object.keys(vers).forEach(function(k){ vers[k].sort(function(a,b){ return a.codigo.localeCompare(b.codigo,undefined,{numeric:true}); }); });
       filmesMap = map; filmesArr = arr; copiaVersoes = vers; copiaVersaoMap = vmap;
     }
+    var _ultSess = null;
     function parseSessoesSnap(snap) {
+      _ultSess = snap;
       var arr = [], map = {}, brev = {};
       snap.forEach(function(doc) {
         var r = doc.data();
@@ -6495,8 +6600,8 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
           dia: _fmtDate(dateVal), hora: timeVal ? timeVal.slice(0,5) : '—',
           filmes: codes, date: _parseDate(dateVal),
           time: _parseTime(timeVal), evento: evento,
-          vinhetas: vin2, convidados: fs(r['guests']),
-          apresentacao: fs(r['has_introduction']), publico: fs(r['total_audience']), renda: fs(r['total_revenue']),
+          vinhetas: vin2, convidados: _sessCampo(0, doc.id, r),
+          apresentacao: fs(r['has_introduction']), publico: _sessCampo(1, doc.id, r), renda: _sessCampo(2, doc.id, r),
           ingressos: fs(r['reserved_tickets']), leg_eletronica: fs(r['has_electronic_subtitles']),
           acessibilidades: fs(r['available_accessibility']), acess_vivo: fs(r['live_accessibility']), col_ag: fs(r['has_debate']), para_convidados: fs(r['for_guests']),
           name: fs(r['name']), program_id: fs(r['program_id']), _docId: doc.id,
@@ -6546,7 +6651,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
           tms: fs(r['tms_system']), storage_gb: fs(r['storage_gb']),
           evento: eventoRaw, estado: fs(r['state']),
           endereco: fs(r['address']), telefone: fs(r['complex_phone']),
-          email_kdm: fs(r['kdm_email']), email_ger: fs(r['mgmt_email']),
+          email_kdm: fs((_cinRes[doc.id] || r)['kdm_email']), email_ger: fs((_cinRes[doc.id] || r)['mgmt_email']),
           tela_h: fs(r['screen_height']), tela_w: fs(r['screen_width']),
           cert_subject: fs(r['cert_subject']), cert_issuer: fs(r['cert_issuer']),
           cert_serial_hex: fs(r['cert_serial_hex']), cert_serial_dec: fs(r['cert_serial_dec']),
@@ -6618,7 +6723,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
             retirada:(r.retirada&&typeof r.retirada==='object')?r.retirada:null, hist_situacao:Array.isArray(r.hist_situacao)?r.hist_situacao:[],
           evento:fss(r.evento),
           responsaveis:fsa(r.responsaveis),
-          avaliacoes:(r.avaliacoes&&typeof r.avaliacoes==='object')?r.avaliacoes:{},
+          avaliacoes:window._avalDe(cod),
           crew:r.crew?{
             cinematography:fsa(r.crew.cinematography), screenplay:fsa(r.crew.screenplay),
             editing:fsa(r.crew.editing), sound:fsa(r.crew.sound),
@@ -6633,7 +6738,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
           imagens_up:_catImgUpParse(r.imagens_up)
         };
       });
-      catalogoFilmesMap = map;
+      catalogoFilmesMap = _filmResAplica(map);
       if (typeof buildBuscaFilterPanel === 'function') buildBuscaFilterPanel();
     }
     function parseTriagemSnap(snap){
@@ -6683,7 +6788,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
           import_source:fss(r.import_source),
           importado_catalogo:!!(r.importado_catalogo),
           importado_em:fss(r.importado_em),
-          avaliacoes:(r.avaliacoes&&typeof r.avaliacoes==='object')?r.avaliacoes:{},
+          avaliacoes:window._avalDe(cod),
           avaliadores:Array.isArray(r.avaliadores)?r.avaliadores.map(fss).filter(Boolean):[]
         };
       });
@@ -6737,26 +6842,32 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       if (corChanged && initialApplied && typeof _olgaRerenderActive === 'function') _olgaRerenderActive();
     }
 
-    // Coleções estáticas: kdm_results + _registry (uma leitura, sem listener)
+    // Coleções estáticas: kdm_results + _registry (uma leitura, sem listener). _registry = códigos já usados, só para quem cria
     try {
+      var podeCriar = ['programacao','catalogo','busca'].some(function(m){ return window._olgaCanEdit(m)||(window._olgaUser&&window._olgaUser.edita_algum||[]).indexOf(m)>=0; });
       var kdmAndReg = await Promise.all([
-        getDoc(doc(db, 'kdm_results', 'global')).catch(function(){return null;}),
-        getDocs(collection(db, '_registry')).catch(function(){return{forEach:function(){}};})
+        window._olgaKDMResults.load().catch(function(){return {};}),
+        podeCriar ? getDocs(collection(db, '_registry')).catch(function(){return [];}) : []
       ]);
-      var kdmDoc = kdmAndReg[0], registrySnap = kdmAndReg[1];
-      registrySnap.forEach(function(d){_usedIds[d.id]=Object.assign(_usedIds[d.id]||{},d.data().used||{});});
-      try {
-        var fbRes = (kdmDoc && kdmDoc.exists()) ? (function(){try{var d=kdmDoc.data();return d.r?JSON.parse(d.r):{};} catch(ex){return {};}}()) : {};
-        Object.assign(window._kdmResults, fbRes);
-        try { localStorage.setItem('olga-kdm-results', JSON.stringify(window._kdmResults)); } catch(e2) {}
-        var localOnly=Object.keys(window._kdmResults).some(function(k){return !fbRes[k];});
-        if(localOnly && window._olgaKDMResults) window._olgaKDMResults.save(window._kdmResults).catch(function(){});
-      } catch(e) {}
+      kdmAndReg[1].forEach(function(d){_usedIds[d.id]=Object.assign(_usedIds[d.id]||{},d.data().used||{});});
+      Object.assign(window._kdmResults, kdmAndReg[0]);
     } catch(e) { console.warn('static load:', e); }
 
     // Subscriptions onSnapshot — real-time push para 8 coleções voláteis
     var pendingFirst = new Set(['copias','sessoes','cinemas','vinhetas','filmes','programs','subprograms','eventos']);
     var initialApplied = false;
+    // partes reservadas das sessões que esta pessoa vê: a tela só abre com elas
+    var _evsLer = _evFilter;
+    try { _evsLer = await _recepEventos(); } catch(e) { console.warn('eventos:', e); }
+    var _spVe = _SESS_PARTES.filter(function(p){ return window._fxVe[p.ve](); }), _spFalta = new Set(_spVe.map(function(p){ return p.c; }));
+    if (_spFalta.size) pendingFirst.add('sessoes_partes');
+    function _spChegou(c) {
+      _spFalta.delete(c);
+      if (_spFalta.size) return;
+      if (_ultSess) { try { parseSessoesSnap(_ultSess); } catch(e) { console.warn('parse sessoes:', e); } }
+      if (pendingFirst.has('sessoes_partes')) { pendingFirst.delete('sessoes_partes'); _olgaFinalizeInitial(); }
+      else if (initialApplied) _olgaRerenderSoon();
+    }
     var snapLabel = 'Firestore · ' + (new Date()).toLocaleDateString('pt-BR') + ' ' + (new Date()).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
     function _olgaFinalizeInitial() {
       if (initialApplied || pendingFirst.size > 0) return;
@@ -6834,11 +6945,38 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       var unsubs = [];
       unsubs.push(onSnapshot(_evFilter ? query(collection(db,'copias'),   where('event_name','in',_evFilter)) : collection(db,'copias'),   _onSnap('copias',      parseCopiasSnap),      _onSnapErr('copias')));
       unsubs.push(onSnapshot(_evFilter ? query(collection(db,'sessoes'),  where('event_name','in',_evFilter)) : collection(db,'sessoes'),  _onSnap('sessoes',     parseSessoesSnap),     _onSnapErr('sessoes')));
+      _spVe.forEach(function(p){
+        unsubs.push(_ouvirEvs(p.c, 'event_name', _evsLer, function(snap){
+          var m = {}; snap.forEach(function(d){ var v = d.data()[p.k]; if (v !== undefined) m[d.id] = v; });
+          _sessP[p.c] = m;
+          if (p.k === 'guests' && initialApplied && snap.metadata.hasPendingWrites && window._agendaAuto) {
+            var ags = new Set(); snap.docChanges().forEach(function(ch){ var e = ch.doc.data().event_name; if (e) ags.add(e); }); if (ags.size) window._agendaAuto(ags);
+          }
+          _spChegou(p.c);
+        }, function(e){ console.warn('snapshot ' + p.c + ':', e); _spChegou(p.c); }));
+      });
+      if (window._fxModulo(['cinemas'])) unsubs.push(onSnapshot(collection(db,'cinemas_reservado'), function(snap){
+        _cinRes = {}; snap.forEach(function(d){ _cinRes[d.id] = d.data(); });
+        (cinemasArr || []).forEach(function(c){ var r = _cinRes[c.docId]; if (r) { c.email_kdm = fs(r.kdm_email); c.email_ger = fs(r.mgmt_email); } });
+        if (initialApplied) _olgaRerenderSoon();
+      }, function(e){ console.warn('snapshot cinemas_reservado:', e); }));
+      if (window._fxVe.filme()) unsubs.push(_ouvirEvs('filmes_reservado', 'evento', _evsLer, function(snap){
+        var antes = _filmRes; _filmRes = {}; snap.forEach(function(d){ _filmRes[d.id] = d.data(); });
+        Object.keys(antes).forEach(function(c){ var f = catalogoFilmesMap && catalogoFilmesMap[c]; if (f && !_filmRes[c]) _FILME_RES.forEach(function(k){ f[k] = ''; }); });
+        _filmResAplica(catalogoFilmesMap || {});
+        if (initialApplied) _olgaRerenderSoon();
+      }, function(e){ console.warn('snapshot filmes_reservado:', e); }));
+      if (window._fxModulo(['triagem','catalogo'])) {
+        // quem não vê a avaliação dos outros recebe a própria e as dos filmes já decididos
+        var _avSo = !_fxChefe() && _fxR('triagem.ocultar_avaliacoes_outros');
+        unsubs.push(_ouvirEvs('avaliacoes', 'evento', _evsLer, function(snap){ _avalRecebe(snap); if (initialApplied) _olgaRerenderSoon(); },
+          function(e){ console.warn('snapshot avaliacoes:', e); }, _avSo ? [[where('email','==',window._olgaUser.email)], [where('aberta','==',true)]] : null));
+      }
       unsubs.push(onSnapshot(collection(db,'cinemas'),                                                                                       _onSnap('cinemas',     parseCinemasSnap),     _onSnapErr('cinemas')));
       unsubs.push(onSnapshot(_evFilter ? query(collection(db,'vinhetas'), where('event_name','in',_evFilter)) : collection(db,'vinhetas'), _onSnap('vinhetas',    parseVinhetasSnap),    _onSnapErr('vinhetas')));
       unsubs.push(onSnapshot(_evFilter ? query(collection(db,'filmes'),   where('evento','in',_evFilter))     : collection(db,'filmes'),   _onSnap('filmes',      parseFilmesSnap),      _onSnapErr('filmes')));
-      unsubs.push(onSnapshot(collection(db,'programs'),                                                                                     _onSnap('programs',    parseProgramsSnap),    _onSnapErr('programs')));
-      unsubs.push(onSnapshot(collection(db,'subprograms'),                                                                                  _onSnap('subprograms', parseSubprogramsSnap), _onSnapErr('subprograms')));
+      unsubs.push(onSnapshot(_evFilter ? query(collection(db,'programs'), where('event_id','in',_evFilter)) : collection(db,'programs'), _onSnap('programs',    parseProgramsSnap),    _onSnapErr('programs')));
+      unsubs.push(onSnapshot(_evFilter ? query(collection(db,'subprograms'), where('event_id','in',_evFilter)) : collection(db,'subprograms'), _onSnap('subprograms', parseSubprogramsSnap), _onSnapErr('subprograms')));
       // filtra por documentId(), não pelo campo 'nome' — a maioria dos docs de evento nunca
       // tem esse campo gravado (só nome_exibicao); o "nome" usado no resto do app cai no
       // fallback pro próprio id, e where('nome','in',...) nunca bate se o campo não existe.
@@ -6864,10 +7002,9 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       window._triagemActivateSnapshot = function(){
         if(window._triagemSnapActive)return;
         // só baixa a coleção para quem tem o módulo triagem no perfil
-        var _tu=window._olgaUser;
-        if(_tu&&_tu.modulos&&_tu.modulos.length&&_tu.modulos.indexOf('triagem')===-1)return;
+        if(!window._fxModulo(['triagem']))return;
         try{
-          var u=onSnapshot(collection(db,'triagem'),_onSnap('triagem',parseTriagemSnap),_onSnapErr('triagem'));
+          var u=_ouvirEvs('triagem','evento',_evsLer,_onSnap('triagem',parseTriagemSnap),_onSnapErr('triagem'));
           if(window._olgaSnapshotUnsubs)window._olgaSnapshotUnsubs.push(u);
           window._triagemSnapActive=true;
         }catch(e){console.warn('triagem snap:',e);}
@@ -6884,6 +7021,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       window._olgaSnapshotsUnsubAll = function(){
         (window._olgaSnapshotUnsubs||[]).forEach(function(u){ try{u();}catch(e){} });
         window._olgaSnapshotUnsubs = [];
+        _SESS_PARTES.forEach(function(p){ _sessP[p.c] = {}; }); _filmRes = {}; _cinRes = {};
         window._olgaSnapshotsActive = false;
         window._triagemSnapActive = false;
       };
@@ -6952,6 +7090,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
             eventos_fora: _g.fora || [],
             grupos:     _grupos,
             grupo:      _g.chave,
+            edita_algum: Array.isArray(d.edita_algum) ? d.edita_algum : [],
             admin_eventos: (d.role !== 'admin' && d.admin_eventos && d.admin_eventos.length) ? d.admin_eventos : [],
             complexos:  (d.complexos  && d.complexos.length)  ? d.complexos  : null,
             restricoes: _g.p.restricoes,
@@ -7071,6 +7210,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       if (window._olgaSnapshotUnsubs) {
         window._olgaSnapshotUnsubs.forEach(function(u){ try{u();}catch(e){} });
         window._olgaSnapshotUnsubs = [];
+        _SESS_PARTES.forEach(function(p){ _sessP[p.c] = {}; }); _filmRes = {}; _cinRes = {};
         window._olgaSnapshotsActive = false;
       }
       loginScreen.style.display = 'flex';
@@ -7500,9 +7640,11 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   };
 
   window._olgaExportCollection = async function(colName) {
-    var snap = await getDocs(collection(db, colName));
-    var docs = [];
-    snap.forEach(function(d) { docs.push(Object.assign({ _id: d.id }, d.data())); });
+    var partes = { sessoes: _SESS_PARTES.map(function(p){ return p.c; }), filmes: ['filmes_reservado'], cinemas: ['cinemas_reservado'] }[colName] || [];
+    var ss = await Promise.all([colName].concat(partes).map(function(c){ return getDocs(collection(db, c)); }));
+    var docs = [], por = {};
+    ss[0].forEach(function(d) { docs.push(por[d.id] = Object.assign({ _id: d.id }, d.data())); });
+    ss.slice(1).forEach(function(s){ s.forEach(function(d){ if (por[d.id]) Object.assign(por[d.id], d.data()); }); });
     return docs;
   };
 </script>
@@ -17741,11 +17883,8 @@ function _sessUtcStr(s,cinema){
 
 var _kdmResults={};
 var _kdmPendingFilename='',_kdmPendingXml='';
-// Restore KDM results from previous session
-try{
-  var _kdmStored=localStorage.getItem('olga-kdm-results');
-  if(_kdmStored)_kdmResults=JSON.parse(_kdmStored);
-}catch(e){}
+// os resultados vêm do banco a cada entrada; a cópia antiga do navegador (que valia para qualquer conta) sai
+try{localStorage.removeItem('olga-kdm-results');}catch(e){}
 
 // Parser DER/X.509 (certificado de servidor) movido para a Cloud Function
 // `parseCert` (ver AUTORIA.md). O cliente só lê o arquivo e envia o PEM.
@@ -18138,8 +18277,7 @@ function _kdmRenderResult(sessaoNome,status,lines){
   }
   _kdmResults[sessaoNome]={status:status,timestamp:ts,lines:lines,filename:_kdmFn,files:_kdmFiles};
   _kdmPendingFilename='';_kdmPendingXml='';
-  try{localStorage.setItem('olga-kdm-results',JSON.stringify(_kdmResults));}catch(e){}
-  if(window._olgaKDMResults)window._olgaKDMResults.save(_kdmResults);
+  if(window._olgaKDMResults&&_kdmS)window._olgaKDMResults.save(_kdmS.evento,sessaoNome,_kdmResults[sessaoNome]);
   _prontRefresh();
   if(kdmStatusFilter&&typeof renderKDM==='function'){renderKDM();return;}
 
@@ -24047,7 +24185,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 19/12/2026 21:16';
+  var sysUpdate='última atualização do sistema · 19/12/2026 22:00';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -27975,9 +28113,16 @@ function _eqEvMontar(u,email){
   _eqPeRender();
 }
 var _equipeEditIdDaLista=false;
-window._eqEvEmail=function(){
-  var email=(document.getElementById('eq_email').value||'').trim().toLowerCase();
+// a lista do admin de evento só traz os eventos dele: quem tem cadastro em outros é buscado pelo e-mail
+async function _eqEvAcha(email){
   var u=_equipeUsers.find(function(x){return x.id===email;});
+  if(!u&&email.indexOf('@')>0){try{u=await window._olgaUsuarios.get(email);}catch(e){}if(u)_equipeUsers.push(u);}
+  return u;
+}
+window._eqEvEmail=async function(){
+  var email=(document.getElementById('eq_email').value||'').trim().toLowerCase();
+  var u=await _eqEvAcha(email);
+  if((document.getElementById('eq_email').value||'').trim().toLowerCase()!==email)return;
   _equipeEditId=u?u.id:null;
   _eqEvMontar(u||null,email);
 };
@@ -27987,7 +28132,7 @@ async function saveEquipeUserEv(){
   errEl.style.display='none';
   var email=(document.getElementById('eq_email').value||'').trim().toLowerCase();
   if(!email||email.indexOf('@')===-1)return fail('Email inválido.');
-  var u=_equipeUsers.find(function(x){return x.id===(_equipeEditId||email);});
+  var u=await _eqEvAcha(_equipeEditId||email);
   var d=u?u.data:{},meus=_eqMeusEventos();
   if(d.role==='admin')return fail('É administrador principal: não precisa de papel no evento.');
   _peCapturar();
@@ -30215,21 +30360,6 @@ function renderCatDetail(){
   _B.sess=html;html='';
   if(meta.cinemateca_raw&&!_catEditing)html+=_renderCinBlock(meta.cinemateca_raw);
   _B.cin=html;html='';
-  // Se o doc do catálogo não tem avaliacoes, tenta puxar do doc da triagem (filmes
-  // importados antes do sync automático ainda não têm o campo replicado)
-  if((!meta.avaliacoes||!Object.keys(meta.avaliacoes).length)&&!window._catAvFetched){
-    window._catAvFetched=true;
-    (async function(){
-      try{
-        var snap=await window._olgaTriagemAvaliacaoFetch&&window._olgaTriagemAvaliacaoFetch(_catCode);
-        if(snap&&snap.avaliacoes&&Object.keys(snap.avaliacoes).length){
-          meta.avaliacoes=snap.avaliacoes;
-          catalogoFilmesMap[_catCode]=meta;
-          window._catAvFetched=false;renderCatDetail();
-        }
-      }catch(e){}
-    })();
-  }
   // bloco Seleção: situação, forma de entrada e avaliações da Curadoria (09/12/2026)
   var _selBlock=(function(){
     var sit=''
@@ -36478,7 +36608,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 19/12/2026 21:16</span></div>
+<div id="page-footer"><span>última atualização · 19/12/2026 22:00</span></div>
 
 </div>
 
@@ -36901,7 +37031,7 @@ function _mobGetDias(filtroEvs,filtroSala){
 /* ── HOME ─────────────────────────────────────────────────────── */
 function _mobUpdateTabbar(){
   // fora das telas de Fotografia, desliga os listeners dela (custo de leituras)
-  if(typeof _fotoParar==='function'&&typeof _mobFotoNaTela==='function'&&!_mobFotoNaTela()&&(Object.keys(_fotoUnsubs).length||_fotoEquipeUnsub))_fotoParar();
+  if(typeof _fotoParar==='function'&&typeof _mobFotoNaTela==='function'&&!_mobFotoNaTela()&&Object.keys(_fotoUnsubs).length)_fotoParar();
   var root=(_mobStack[0]&&_mobStack[0].view)||'home';
   var active=root==='modulos'?'mobTabMods':'mobTabHome';
   ['mobTabHome','mobTabMods','mobTabWeb'].forEach(function(id){
@@ -41566,39 +41696,39 @@ function _fotoBaseDoc(s){var b=_fotoBaseDoc0(s);if(!s._cat)b.sessao=s.nome;retur
 function _fotoBaseDoc0(s){return{event_name:s.evento||'',atualizado_em:new Date().toISOString(),atualizado_por:(window._olgaUser&&window._olgaUser.email)||''};}
 function _fotoErro(e){return e&&e.code==='storage/unauthorized'?'o servidor recusou o arquivo (sem a autorização de Fotografia neste evento, ou arquivo grande demais)':e&&e.code==='permission-denied'?'sem permissão neste evento':(e&&e.message||String(e));}
 // ── lista de fotógrafos: quem tem o template Fotógrafo (papel padrão ou papel por evento) ──
-// Só admin e admin de evento leem /usuarios; eles regravam fotografia_equipe/lista (que todo membro lê)
-// a cada gravação em /usuarios e ao abrir o módulo. eventos null = todos os eventos.
-var _fotoEquipe=null,_fotoEquipeUnsub=null,_fotoEquipeT=null,_fotoEquipeFeito=false;
+// Só admin e admin de evento leem /usuarios; eles regravam fotografia_equipe/{evento} a cada gravação em
+// /usuarios e ao abrir o módulo. todos = fotógrafo de todos os eventos (o admin de evento não o enxerga na
+// lista dele, por isso só o mantém).
+var _fotoEquipe={},_fotoEquipeT=null,_fotoEquipeFeito=false;
 function _fotoEhFotografo(p){return !!(p&&p.role_template==='fotografo');}
-function _fotoFotografosEv(ev){return((_fotoEquipe&&_fotoEquipe.pessoas)||[]).filter(function(p){return !p.eventos||!ev||p.eventos.indexOf(ev)!==-1;});}
+function _fotoFotografosEv(ev){return(_fotoEquipe[ev]&&_fotoEquipe[ev].pessoas)||[];}
 window._fotoEquipeAtualizar=function(){
   var u=window._olgaUser;if(!u||!window._olgaFotoEquipe||!(u.role==='admin'||(u.admin_eventos||[]).length))return;
   clearTimeout(_fotoEquipeT);
   _fotoEquipeT=setTimeout(async function(){
     try{
-      var us=await window._olgaUsuarios.list(),pessoas=[];
-      us.forEach(function(x){
-        var d=x.data||{};if(d.ativo===false||d.role==='admin')return;
-        var evs=null,tem=false;
-        if(_fotoEhFotografo(d)){tem=true;evs=(d.eventos&&d.eventos.length)?d.eventos.filter(function(e){return e!=='_nenhum';}):null;}
-        var pe=d.por_evento||{},evPe=Object.keys(pe).filter(function(ev){return _fotoEhFotografo(pe[ev]);});
-        if(evPe.length){if(!tem){tem=true;evs=evPe;}else if(evs)evs=evs.concat(evPe.filter(function(e){return evs.indexOf(e)===-1;}));}
-        if(tem&&(!evs||evs.length))pessoas.push({email:x.id,nome:(d.name||x.id).trim(),eventos:evs});
-      });
-      pessoas.sort(function(a,b){return a.nome.localeCompare(b.nome,'pt-BR',{sensitivity:'base'});});
-      if(_fotoEquipe&&JSON.stringify(_fotoEquipe.pessoas||[])===JSON.stringify(pessoas))return;
-      await window._olgaFotoEquipe.save({pessoas:pessoas,atualizado_em:new Date().toISOString(),atualizado_por:u.email||''});
+      var adm=u.role==='admin',us=await window._olgaUsuarios.list();
+      var evs=adm?(window._adminEventosFullCache||[]).map(function(e){return e.id;}):u.admin_eventos;
+      for(var i=0;i<evs.length;i++){
+        var ev=evs[i],at=((await window._olgaFotoEquipe.get(ev))||{}).pessoas||[];
+        var pessoas=adm?[]:at.filter(function(p){return p.todos;});
+        us.forEach(function(x){
+          var d=x.data||{},pe=d.por_evento||{},todos=!(d.eventos&&d.eventos.length);if(d.ativo===false||d.role==='admin')return;
+          if(!(pe[ev]?_fotoEhFotografo(pe[ev]):(_fotoEhFotografo(d)&&(todos||d.eventos.indexOf(ev)!==-1))))return;
+          var p={email:x.id,nome:(d.name||x.id).trim()};if(todos&&!pe[ev])p.todos=true;
+          pessoas.push(p);
+        });
+        pessoas.sort(function(a,b){return a.nome.localeCompare(b.nome,'pt-BR',{sensitivity:'base'});});
+        var so=function(l){return JSON.stringify(l.map(function(p){return[p.email,p.nome,!!p.todos];}));};
+        if(so(at)!==so(pessoas))await window._olgaFotoEquipe.save(ev,{pessoas:pessoas,atualizado_em:new Date().toISOString(),atualizado_por:u.email||''});
+      }
     }catch(e){console.warn('lista de fotógrafos:',e);}
   },800);
 };
 // ── escuta (um listener por evento marcado; desligado ao sair do módulo) ──
 function _fotoSync(){
   if(!window._olgaFoto)return;
-  if(!_fotoEquipeUnsub&&window._olgaFotoEquipe)_fotoEquipeUnsub=window._olgaFotoEquipe.listen(function(d){
-    _fotoEquipe=d;
-    if(!_fotoEquipeFeito){_fotoEquipeFeito=true;window._fotoEquipeAtualizar();}   // admin confere a lista uma vez por carga
-    _fotoRefresh();
-  });
+  if(!_fotoEquipeFeito){_fotoEquipeFeito=true;window._fotoEquipeAtualizar();}   // admin confere a lista uma vez por carga
   var want={};_userEvSel.forEach(function(ev){want[ev]=1;});
   Object.keys(_fotoUnsubs).forEach(function(ev){
     if(want[ev])return;
@@ -41608,7 +41738,8 @@ function _fotoSync(){
   });
   Object.keys(want).forEach(function(ev){
     if(_fotoUnsubs[ev])return;
-    _fotoUnsubs[ev]=window._olgaFoto.listen(ev,function(m,err){
+    var unEq=_fotoSoPublico()?null:window._olgaFotoEquipe.listen(ev,function(d){_fotoEquipe[ev]=d;_fotoRefresh();});
+    var unFt=window._olgaFoto.listen(ev,function(m,err){
       if(err)_fotoErroEv[ev]=1;
       else{
         delete _fotoErroEv[ev];
@@ -41617,6 +41748,7 @@ function _fotoSync(){
       }
       _fotoRefresh();
     },_fotoSoPublico());
+    _fotoUnsubs[ev]=function(){unFt();if(unEq)unEq();};
   });
   _fotoUpSync();
 }
@@ -41627,7 +41759,6 @@ function _fotoRefresh(){
 }
 function _fotoParar(){
   Object.keys(_fotoUnsubs).forEach(function(ev){try{_fotoUnsubs[ev]();}catch(e){}});
-  if(_fotoEquipeUnsub){try{_fotoEquipeUnsub();}catch(e){}_fotoEquipeUnsub=null;}
   _fotoUnsubs={};_fotoDocs={};_fotoErroEv={};
   _fotoFechar();_fotoUpParar();
 }

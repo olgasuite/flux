@@ -482,6 +482,21 @@ html[data-sem-bandeiras] .olga-flags{display:none!important;}
 .dash-ev-inativo:hover,.dash-ev-inativo:focus-within{opacity:1;}
 .dash-ev-acoes{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:6px 12px 0;}
 .cartaz-ev-box{width:min(92vw,560px);}
+/* janela Relatórios (Dashboard › Eventos) */
+.dash-ev-acoes .print-btn{padding-left:8px!important;padding-right:8px!important;white-space:nowrap;}
+.rfin-box{width:min(94vw,680px);}
+.rfin-corpo{overflow:auto;padding:16px;display:flex;flex-direction:column;gap:14px;font-family:var(--sans);font-size:12px;line-height:1.5;color:var(--text);}
+.rfin-tipos{display:flex;gap:8px;}
+.rfin-rot{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);margin-bottom:6px;}
+.rfin-partes{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 14px;}
+.rfin-partes label{display:flex;align-items:center;gap:7px;cursor:pointer;}
+.rfin-partes input{accent-color:var(--accent);cursor:pointer;}
+.rfin-falta{border-top:1px solid var(--border);}
+.rfin-falta details{border-bottom:1px solid var(--border);padding:6px 0;}
+.rfin-falta summary{cursor:pointer;}
+.rfin-falta summary b{font-variant-numeric:tabular-nums;}
+.rfin-nomes{color:var(--text-muted);font-size:11px;padding:4px 0 2px 14px;max-height:130px;overflow:auto;}
+.rfin-aviso{color:var(--text-muted);font-size:11px;}
 .cartaz-ev-corpo{display:flex;gap:16px;padding:16px;align-items:flex-start;}
 .cartaz-ev-prev{width:140px;flex:0 0 140px;aspect-ratio:2/3;object-fit:cover;border:1px solid var(--border);background:var(--surface2);}
 .cartaz-ev-vazio{display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:10px;color:var(--text-muted);}
@@ -4957,6 +4972,19 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     remove: async function(id) {
       await deleteDoc(doc(db, 'eventos', id));
     }
+  };
+
+  // Relatórios do festival (20/12/2026): lê o evento inteiro uma vez, na hora de abrir a janela.
+  // Volta {coleção:{id:dados}} e, em _erros, o que o banco recusou.
+  window._rfinLer=async function(ev){
+    var O={_erros:[]},L=[['sessoes','event_name'],['sessoes_publico','event_name'],['sessoes_renda','event_name'],['sessoes_convidados','event_name'],['filmes','evento'],['copias','event_name'],['programs','event_id'],['shows','event_name'],['vinhetas','event_name'],['cinemas',''],['printtraffic','event_name'],['pt_sources','event_id'],['trafego_hds','event_id'],['operacao','event_id'],['guests','event_id'],['hotels','event_id'],['hotel_bookings','event_id'],['flights','event_id'],['transfers','event_id'],['prog_mudancas','event_id'],['fotografia','event_name'],['relatorios','event_name']];
+    await Promise.all(L.map(async function(x){
+      var m=O[x[0]]={};
+      try{var s=await getDocs(x[1]?query(collection(db,x[0]),where(x[1],'==',ev)):collection(db,x[0]));s.forEach(function(d){m[d.id]=d.data();});}
+      catch(e){console.warn('relatório',x[0],e&&e.message);O._erros.push(x[0]);}
+    }));
+    try{var k=await getDoc(doc(db,'kdm_results',ev));O.kdm_results=k.exists()?(k.data().s||{}):{};}catch(e){O.kdm_results={};O._erros.push('kdm_results');}
+    return O;
   };
 
   // ── Cada pessoa recebe do banco só o que a tela dela mostra (19/12/2026) ──────────
@@ -24290,7 +24318,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 20/12/2026 01:06';
+  var sysUpdate='última atualização do sistema · 20/12/2026 02:00';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -24320,6 +24348,357 @@ function selectDashStat(key,scope){
     dashStatSelected=(key!=null)?{key:key,scope:scope}:null;
   }
   renderDash();
+}
+
+// ═══ RELATÓRIOS DO FESTIVAL (20/12/2026) ═══
+// Dois relatórios por evento, abertos no card do bloco Eventos, só para administrador do sistema ou daquele evento:
+//   externo = patrocinador/edital (renda só se marcada); interno = equipe, com tudo.
+// Regras de conta: "Sessão para" Público e Convidados contam; Escolar em linha própria; Imprensa, Júri e Interna
+// ficam fora. Sessão sem borderô ou com público zero conta como sessão e não entra em média (asterisco).
+// Longa = 70 min ou mais; sessão sem longa vale como programa. Público da sessão conta para cada filme; renda é da sessão.
+// As escolhas (texto e partes desligadas) ficam em eventos.relatorio (JSON).
+var _rfinSt=null;
+var _RFIN_PARTES={
+  ext:[['publico','Público por dia, mostra e cinema'],['longas','Longas mais vistos'],['programas','Programas de curtas mais vistos'],['programacao','Países, gênero e duração'],['filmes','Lista de filmes']],
+  int:[['bilheteria','Bilheteria'],['horarios','Horários e ocupação'],['filmes','Filmes cheios e vazios'],['distribuidoras','Distribuidoras'],['vinhetas','Vinhetas'],['copias','Cópias e KDMs'],['operacao','HDs e cabine'],['convidados','Convidados'],['programacao','Programação'],['faltas','O que ficou sem preencher'],['todos','Todos os filmes']]
+};
+function _rfinPartes(h,off){(off||[]).forEach(function(k){h=h.split('[[p:'+k+']]').map(function(x,i){if(!i)return x;var f=x.indexOf('[[/p]]');return f<0?x:x.slice(f+6);}).join('');});return h.replace(/\[\[\/?p(:\w+)?\]\]/g,'');}
+function _rfinAbas(abas,off){return abas.filter(function(a){return(off||[]).indexOf(a[0])<0&&a[2].length>1;}).map(function(a){return[a[1],a[2]];});}
+// uniformiza o que varia de evento para evento (listas escritas como texto, título vazio, cor e nome do evento)
+function _rfinPreparar(O,id,d){
+  var lista=function(v){return(Array.isArray(v)?v:String(v||'').split(/\s*;\s*/)).map(function(x){return String(x||'').trim();}).filter(Boolean);};
+  Object.keys(O.filmes).forEach(function(c){var f=O.filmes[c];['director','countries','genre','distribution_company'].forEach(function(k){f[k]=lista(f[k]);});f.title_pt=f.title_pt||f.title||f.original_title||c;});
+  var ev=Object.assign({},d);ev.nome_exibicao=d.nome_exibicao||d.nome||id;
+  ev.cor={bg:/^#[0-9a-f]{6}$/i.test((d.cor&&d.cor.bg)||'')?d.cor.bg:'#3B5B7A'};
+  O.eventos={};O.eventos[id]=ev;return O;
+}
+function _rfinExterno(O,op){
+const EV=Object.values(O.eventos)[0],cor=EV.cor.bg;
+const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+const n=x=>Math.round(x).toLocaleString('pt-BR'),pc=x=>(x*100).toLocaleString('pt-BR',{maximumFractionDigits:0})+'%';
+const dia=d=>d.slice(8)+'/'+d.slice(5,7),SEM=['dom','seg','ter','qua','qui','sex','sáb'],sem=d=>SEM[new Date(d+'T12:00').getDay()];
+const cin={};Object.values(O.cinemas).forEach(c=>cin[c.venue_name]=c);
+const S0=Object.entries(O.sessoes).map(([id,s])=>({id,...s,para:({sim:'Convidados',imprensa:'Imprensa','júri':'Júri',escolar:'Escolar',interna:'Interna'})[String(s.for_guests||'').toLowerCase()]||'Público',pub:/^\d+$/.test(String(O.sessoes_publico[id]?.total_audience??''))?(+O.sessoes_publico[id].total_audience||null):null,ren:+(O.sessoes_renda?.[id]?.total_revenue||0)||0,lug:+(cin[s.venue_name]?.seat_count||0),cx:cin[s.venue_name]?.complex_name||s.venue_name,mostra:O.programs[s.program_id]?.name||''})).filter(s=>((s.films||[]).length||s.pub||s.para==='Escolar')&&s.activity_type!=='paralela'&&O.programs[s.program_id]?.tipo!=='paralela');
+// Público e Convidados contam; Escolar tem linha própria; Imprensa, Júri e Interna ficam fora
+const S=S0.filter(s=>['Público','Convidados'].includes(s.para)),ESC=S0.filter(s=>s.para==='Escolar');
+const F=Object.fromEntries(Object.entries(O.filmes).filter(([,f])=>f.selecao==='FEST'));
+const soma=a=>a.reduce((x,s)=>x+(s.pub||0),0),oc=a=>{const b=a.filter(s=>s.pub!==null&&s.lug);const l=b.reduce((x,s)=>x+s.lug,0);return l?soma(b)/l:null;};
+const grupo=(k,A=S)=>{const m={};A.forEach(s=>{const v=k(s);if(v)(m[v]=m[v]||[]).push(s);});return Object.entries(m).map(([nome,a])=>({nome,a,pub:soma(a),oc:oc(a),sess:a.length,filmes:new Set(a.flatMap(s=>s.films||[])).size}));};
+const total=soma(S),temP=total>0,renda=S.reduce((x,s)=>x+s.ren,0),mostras=grupo(s=>s.mostra).sort((a,b)=>b.pub-a.pub),cines=grupo(s=>s.cx).sort((a,b)=>b.pub-a.pub),dias=grupo(s=>s.date).sort((a,b)=>a.nome<b.nome?-1:1);
+const porFilme={};S.forEach(s=>(s.films||[]).forEach(c=>{if(F[c])(porFilme[c]=porFilme[c]||[]).push(s);}));
+const fl=Object.keys(porFilme).map(c=>({c,f:F[c],a:porFilme[c],pub:soma(porFilme[c])}));
+// longa = 70 min ou mais (sem duração, vale o tipo cadastrado). Sessão sem longa conta como programa: o mesmo conjunto de filmes soma numa linha só
+const min=f=>+(String(f?.runtime||'').match(/\d+/)||[0])[0],longa=f=>min(f)?min(f)>=70:f?.film_type==='longa',tit=f=>f.title_pt||f.title||f.original_title;
+const top=fl.filter(x=>longa(x.f)).sort((a,b)=>b.pub-a.pub).slice(0,10);top.forEach(x=>{x.nc=x.a.filter(s=>s.films.some(c=>c!==x.c&&F[c]&&!longa(F[c]))).length;x.com=[...new Set(x.a.flatMap(s=>s.films.filter(c=>c!==x.c&&F[c]&&!longa(F[c]))))].map(c=>tit(F[c]));});
+const pm={};S.forEach(s=>{const fs_=(s.films||[]).filter(c=>F[c]);if(!fs_.length||fs_.some(c=>longa(F[c])))return;const k=[...fs_].sort().join();(pm[k]=pm[k]||{fs:fs_,a:[]}).a.push(s);});
+const bonito=s=>s===s.toUpperCase()?s.toLowerCase().replace(/\p{L}+/gu,(w,i)=>/^(de|da|do|das|dos|e|em|por|para|com|a|o)$/.test(w)&&!/[:\-]\s*$/.test(s.slice(0,i))&&i?w:w[0].toUpperCase()+w.slice(1)):s;
+const progs=Object.values(pm).map(p=>({...p,nome:bonito(p.a.map(s=>s.name||O.shows[s.show_id]?.name).find(Boolean)||p.fs.map(c=>tit(F[c])).join(' + ')),pub:soma(p.a),min:p.fs.reduce((x,c)=>x+min(F[c]),0)})).sort((a,b)=>b.pub-a.pub),sessProg=progs.reduce((x,p)=>x+p.a.length,0);
+const temProg=progs.length>=3&&sessProg/S.length>=.1,topP=temProg?progs.slice(0,10):[],fotos=top.filter(x=>x.f.foto_principal).length>=top.length/2,num=['','','dois','três','quatro','cinco','seis','sete','oito','nove','dez'];
+const conta=(g)=>{const m={};fl.forEach(x=>[].concat(g(x.f)||[]).forEach(v=>{if(v)m[v]=(m[v]||0)+1;}));return Object.entries(m).sort((a,b)=>b[1]-a[1]);};
+const paises=conta(f=>f.countries),gen=conta(f=>f.genre),tipo=conta(f=>f.film_type),dirs=new Set(fl.flatMap(x=>x.f.director||[])).size;
+const nac=fl.filter(x=>(x.f.countries||[]).includes('Brasil')).length,semPub=S.filter(s=>s.pub===null).length,comPub=S.length-semPub,gratis=S.filter(s=>s.access_type==='gratuita').length;
+const AS='<span class="as">*</span>',inc=a=>!temP?'':a.some(s=>s.pub===null)&&a.some(s=>s.pub)?AS:a.some(s=>s.pub)?'':AS,notaAs='<p class="nota">* Inclui sessões sem público informado, que ficam fora da ocupação média.</p>';
+const barras=(L,fmt=n)=>{const mx=Math.max(...L.map(x=>x[1]));return `<table class="bar">${L.map(([k,v,ex])=>`<tr><th>${esc(k)}</th><td class="b"><i style="width:${Math.max(v/mx*100,.6)}%"></i></td><td class="v">${fmt(v)}</td>${ex===undefined?'':`<td class="ex">${ex}</td>`}</tr>`).join('')}</table>`;};
+const mxd=Math.max(...dias.map(d=>d.pub),1),pico=dias.find(d=>d.pub===mxd)||{nome:'2000-01-01',pub:0};
+const cols=`<div class="cols">${dias.map(d=>`<div><b>${n(d.pub)}</b><i style="height:${d.pub/mxd*(cines.length===1?36:46)}mm"></i><span>${dia(d.nome)}<br><em class="${[0,6].includes(new Date(d.nome+'T12:00').getDay())?'fs':''}">${sem(d.nome)}</em></span></div>`).join('')}</div>`;
+const capa=top.find(x=>(x.f.countries||[]).includes('Brasil')&&x.f.foto_principal)||top.find(x=>x.f.foto_principal)||null,capaImg=capa?.f.foto_principal||EV.cartaz||'';
+const ordem=mostras.map(m=>m.nome);const mDe=x=>{const m={};x.a.forEach(s=>{if(s.mostra)m[s.mostra]=(m[s.mostra]||0)+1;});return Object.entries(m).sort((a,b)=>b[1]-a[1])[0]?.[0]||'Outras sessões';};
+const porM={};fl.forEach(x=>(porM[mDe(x)]=porM[mDe(x)]||[]).push(x));
+const lista=[...ordem,'Outras sessões'].filter(m=>porM[m]).map(m=>`<tbody><tr class="m"><td colspan="7">${esc(m)} <span>${porM[m].length} filme${porM[m].length>1?'s':''}</span></td></tr>${porM[m].sort((a,b)=>(a.f.title_pt||a.f.title).localeCompare(b.f.title_pt||b.f.title,'pt')).map(x=>`<tr><td>${esc(x.f.title_pt||x.f.title)}</td><td>${esc((x.f.director||[]).join(', '))}</td><td>${esc((x.f.countries||[]).join(', '))}</td><td class="r">${esc(x.f.year||'')}</td><td class="r">${x.f.runtime?x.f.runtime+' min':''}</td><td class="r">${x.a.length}${inc(x.a)}</td><td class="r">${!temP?'':x.a.some(s=>s.pub)?n(x.pub):'–'}</td></tr>`).join('')}</tbody>`).join('');
+const MES=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'],mes=d=>MES[+d.slice(5,7)-1],I=EV.data_inicio||dias[0]?.nome||'',Z=EV.data_fim||dias.at(-1)?.nome||'';
+const per=!I||!Z?'':I===Z?`${+I.slice(8)} de ${mes(I)} de ${I.slice(0,4)}`:mes(I)===mes(Z)?`${+I.slice(8)} a ${+Z.slice(8)} de ${mes(Z)} de ${Z.slice(0,4)}`:`${+I.slice(8)} de ${mes(I)} a ${+Z.slice(8)} de ${mes(Z)} de ${Z.slice(0,4)}`;
+const locais=cines.length===1?grupo(s=>s.venue_name).sort((a,b)=>b.pub-a.pub):cines;
+const blocoLocais=`<div class="cab"><span>público</span><span>ocupação</span></div>${barras(locais.filter(c=>c.pub).map(c=>[c.nome,c.pub,c.oc===null?'':pc(c.oc)]))}${locais.some(c=>!c.pub)?`<p class="nota">Também receberam sessões, sem público informado: ${locais.filter(c=>!c.pub).map(c=>esc(c.nome.trim())).join(', ')}.</p>`:''}`;
+const rank=L=>`<table class="rk"><thead><tr><th></th><th></th><th class="r">sessões</th><th class="r">público</th></tr></thead>${L.map(([a,b,p,q],i)=>`<tr><td class="n">${i+1}</td><td><b>${esc(a)}</b><small>${esc(b)}</small></td><td class="r">${q}</td><td class="r"><strong>${n(p)}</strong></td></tr>`).join('')}</table>`;
+const faixa=Object.entries(fl.reduce((m,x)=>{const d=min(x.f),k=d?(d>=70?'Longa':d>15?'Média':'Curta'):({longa:'Longa',curta:'Curta'}[x.f.film_type]||'Média');m[k]=(m[k]||0)+1;return m;},{})).sort((a,b)=>b[1]-a[1]);
+const html=`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>${esc(EV.nome_exibicao)} · Relatório final</title><style>
+@page{size:A4;margin:18mm 17mm 18mm}@page{@bottom-right{content:counter(page);font:8pt Inter,'Segoe UI',sans-serif;color:#5d584f}@bottom-left{content:'${esc(EV.nome_exibicao)} · Relatório final';font:8pt Inter,'Segoe UI',sans-serif;color:#5d584f}}@page capa{margin:0;@bottom-right{content:none}@bottom-left{content:none}}
+*{box-sizing:border-box}body{margin:0;font:10pt/1.5 Inter,"Segoe UI",sans-serif;color:#1d1c1a;-webkit-print-color-adjust:exact}
+.capa{page:capa;height:297mm;display:flex;flex-direction:column;break-after:page;background:#17150f;color:#fff}
+.capa img{width:100%;height:168mm;object-fit:cover;display:block}.capa .t{padding:16mm 17mm 14mm;flex:1;display:flex;flex-direction:column}
+.capa h1{font-size:40pt;line-height:1.05;margin:0;letter-spacing:-.025em;font-weight:700}.capa p{margin:5mm 0 0;font-size:13pt;color:#d9d4c6}.capa small{margin-top:auto;color:#a9a392;font-size:8pt}
+section{break-before:page}section.j{break-before:auto;margin-top:10mm}.capa+section{break-before:auto}
+h2{font-size:21pt;line-height:1.15;letter-spacing:-.02em;margin:0 0 3mm;font-weight:700}h3{font-size:11.5pt;margin:8mm 0 3mm;font-weight:650;break-after:avoid}.lead{font-size:11.5pt;max-width:150mm;margin:0 0 6mm;color:#3d3a34}
+.vago{border:1px dashed #b9b3a5;color:#79736a;padding:5mm;margin:5mm 0 8mm;border-radius:2mm}
+.num{display:grid;grid-template-columns:repeat(3,1fr);gap:7mm 8mm;margin:7mm 0}.num div{border-top:2px solid ${cor};padding-top:2.5mm}.num b{display:block;font-size:27pt;line-height:1.1;letter-spacing:-.03em}.num span{color:#5d584f;font-size:9.5pt}.num .g{grid-column:span 3}.num .g b{font-size:60pt}
+.bar{border-collapse:collapse;width:100%}.bar th{font-weight:400;text-align:left;width:58mm;padding:1.1mm 3mm 1.1mm 0;line-height:1.25}.bar .b i{display:block;height:4mm;background:${cor};border-radius:0 1mm 1mm 0}.bar .v{text-align:right;width:17mm;font-variant-numeric:tabular-nums;font-weight:600}.bar .ex{text-align:right;width:20mm;color:#5d584f;font-variant-numeric:tabular-nums}.cab{display:flex;justify-content:flex-end;font-size:8pt;color:#5d584f;gap:0}.cab span{width:20mm;text-align:right}.cab span:first-child{width:17mm}
+.cols{display:flex;gap:2mm;align-items:flex-end;margin-top:3mm;break-inside:avoid}.cols div{flex:1;text-align:center;font-size:7.5pt}.cols b{display:block;font-variant-numeric:tabular-nums}.cols i{display:block;background:${cor};border-radius:1mm 1mm 0 0}.cols span{display:block;border-top:1px solid #bdb7aa;padding-top:1mm;line-height:1.3}.cols em{font-style:normal;color:#5d584f}.cols .fs{font-weight:700;color:#1d1c1a}
+.top{display:grid;grid-template-columns:1fr 1fr;gap:7mm 7mm}.top>div{display:flex;gap:4mm;break-inside:avoid}.top img,.top .sf{width:44mm;height:36mm;object-fit:cover;flex:none;background:#e9e5db}.top b{display:block;line-height:1.25}.top small{color:#5d584f;display:block;line-height:1.35}.top strong{font-size:12pt}
+.duas{display:grid;grid-template-columns:1fr 1fr;gap:10mm}.duas .bar th{width:30mm}
+.tab{border-collapse:collapse;width:100%;font-size:8.3pt;line-height:1.3}.tab td,.tab th{padding:1.1mm 2mm 1.1mm 0;border-bottom:1px solid #e4dfd3;vertical-align:top;text-align:left}.tab tr{break-inside:avoid}.tab .r{text-align:right;white-space:nowrap;padding-right:0;padding-left:2mm}.tab thead th{font-size:7.5pt;color:#5d584f;font-weight:600}.tab .m td{font-size:11pt;font-weight:700;padding-top:5mm;border-bottom:1.5px solid ${cor};break-after:avoid}.tab .m span{font-weight:400;font-size:8.5pt;color:#5d584f}
+.tab td:nth-child(1){width:29%;font-weight:600}.tab .m td{width:auto}.nota{font-size:8.5pt;color:#5d584f;margin-top:6mm}.nota li{margin-bottom:1.5mm}
+.rk{border-collapse:collapse;width:100%}.rk td{padding:2.6mm 3mm 2.6mm 0;border-bottom:1px solid #e4dfd3;vertical-align:top}.rk tr{break-inside:avoid}.rk .n{width:10mm;font-size:15pt;line-height:1.1;font-weight:700;color:#5d584f}.rk b{display:block;font-size:11pt;line-height:1.3}.rk small{color:#5d584f;font-size:8.5pt;line-height:1.35;display:block}.rk .r{text-align:right;width:19mm;padding-right:0;font-variant-numeric:tabular-nums}.rk th{font-size:8pt;font-weight:400;color:#5d584f}.rk strong{font-size:13pt;line-height:1.1}
+.as{position:absolute}.bar .ex{padding-right:2mm}.cab{padding-right:2mm}
+.apres{font-size:11.5pt;max-width:160mm;margin:3mm 0 8mm}.apres p{margin:0 0 3mm}
+@media screen{section{margin-top:14mm}.capa{margin:0 -17mm}body{padding:0 17mm 20mm}}
+</style><body>
+<div class="capa">${capaImg?`<img${capa?"":` style="height:140mm"`} src="${esc(capaImg)}">`:''}<div class="t"><h1>${esc(EV.nome_exibicao)}</h1><p>Relatório final${per?'<br>'+per:''}</p>${capa?`<small>Imagem: ${esc(capa.f.title_pt)}, de ${esc((capa.f.director||[]).join(', '))}</small>`:''}</div></div>
+<section><h2>O festival em números</h2>${op.texto?`<div class="apres">${op.texto.trim().split(/\n\s*\n/).map(p=>`<p>${esc(p.trim()).replace(/\n/g,'<br>')}</p>`).join('')}</div>`:''}
+<div class="num">${temP?`<div class="g"><b>${n(total)}</b><span>espectadores em ${dias.length} ${dias.length===1?'dia':'dias'}</span></div>`:''}
+${[[fl.length,'filmes exibidos'],[S.length,'sessões'],[cines.length>1?cines.length:0,'cinemas e espaços'],[paises.length,'países representados'],[nac,'filmes brasileiros, com coproduções'],[dirs,'diretoras e diretores'],[new Set(S.map(s=>s.venue_name)).size,'salas'],[mostras.length,'mostras'],[temProg?progs.length:0,'programas de curtas e médias'],[gratis,'sessões gratuitas'],[ESC.length,soma(ESC)?`sessões escolares, com ${n(soma(ESC))} espectadores, fora do total`:'sessões escolares, fora do total'],[op.renda&&renda?'R$ '+n(renda):0,'de renda bruta']].filter(x=>x[0]).map(([a,b])=>`<div><b>${typeof a==='number'?n(a):a}</b><span>${b}</span></div>`).join('')}</div></section>
+[[p:publico]]${!temP?'':`<section><h2>Público</h2><p class="lead">O dia mais cheio foi ${dia(pico.nome)} (${sem(pico.nome)}), com ${n(pico.pub)} espectadores. As salas tiveram ocupação média de ${pc(oc(S))}.</p><h3>Espectadores por dia</h3>${cols}
+<h3>Espectadores por mostra</h3><div class="cab"><span>público</span><span>sessões</span></div>${barras(mostras.map(m=>[m.nome,m.pub,n(m.sess)+inc(m.a)]))}${semPub&&temP?notaAs:''}${cines.length===1?`<div style="break-inside:avoid"><h3>Espectadores por sala, no ${esc(cines[0].nome)}</h3>${blocoLocais}</div>`:''}</section>`}
+${cines.length===1||!temP?'':`<section${locais.length<9?' class="j" style="break-inside:avoid"':''}><h2>Onde o público esteve</h2>${blocoLocais}</section>`}[[/p]]
+[[p:longas]]${top.length>2&&temP?`<section><h2>Os ${num[top.length]||top.length} longas mais vistos</h2><p class="lead">Juntos, reuniram ${n(soma([...new Set(top.flatMap(x=>x.a))]))} espectadores.</p>${fotos?`<div class="top">${top.map((x,i)=>`<div>${x.f.foto_principal?`<img src="${esc(x.f.foto_principal)}">`:'<span class="sf"></span>'}<div><b>${i+1}. ${esc(x.f.title_pt)}</b><small>${esc((x.f.director||[]).join(', '))}<br>${esc((x.f.countries||[]).join(', '))}</small><strong>${n(x.pub)}</strong> <small style="display:inline">em ${x.a.length} ${x.a.length>1?'sessões':'sessão'}</small></div></div>`).join('')}</div>`:rank(top.map(x=>[tit(x.f),[(x.f.director||[]).join(', '),(x.f.countries||[]).join(', ')].filter(Boolean).join(' · ')+(x.com.length?`. ${x.nc===x.a.length?'Exibido':x.nc===1?'Em uma das sessões, exibido':`Em ${x.nc} sessões, exibido`} com ${x.com.length>1?'os curtas':'o curta'} ${x.com.join(', ')}`:''),x.pub,x.a.length]))}</section>`:''}[[/p]]
+[[p:programas]]${topP.length&&temP?`<section><h2>Os ${num[topP.length]||topP.length} programas de curtas e médias mais vistos</h2><p class="lead">Cada programa é um conjunto de filmes exibidos na mesma sessão. Foram ${progs.length} programas em ${sessProg} sessões, com ${n(soma(progs.flatMap(p=>p.a)))} espectadores.</p>${rank(topP.map(p=>[p.nome,p.fs.length>1?p.fs.map(c=>tit(F[c])).join(' · '):[(F[p.fs[0]].director||[]).join(', '),min(F[p.fs[0]])+' min'].filter(Boolean).join(' · '),p.pub,p.a.length]))}</section>`:''}[[/p]]
+[[p:programacao]]<section><h2>A programação</h2><p class="lead">${n(fl.length)} filmes de ${paises.length} ${paises.length===1?'país':'países'}${mostras.length>1?`, em ${mostras.length} mostras`:''}. ${pc(fl.length?nac/fl.length:0)} têm produção brasileira.</p>
+${paises.length?`<h3>Países com mais filmes</h3>${barras(paises.slice(0,12))}`:''}<p class="nota">Uma coprodução conta para cada país.${paises.length>12?` Outros ${paises.length-12} países aparecem na lista de filmes.`:''}</p>
+<div class="duas"><div>${gen.length?`<h3>Gênero</h3>${barras(gen.slice(0,12))}`:''}</div><div><h3>Duração</h3>${barras(faixa)}</div></div></section>[[/p]]
+[[p:filmes]]<section><h2>Filmes exibidos</h2><table class="tab"><thead><tr><th>Filme</th><th>Direção</th><th>País</th><th class="r">Ano</th><th class="r">Duração</th><th class="r">Sessões</th><th class="r">${temP?'Público':''}</th></tr></thead>${lista}</table>${semPub&&temP?notaAs:''}</section>[[/p]]
+<section class="j" style="break-inside:avoid"><h2>Como os números foram calculados</h2><ul class="nota" style="font-size:10pt">${temP?`<li>O público soma ${n(comPub)} sessões com borderô lançado.${semPub?` Outras ${n(semPub)} sessões não têm público informado: não entram na soma nem nas médias.`:''}</li>`:''}<li>Sessões de imprensa, de júri e internas não entram nos números.${ESC.length?' As sessões escolares aparecem em separado.':''}</li>${temProg?'<li>Longa tem 70 minutos ou mais. As sessões sem nenhum longa contam como programa de curtas e médias, e as repetições do mesmo programa são somadas.</li>':''}${temP?`<li>Na lista de filmes, o público é o das sessões em que cada um foi exibido. Em sessão com mais de um filme, ele conta para todos, e por isso a soma dos filmes é maior que o público total.</li><li>A ocupação compara o público com os lugares da sala e considera só as sessões em que os dois dados existem.</li>`:''}<li>Uma coprodução conta para cada país participante.</li></ul></section>
+</body></html>`;
+
+const N=v=>v===null||v===undefined?'':v,P=v=>v===null||v===undefined?'':Math.round(v*1000)/1000,rn=a=>Math.round(a.reduce((q,s)=>q+s.ren,0)*100)/100,grL=(t,L)=>[[t,'Sessões','Público','Ocupação'].concat(op.renda?['Renda']:[])].concat(L.map(x=>[x.nome,x.a.length,x.pub,P(x.oc)].concat(op.renda?[rn(x.a)]:[])));
+const abas=[['','Resumo',[['Evento',EV.nome_exibicao],['Período',per],['Espectadores',total],['Sessões',S.length],['Sessões sem público informado',semPub],['Filmes',fl.length],['Países',paises.length],['Cinemas e espaços',cines.length],['Mostras',mostras.length],['Ocupação média',P(oc(S))],['Sessões escolares (fora do total)',ESC.length]].concat(op.renda?[['Renda bruta',rn(S)]]:[]).filter(r=>r[1]!==''&&r[1]!==0)],
+ ['publico','Por dia',temP?grL('Dia',dias):[]],['publico','Por mostra',temP?grL('Mostra',mostras):[]],['publico','Por cinema',temP?grL('Cinema',cines):[]],
+ ['programas','Programas',temProg?[['Programa','Filmes','Sessões','Público']].concat(progs.map(p=>[p.nome,p.fs.map(c=>tit(F[c])).join(' · '),p.a.length,p.pub])):[]],
+ ['filmes','Filmes',[['Código','Filme','Direção','País','Ano','Duração (min)','Mostra','Sessões','Público']].concat(fl.map(x=>[x.c,tit(x.f),(x.f.director||[]).join(', '),(x.f.countries||[]).join(', '),N(x.f.year),min(x.f)||'',mDe(x),x.a.length,temP?x.pub:'']))]];
+return{html:_rfinPartes(html,op.off),abas:_rfinAbas(abas,op.off)};
+}
+function _rfinInterno(O,op){
+const EV=Object.values(O.eventos)[0],cor=EV.cor.bg;
+const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+const n=x=>Math.round(x).toLocaleString('pt-BR'),pc=x=>x==null?'–':(x*100).toLocaleString('pt-BR',{maximumFractionDigits:0})+'%',rs=x=>'R$ '+x.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}),r0=x=>'R$ '+n(x);
+const pl=(q,a,b)=>`${n(q)} ${q===1?a:b}`,V=c=>Object.values(O[c]||{}),cont=(L,k)=>Object.entries(L.reduce((m,x)=>{[].concat(k(x)??[]).forEach(v=>{if(v!==''&&v!=null)m[v]=(m[v]||0)+1;});return m;},{})).sort((a,b)=>b[1]-a[1]);
+const D3=['domingo','segunda','terça','quarta','quinta','sexta','sábado'],dow=d=>new Date(d+'T12:00').getDay(),dia=d=>d?d.slice(8,10)+'/'+d.slice(5,7):'';
+const num=v=>/^\d+(\.\d+)?$/.test(String(v??''))?+v:null,sim=v=>/^sim$/i.test(v||'');
+const cin={};V('cinemas').forEach(c=>cin[c.venue_name]=c);
+const F=O.filmes||{},tit=c=>{const f=F[c]||{};return f.title_pt||f.title||f.original_title||c;},min=f=>+(String(f?.runtime||'').match(/\d+/)||[0])[0],longa=f=>min(f)?min(f)>=70:f?.film_type==='longa';
+const T=Object.entries(O.sessoes).map(([id,s])=>{const pub=num(O.sessoes_publico?.[id]?.total_audience),ren=num(O.sessoes_renda?.[id]?.total_revenue),lug=+(cin[s.venue_name]?.seat_count||0),res=num(s.reserved_tickets)||0;
+ return{id,...s,para:({sim:'Convidados',imprensa:'Imprensa','júri':'Júri',escolar:'Escolar',interna:'Interna'})[String(s.for_guests||'').toLowerCase()]||'Público',pub,ren,lug,np:pub===null?0:Math.min(res,pub),oc:pub&&lug?pub/lug:null,cx:cin[s.venue_name]?.complex_name||s.venue_name||s.venue_custom||'',mostra:O.programs?.[s.program_id]?.name||'',fs:(s.films||[]).filter(c=>F[c]),h:+(s.time||'').slice(0,2)};}).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+const ePar=s=>s.activity_type==='paralela'||O.programs?.[s.program_id]?.tipo==='paralela',PAR=T.filter(ePar),C=T.filter(s=>!ePar(s)),S=C.filter(s=>['Público','Convidados'].includes(s.para)&&(s.fs.length||s.pub));
+const nomeS=s=>s.name||s.fs.map(tit).join(' + ')||s.id,som=(a,k)=>a.reduce((x,s)=>x+(s[k]||0),0),ocm=a=>{const b=a.filter(s=>s.oc!==null);return b.length?som(b,'pub')/som(b,'lug'):null;};
+const temPub=S.some(s=>s.pub!==null),temRen=som(S,'ren')>0,comB=S.filter(s=>s.pub),zero=S.filter(s=>s.pub===0),AST='<span class="as">*</span>',ast=g=>temPub&&g.b<g.q?n(g.q)+AST:n(g.q);
+const grupo=(k,A=S)=>{const m={};A.forEach(s=>[].concat(k(s)??[]).forEach(v=>{if(v)(m[v]=m[v]||[]).push(s);}));return Object.entries(m).map(([nome,a])=>({nome,a,b:a.filter(s=>s.pub).length,pub:som(a,'pub'),np:som(a,'np'),ren:som(a,'ren'),oc:ocm(a),q:a.length})).sort((x,y)=>y.pub-x.pub||y.q-x.q);};
+const tab=(cab,L,o={})=>{const ok=cab.map((_,i)=>!i||L.some(l=>!['','–',null,undefined].includes((l.tot||l)[i]))),cut=a=>a.filter((_,i)=>ok[i]),nv=cab.map((_,i)=>ok.slice(0,i).filter(Boolean).length);
+ const H=tab_(cut(cab),L.map(l=>l.tot?{tot:cut(l.tot)}:cut(l)),{txt:(o.txt||[]).filter(i=>ok[i]).map(i=>nv[i]),w:o.w&&cut(o.w)});return H.includes(AST)?H+nota('* Inclui sessões sem borderô ou com público zero. Elas contam no número de sessões e ficam fora das médias.'):H;};
+const tab_=(cab,L,o={})=>`<table class="t ${L.length<=18?'junto':''}"><thead><tr>${cab.map((c,i)=>`<th class="${i&&!(o.txt||[]).includes(i)?'r':''}"${o.w?.[i]?` style="width:${o.w[i]}"`:''}>${c}</th>`).join('')}</tr></thead><tbody>${L.map(l=>`<tr class="${l.tot?'tot':''}">${(l.tot||l).map((v,i)=>`<td class="${i&&!(o.txt||[]).includes(i)?'r':''}">${v??'–'}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+const barras=(L,fmt=n)=>{const mx=Math.max(...L.map(x=>x[1]),1);return `<table class="bar">${L.map(([k,v])=>`<tr><th>${esc(k)}</th><td class="b"><i style="width:${v?Math.max(v/mx*100,.8):0}%"></i></td><td class="v">${fmt(v)}</td></tr>`).join('')}</table>`;};
+const cards=L=>`<div class="num">${L.filter(x=>x&&x[0]!=null&&x[0]!==0&&x[0]!=='0').map(([a,b])=>`<div><b>${typeof a==='number'?n(a):a}</b><span>${b}</span></div>`).join('')}</div>`;
+const sec_=(t,h)=>h?`<section class="n"><h2>${t}</h2>${h}</section>`:'',sec=(t,h)=>h?`<section><h2>${t}</h2>${h}</section>`:'',h3=(t,h)=>h?`<h3>${t}</h3>${h}`:'',nota=t=>`<p class="nota">${t}</p>`;
+const preco=g=>g.pub-g.np>0&&g.ren?rs(g.ren/(g.pub-g.np)):'–';
+const linG=g=>[esc(g.nome),ast(g),g.b?n(g.pub):'–',g.b?n(g.np):'–',temRen?(g.b?r0(g.ren):'–'):null,temRen?preco(g):null,g.b?n(g.pub/g.b):'–',pc(g.oc)].filter(x=>x!==null),cabG=t=>[t,'sessões','público','não pag.',temRen&&'renda',temRen&&'preço médio','púb./sessão','ocupação'].filter(Boolean);
+const totG={nome:'Total',a:S,q:S.length,b:comB.length,pub:som(S,'pub'),np:som(S,'np'),ren:som(S,'ren'),oc:ocm(S)},tabG=(t,L)=>tab(cabG(t),[...L.map(linG),{tot:linG(totG)}]);
+
+// ── bilheteria
+const cines=grupo(s=>s.cx),mostras=grupo(s=>s.mostra||'Sem mostra'),salas=grupo(s=>s.venue_name),dias=grupo(s=>s.date).sort((a,b)=>a.nome<b.nome?-1:1);
+const bilh=!temPub?'':`${h3('Por cinema',tabG('Cinema',cines))}${h3('Por mostra',tabG('Mostra',mostras))}`;
+const bilh2=!temPub?'':`${h3('Por dia',tabG('Dia',dias.map(d=>({...d,nome:`${dia(d.nome)} ${D3[dow(d.nome)].slice(0,3)}`}))))}${salas.length>cines.length?h3('Por sala',tabG('Sala',salas)):''}`;
+// ── horários
+const fx=[['até 12h',0,12],['12h às 14h',12,14],['14h às 16h',14,16],['16h às 18h',16,18],['18h às 20h',18,20],['a partir de 20h',20,25]],hex=cor.match(/\w\w/g).map(x=>parseInt(x,16));
+const mix=k=>hex.map(v=>Math.round(255+(v-255)*k)),lum=c=>{const l=c.map(v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4;});return .2126*l[0]+.7152*l[1]+.0722*l[2];};
+const cel=a=>{const o=ocm(a);if(o===null)return'<td class="vz"></td>';const c=mix(.08+Math.min(o,1)*.92),esc_=1.05/(lum(c)+.05)>4.5;return`<td style="background:rgb(${c});color:${esc_?'#fff':'#1d1c1a'}"><b>${pc(o)}</b><small>${pl(a.filter(s=>s.oc!==null).length,'sessão','sessões')}</small></td>`;};
+const ordD=[1,2,3,4,5,6,0],comOc=S.filter(s=>s.oc!==null),fxU=fx.filter(f=>comOc.some(s=>s.h>=f[1]&&s.h<f[2]));
+const calor=comOc.length<20?'':`<table class="calor"><thead><tr><th></th>${ordD.map(d=>`<th>${D3[d]}</th>`).join('')}<th>todos</th></tr></thead>${fxU.map(f=>{const L=comOc.filter(s=>s.h>=f[1]&&s.h<f[2]);return`<tr><th>${f[0]}</th>${ordD.map(d=>cel(L.filter(s=>dow(s.date)===d))).join('')}${cel(L)}</tr>`;}).join('')}<tr><th>o dia todo</th>${ordD.map(d=>cel(comOc.filter(s=>dow(s.date)===d))).join('')}${cel(comOc)}</tr></table>`;
+const fa=[['90% ou mais',.9,99],['70% a 89%',.7,.9],['50% a 69%',.5,.7],['30% a 49%',.3,.5],['10% a 29%',.1,.3],['menos de 10%',-1,.1]].map(([k,a,b])=>[k,comOc.filter(s=>s.oc>=a&&s.oc<b).length]);
+const linS=s=>[`${dia(s.date)} ${esc(s.time)}`,esc(nomeS(s)),esc(s.venue_name),n(s.pub),pc(s.oc)],cabS=['Quando','Sessão','Sala','público','ocupação'],oS={txt:[1,2],w:['20mm','','44mm','15mm','17mm']};
+const cheias=[...comOc].sort((a,b)=>b.oc-a.oc||b.pub-a.pub),lot=comOc.filter(s=>s.oc>=.9).length;
+// ── filmes
+const pf={};S.forEach(s=>s.fs.forEach(c=>(pf[c]=pf[c]||[]).push(s)));
+const FL=Object.entries(pf).map(([c,a])=>({c,f:F[c],a,q:a.length,pub:som(a,'pub'),b:a.filter(s=>s.pub).length,oc:ocm(a)})).sort((a,b)=>b.pub-a.pub||tit(a.c).localeCompare(tit(b.c),'pt'));
+const lin=x=>[esc(tit(x.c)),esc([].concat(x.f.distribution_company||[]).join(', ')),ast(x),x.b||!temPub?n(x.pub):'–',x.b?n(x.pub/x.b):'–',pc(x.oc)],cF=['Filme','Distribuidora','sessões','público','púb./sessão','ocupação'],oF={txt:[1],w:['','42mm','15mm','15mm','18mm','17mm']};
+const LL=FL.filter(x=>longa(x.f)&&x.oc!==null),mais=LL.filter(x=>x.oc>=.85).sort((a,b)=>b.oc-a.oc).slice(0,15),menos=LL.filter(x=>x.b>=2).sort((a,b)=>a.oc-b.oc).slice(0,15);
+const dist=grupo(s=>[...new Set(s.fs.flatMap(c=>F[c].distribution_company||[]))]).map(g=>({...g,nf:FL.filter(x=>[].concat(x.f.distribution_company||[]).includes(g.nome)).length}));
+// ── vinhetas
+const seg=d=>{const p=String(d||'').split(':').map(Number);return p.some(isNaN)||!d?0:p.reduce((x,y)=>x*60+y,0);},hms=s=>s>=3600?`${Math.floor(s/3600)}h${String(Math.floor(s%3600/60)).padStart(2,'0')}`:s<60?`${s}s`:`${Math.floor(s/60)}min${s%60?String(s%60).padStart(2,'0')+'s':''}`;
+const fora=C.filter(s=>!['Público','Convidados'].includes(s.para));
+const VI=O.vinhetas||{},vm={};C.filter(s=>s.fs.length||s.pub).forEach(s=>{const ex=(s.bumpers||[]).flatMap(b=>(VI[b]?.components||[]).length?VI[b].components:[b]);ex.forEach(b=>{if(!VI[b])return;const v=vm[b]=vm[b]||{b,ses:new Set(),ins:0};v.ins++;v.ses.add(s);});});
+const VL=Object.values(vm).map(v=>{const a=[...v.ses].filter(s=>S.includes(s));return{...v,t:VI[v.b].title,d:seg(VI[v.b].duration),pub:som(a,'pub'),salas:new Set([...v.ses].map(s=>s.venue_name)).size,de:[...v.ses].map(s=>s.date).sort()};}).sort((a,b)=>b.ins-a.ins);
+const vin=!VL.length?'':`<p class="lead">${pl(VL.length,'vinheta','vinhetas')}, ${n(VL.reduce((x,v)=>x+v.ins,0))} exibições e ${hms(VL.reduce((x,v)=>x+v.ins*v.d,0))} de tela no total.</p>${tab(['Vinheta','duração','exibições','tempo de tela',temPub&&'público alcançado','salas','período'].filter(Boolean),VL.map(v=>[esc(v.t),v.d?hms(v.d):'–',n(v.ins),v.d?hms(v.d*v.ins):'–',temPub?n(v.pub):null,n(v.salas),`${dia(v.de[0])} a ${dia(v.de.at(-1))}`].filter(x=>x!==null)))}${nota(`Vinheta dentro de bloco conta individualmente.${fora.length?' As exibições incluem as sessões de imprensa, júri e escolares.':''}${temPub?' O público alcançado soma as sessões em que ela passou e que têm borderô.':''}`)}`;
+// ── cópias
+const CO=V('copias'),gb=CO.reduce((x,c)=>x+(+String(c.dcp_size||'').replace(',','.').match(/[\d.]+/)?.[0]||0),0),arr=(k,m=x=>x)=>cont(CO,c=>{const v=m(String(c[k]||'').trim());return v||null;}),st=arr('status'),bl=(t,L)=>L.length>1||(L.length&&t!=='Situação')?`<div><h3>${t}</h3>${barras(L.slice(0,9))}</div>`:'';
+const cap=s=>s?s[0].toUpperCase()+s.slice(1).toLowerCase():'',kdR=Object.entries(O.kdm_results||{}),falha=kdR.filter(([,v])=>{try{return(typeof v==='string'?JSON.parse(v):v).status==='fail';}catch(e){return false;}}).map(([s])=>s);
+const fontes=Object.fromEntries(Object.entries(O.pt_sources||{}).map(([i,x])=>[i,x.nome])),ptf=cont(V('printtraffic'),p=>fontes[p.source_principal]);
+const kS=CO.filter(c=>/^sim$/i.test(c.has_kdm||'')).length;
+const IDI={QBP:'Português',PT:'Português',POR:'Português',EN:'Inglês',ES:'Espanhol',LAS:'Espanhol',QSA:'Espanhol',FR:'Francês',LSE:'Português, LSE',CCAP:'Português, LSE'};
+const legL=c=>{const e=(c.legenda_exibicao||'').toUpperCase();if(/^ELETR/.test(e))return /LSE/.test(e)?'Português, LSE eletrônica':`${/INGL/.test(e)?'Inglês':'Português'}, eletrônica`;
+ const k=String(c.vf_subtitle_code||c.dcp_subtitle_code||'').trim().toUpperCase();if(!k||k==='VF')return'Não informada';if(/^(-|XX|NÃO|SEM)/.test(k))return'Sem legenda';const b=k.replace(/\s*\(PARCIAL\)/,''),l=IDI[b]||b;return`${l}, na cópia${/PARCIAL/.test(k)?' (parcial)':''}`;};
+const cop=!CO.length?'':`${cards([[CO.length,'cópias cadastradas'],[gb>1000?(gb/1000).toLocaleString('pt-BR',{maximumFractionDigits:1})+' TB':gb?n(gb)+' GB':0,'de material, pelo tamanho cadastrado'],[kS,'cópias com KDM'],[kdR.length,'sessões com KDM conferido no Flux'],[ptf.length,'fontes de cópia']])}<div class="duas">${bl('Situação',st)}${bl('Formato',arr('exhibition_format',x=>x==='arquivo'?'Arquivo':x))}${bl('Resolução',arr('dcp_resolution'))}${bl('Áudio',arr('audio_format',x=>x==='STEREO'?'Estéreo':x==='MONO'?'Mono':x==='ATMOS'?'Atmos':x))}${bl('Idioma da legenda',cont(CO,legL).sort((a,b)=>(a[0]==='Não informada')-(b[0]==='Não informada')||b[1]-a[1]))}${bl('Quadros por segundo',arr('dcp_fps'))}</div>${ptf.length>1?h3('Quem mais enviou cópias',barras(ptf.slice(0,10))):''}${falha.length?nota(`KDMs com erro na conferência: ${pl(new Set(falha).size,'sessão','sessões')} (${[...new Set(falha)].slice(0,12).map(esc).join(', ')}).`):''}`;
+// ── operação: HDs e cabine
+const HD=V('trafego_hds'),salasS=new Set(S.map(s=>s.venue_name)),hdS=new Set(HD.flatMap(h=>(h.destinos||[]).map(d=>d.sala))),usaHD=hdS.size/salasS.size>=.2&&HD.length,OP=V('operacao'),parF=S.reduce((x,s)=>x+s.fs.length,0),usaOp=OP.length/parF>=.1;
+const soN=o=>/^[\d.,\s]+$/.test(o.obs||''),ob=OP.filter(o=>o.obs&&!soN(o)).map(o=>({o,s:T.find(s=>s.id===o.sessao)})).sort((a,b)=>((a.s?.date||'')+(a.s?.time||'')).localeCompare((b.s?.date||'')+(b.s?.time||'')));
+const oper=!(usaHD||usaOp)?'':`${usaOp?cards([[OP.filter(o=>o.ingestado).length,`de ${parF} exibições com ingest marcado na cabine`],[OP.filter(o=>o.volume||soN(o)).length,'exibições com volume anotado'],[ob.length,'observações de cabine']]):''}${usaHD?h3('HDs enviados',tab(['HD','Destino','entregue','devolvido'],HD.sort((a,b)=>String(a.nome).localeCompare(b.nome)).map(h=>{const e=Object.values({...(h.entregas||{}),...(h.recebimentos||{})}).map(x=>x.em).sort()[0];return[esc(h.nome),esc([...new Set((h.destinos||[]).map(d=>d.sala))].join(', ')),e?dia(e.slice(0,10)):'–',h.devolvido?dia((h.devolvido_em||'').slice(0,10))||'sim':'não'];}),{txt:[1]})):''}${usaOp&&ob.length?h3('Observações da cabine',tab(['Quando','Filme','Sala','Observação'],ob.map(({o,s})=>[s?`${dia(s.date)} ${s.time}`:'',esc(tit(o.codigo)),esc(o.sala),esc(o.obs)]),{txt:[1,2,3],w:['20mm','48mm','36mm','']})):''}`;
+// ── convidados
+const G=Object.entries(O.guests||{}).map(([id,g])=>({id,...g})),gn=Object.fromEntries(G.map(g=>[g.id,g.name])),HB=V('hotel_bookings'),FLI=V('flights'),TR=V('transfers'),noites=b=>b.check_in_date&&b.check_out_date?Math.round((new Date(b.check_out_date)-new Date(b.check_in_date))/864e5):0;
+const ht=cont(HB,b=>O.hotels?.[b.hotel_id]?.name||'Hotel não informado').map(([k])=>{const L=HB.filter(b=>(O.hotels?.[b.hotel_id]?.name||'Hotel não informado')===k);return[esc(k),n(new Set(L.map(b=>b.guest_id)).size),n(L.length),n(L.reduce((x,b)=>x+noites(b),0))];});
+const papel=cont(G,g=>g.roles||[]),ap=S.filter(s=>sim(s.has_introduction)).length,db=S.filter(s=>sim(s.has_debate)).length,sc=T.filter(s=>O.sessoes_convidados?.[s.id]?.guests);
+const conv=!(G.length||sc.length)?'':`${cards([[G.length,'convidados cadastrados'],[G.filter(g=>g.credenciado).length,'credenciados'],[G.filter(g=>g.kit_entregue).length,'kits entregues'],[sc.length,'sessões e atividades com convidado'],[HB.reduce((x,b)=>x+noites(b),0),'diárias de hotel'],[FLI.length,'viagens de avião ou ônibus'],[TR.length,'transfers']])}${papel.length?h3('Por função',barras(papel)+nota('Quem tem mais de uma função conta em cada uma.')):''}${ht.length?h3('Hospedagem',tab(['Hotel','pessoas','reservas','diárias'],ht)):''}${G.length?h3('Lista',tab(['Nome','Função','Filmes'],G.sort((a,b)=>a.name.localeCompare(b.name,'pt')).map(g=>[esc(g.name),esc((g.roles||[]).map(r=>r==='Júri'&&g.juri?g.juri:r).join(', ')||'–'),esc((g.filmes||[]).map(x=>tit(typeof x==='string'?x:x.codigo||x.code||'')).join(', '))]),{txt:[1,2]})):''}`;
+// ── programação: mudanças, paralelas, sessões fora do público
+const MU=V('prog_mudancas').sort((a,b)=>(a.data_ref||'').localeCompare(b.data_ref||''));
+const ld=x=>x&&(x.filmes?.length||x.nome)?`${esc(x.nome||x.filmes.join(', '))}<br><small>${dia(x.data)} ${esc(x.hora||'')} ${esc(x.local||'')}</small>`:'–';
+const prog=`${cards([[ap,'sessões com apresentação'],[db,'sessões com debate'],[S.filter(s=>/^sim/i.test(s.available_accessibility||'')).length,'sessões com acessibilidade'],[S.filter(s=>s.access_type==='gratuita').length,'sessões gratuitas'],[PAR.length,'atividades paralelas'],[MU.length,'mudanças registradas']])}${fora.length?h3('Sessões de imprensa, júri, escolares e internas',tab(['Quando','Para','Sessão','Sala','público'],fora.map(s=>[`${dia(s.date)} ${s.time}`,s.para,esc(nomeS(s)),esc(s.venue_name),s.pub===null?'–':n(s.pub)]),{txt:[1,2,3],w:['20mm','18mm','','44mm','14mm']})+nota('Ficam fora dos totais deste relatório.')):''}${PAR.length?h3('Atividades paralelas',tab(['Quando','Atividade','Local','Convidados'],PAR.map(s=>[`${dia(s.date)} ${s.time||''}`,esc(nomeS(s)),esc(s.venue_name||s.venue_custom||''),esc(O.sessoes_convidados?.[s.id]?.guests||'')]),{txt:[1,2,3],w:['20mm','','44mm','44mm']})):''}${MU.length?h3('Mudanças de programação',tab(['Sai','Entra','Observação'],MU.map(m=>[ld(m.sai),ld(m.entra),esc(m.obs||'')]),{txt:[1,2]})):''}`;
+// ── faltas
+const usados=FL.map(x=>x),fal=(t,f)=>{const L=usados.filter(x=>f(x.f,x.c));return L.length?[t,n(L.length),L.slice(0,6).map(x=>esc(tit(x.c))).join(', ')+(L.length>6?` e mais ${L.length-6}`:'')]:null;};
+const vaz=v=>!v||(Array.isArray(v)&&!v.length),semB=temPub?S.filter(s=>s.pub===null):[],semB2=cont(semB,s=>s.cx||'Sem local'),semL=[...new Set(S.filter(s=>s.venue_name&&!s.lug).map(s=>s.venue_name))];
+const falta=[fal('Filmes sem país',f=>vaz(f.countries)),fal('Filmes sem direção',f=>vaz(f.director)),fal('Filmes sem foto',f=>vaz(f.foto_principal)),fal('Filmes sem distribuidora',f=>vaz(f.distribution_company)),fal('Filmes sem gênero',f=>vaz(f.genre)),semL.length?['Salas sem lotação',n(semL.length),semL.map(esc).join(', ')]:null].filter(Boolean);
+const outros=[!temPub&&'público e renda',temPub&&!temRen&&'renda',!G.length&&'convidados',!HB.length&&'hospedagem',!usaHD&&'HDs enviados',!usaOp&&'anotações de cabine',!V('fotografia').length&&'cobertura de fotos',!V('relatorios').length&&'relatórios de sala',!MU.length&&'mudanças de programação',!VL.length&&'vinhetas'].filter(Boolean);
+const fa_=`${semB.length?h3(`${pl(semB.length,'sessão','sessões')} sem borderô`,barras(semB2)):''}${zero.length?h3('Sessões com público zero',tab(['Quando','Sessão','Sala'],zero.map(s=>[`${dia(s.date)} ${s.time}`,esc(nomeS(s)),esc(s.venue_name)]),{txt:[1,2],w:['20mm','','60mm']})+nota('Vale conferir se a sessão foi cancelada ou se falta o número.')):''}${falta.length?h3('Cadastro incompleto',tab(['O que falta','quantos','Quais'],falta,{txt:[2],w:['42mm','16mm','']})):''}${outros.length?h3('Sem registro no Flux',`<p>${esc(outros.join(', ').replace(/^./,m=>m.toUpperCase()))}. Estas partes não aparecem no relatório ou aparecem pela metade.</p>`):''}`;
+
+const MES=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'],I=EV.data_inicio||S[0]?.date||'',Z=EV.data_fim||S.at(-1)?.date||'',per=!I||!Z?'':I.slice(0,7)===Z.slice(0,7)?`${+I.slice(8)} a ${+Z.slice(8)} de ${MES[+Z.slice(5,7)-1]} de ${Z.slice(0,4)}`:`${+I.slice(8)} de ${MES[+I.slice(5,7)-1]} a ${+Z.slice(8)} de ${MES[+Z.slice(5,7)-1]} de ${Z.slice(0,4)}`;
+const frase=[];if(temPub&&calor){
+ const cs=ordD.flatMap(d=>fxU.map(f=>({d,f,a:comOc.filter(s=>dow(s.date)===d&&s.h>=f[1]&&s.h<f[2])}))).filter(x=>x.a.length>=10).map(x=>({...x,o:ocm(x.a)})).sort((a,b)=>b.o-a.o),q=x=>`${D3[x.d]}, ${x.f[0]}`;
+ if(cs.length>3)frase.push(`<b>Horários:</b> a melhor ocupação foi em ${q(cs[0])} (${pc(cs[0].o)}), e a pior em ${q(cs.at(-1))} (${pc(cs.at(-1).o)}).`);
+ const bx=comOc.filter(s=>s.oc<.3).length;frase.push(`<b>Salas cheias e vazias:</b> ${n(lot)} sessões (${pc(lot/comOc.length)}) tiveram 90% de ocupação ou mais, e ${n(bx)} (${pc(bx/comOc.length)}) ficaram abaixo de 30%.`);
+ if(temRen){const c=[...cines].sort((a,b)=>b.ren-a.ren)[0];frase.push(`<b>Renda:</b> o ${esc(c.nome)} respondeu por ${pc(c.ren/totG.ren)} (${r0(c.ren)}), com ${pc(c.pub/totG.pub)} do público.`);}
+ if(totG.np){const c=[...cines].sort((a,b)=>b.np-a.np)[0],m=[...mostras].sort((a,b)=>b.np-a.np)[0];frase.push(`<b>Não pagantes:</b> ${pc(c.np/totG.np)} estiveram no ${esc(c.nome)}. Na mostra ${esc(m.nome)}, eles foram ${pc(m.np/m.pub)} do público.`);}
+ const ac=comOc.filter(s=>s.oc>1);if(ac.length)frase.push(`<b>Conferir:</b> ${ac.slice(0,3).map(s=>`${esc(nomeS(s))}, ${dia(s.date)}, ${esc(s.venue_name)}, tem público de ${n(s.pub)} para ${n(s.lug)} lugares`).join('; ')}.`);}
+const gratS=S.filter(s=>s.access_type==='gratuita'),pag=totG.pub-totG.np;
+const html=`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>${esc(EV.nome_exibicao)} · Relatório interno</title><style>
+@page{size:A4;margin:16mm 15mm 16mm;@bottom-right{content:counter(page);font:8pt 'Segoe UI',sans-serif;color:#5d584f}@bottom-left{content:'${esc(EV.nome_exibicao)} · Relatório interno';font:8pt 'Segoe UI',sans-serif;color:#5d584f}}
+*{box-sizing:border-box}body{margin:0;font:9.5pt/1.45 Inter,"Segoe UI",sans-serif;color:#1d1c1a;-webkit-print-color-adjust:exact}
+h1{font-size:28pt;line-height:1.1;letter-spacing:-.025em;margin:0;font-weight:700}.sub{font-size:11pt;color:#5d584f;margin:2mm 0 8mm}.sub b{color:#1d1c1a;font-weight:600}
+section{margin-top:13mm}section.n{break-before:page;margin-top:0}.junto{break-inside:avoid}.fr{margin:0;padding-left:5mm;font-size:10pt}.fr li{margin-bottom:1.5mm}h2{break-after:avoid;font-size:19pt;line-height:1.15;letter-spacing:-.02em;margin:0 0 4mm;font-weight:700}h3{font-size:11pt;margin:7mm 0 2mm;font-weight:650;break-after:avoid}.lead{font-size:10.5pt;margin:0 0 4mm;max-width:155mm;color:#3d3a34}
+.num{break-after:avoid;break-inside:avoid;display:grid;grid-template-columns:repeat(4,1fr);gap:5mm 6mm;margin:4mm 0 6mm}.num div{border-top:2px solid ${cor};padding-top:2mm}.num b{display:block;font-size:17pt;line-height:1.15;letter-spacing:-.02em;white-space:nowrap}.num span{color:#5d584f;font-size:8.5pt;display:block;line-height:1.3}
+.t{border-collapse:collapse;width:100%;font-size:8.3pt;line-height:1.3;font-variant-numeric:tabular-nums}.t th{font-size:7.5pt;font-weight:400;color:#5d584f;text-align:left;vertical-align:bottom}.t td,.t th{padding:1mm 2.5mm 1mm 0;border-bottom:1px solid #e4dfd3}.t td{vertical-align:top}.t tr{break-inside:avoid}.t .r{text-align:right;white-space:nowrap;padding:1mm 0 1mm 2.5mm}.t td:first-child{font-weight:600}.t .r+td:not(.r),.t .r+th:not(.r){padding-left:5mm}.t .tot td{font-weight:700;border-top:1.5px solid ${cor};border-bottom:0}.t small{color:#5d584f}
+.bar{border-collapse:collapse;width:100%}.bar tr{break-inside:avoid}.bar th{font-weight:400;text-align:left;width:52mm;padding:.8mm 3mm .8mm 0;line-height:1.25}.bar i{display:block;height:3.6mm;background:${cor};border-radius:0 1mm 1mm 0}.bar .v{text-align:right;width:16mm;font-variant-numeric:tabular-nums;font-weight:600}
+.duas{display:grid;grid-template-columns:1fr 1fr;gap:0 10mm}.duas>div{break-inside:avoid}.duas .bar th{width:34mm}
+.calor{break-inside:avoid;width:100%;border-collapse:separate;border-spacing:.6mm;table-layout:fixed;font-variant-numeric:tabular-nums}.calor th{font-weight:400;font-size:8pt;color:#5d584f;text-align:center}.calor tr>th:first-child{text-align:left;width:24mm}.calor td{text-align:center;padding:1.6mm 0;border-radius:.8mm}.calor td b{display:block;font-size:10pt;line-height:1.15}.calor small{font-size:6.8pt}.calor .vz{background:#f4f1ea}.calor tr:last-child td,.calor td:last-child{outline:.3mm solid #b9b3a5;outline-offset:-.15mm}
+.nota{font-size:8.3pt;color:#5d584f;margin:2.5mm 0 0}
+.as{position:absolute}
+@media screen{body{padding:12mm 15mm 20mm}}
+</style><body>
+<h1>${esc(EV.nome_exibicao)}</h1><p class="sub"><b>Relatório interno</b>, de uso da equipe. ${per}</p>
+${cards([[S.length,'sessões'],[FL.length,'filmes exibidos'],[cines.length,'cinemas e espaços'],[salas.length,'salas'],temPub&&[totG.pub,'espectadores'],temPub&&[pag,'pagantes'],temPub&&[totG.np,`não pagantes (${pc(totG.np/totG.pub)})`],temPub&&[pc(totG.oc),'ocupação média'],temRen&&[r0(totG.ren),'de renda bruta'],temRen&&[rs(totG.ren/pag),'preço médio por pagante'],temPub&&[comB.length?n(totG.pub/comB.length):0,'espectadores por sessão'],temPub&&[semB.length+zero.length,`sessões fora das médias: ${[semB.length&&`${n(semB.length)} sem borderô`,zero.length&&`${n(zero.length)} com público zero`].filter(Boolean).join(' e ')}`],[lot,'sessões com 90% ou mais de ocupação'],[G.length,'convidados'],[PAR.length,'atividades paralelas'],[VL.length,'vinhetas exibidas']].filter(Boolean))}
+[[p:bilheteria]]${frase.length?`<h3>O que os números mostram</h3><ul class="fr">${frase.map(f=>`<li>${f}</li>`).join('')}</ul>`:''}
+${bilh?`<section class="n"><h2>Bilheteria</h2>${bilh}${bilh2}${nota('Preço médio é a renda dividida pelos pagantes. Ocupação e público por sessão usam só as sessões com borderô e público maior que zero.')}</section>`:''}[[/p]]
+[[p:horarios]]${sec_('Horários e ocupação',calor&&`<p class="lead">Ocupação média por dia da semana e horário de início. Serve para decidir onde abrir e onde cortar horários na próxima edição.</p>${calor}${h3('Sessões por faixa de ocupação',barras(fa))}${h3('As 15 sessões mais cheias',tab(cabS,cheias.slice(0,15).map(linS),oS))}${h3('As 15 sessões mais vazias',tab(cabS,cheias.slice(-15).reverse().map(linS),oS))}`)}[[/p]]
+[[p:filmes]]${sec('Filmes',temPub&&`${mais.length?h3('Longas com ocupação de 85% ou mais',tab(cF,mais.map(lin),oF)+nota('Talvez coubesse mais uma sessão ou uma sala maior.')):''}${h3('Longas com a menor ocupação',tab(cF,menos.map(lin),oF)+nota('Só longas com duas ou mais sessões com borderô.'))}`)}[[/p]]
+[[p:distribuidoras]]${sec('Distribuidoras',temPub&&dist.length>1&&tab(['Distribuidora','filmes','sessões','público','ocupação'],dist.slice(0,36).map(g=>[esc(g.nome),n(g.nf),ast(g),g.b?n(g.pub):'–',pc(g.oc)]))+(dist.length>36?nota(`As 36 com mais público, de ${dist.length}.`):''))}[[/p]]
+[[p:vinhetas]]${sec('Vinhetas',vin)}[[/p]][[p:copias]]${sec('Cópias e KDMs',cop)}[[/p]][[p:operacao]]${sec('Envio de HDs e cabine',oper)}[[/p]][[p:convidados]]${sec('Convidados',conv)}[[/p]][[p:programacao]]${sec('Programação',prog)}[[/p]]
+[[p:faltas]]${sec('O que ficou sem preencher',fa_)}[[/p]]
+[[p:todos]]${sec('Todos os filmes',tab(temPub?cF:cF.slice(0,3),FL.map(x=>temPub?lin(x):lin(x).slice(0,3)),oF)+(temPub?nota('O público é o das sessões em que o filme passou. Em sessão com mais de um filme, conta para todos. A renda pertence à sessão e por isso não aparece por filme.'):''))}[[/p]]
+</body></html>`;
+
+const N=v=>v===null||v===undefined?'':v,P=v=>v===null||v===undefined?'':Math.round(v*1000)/1000,M=v=>Math.round(v*100)/100;
+const gA=(t,L)=>!temPub?[]:[[t,'Sessões','Fora das médias','Público','Não pagantes','Renda','Preço médio','Público por sessão','Ocupação']].concat(L.map(x=>[x.nome,x.q,x.q-x.b,x.pub,x.np,M(x.ren),x.pub-x.np>0&&x.ren?M(x.ren/(x.pub-x.np)):'',x.b?M(x.pub/x.b):'',P(x.oc)]));
+const abas=[['','Resumo',[['Evento',EV.nome_exibicao],['Período',per],['Sessões',S.length],['Sem borderô',S.filter(s=>s.pub===null).length],['Público zero',zero.length],['Espectadores',totG.pub],['Não pagantes',totG.np],['Renda bruta',M(totG.ren)],['Ocupação média',P(totG.oc)],['Filmes',FL.length],['Convidados',G.length]].filter(r=>r[1]!==''&&r[1]!==0)],
+ ['bilheteria','Por cinema',gA('Cinema',cines)],['bilheteria','Por mostra',gA('Mostra',mostras)],['bilheteria','Por dia',gA('Dia',dias)],['bilheteria','Por sala',gA('Sala',salas)],
+ ['','Sessões',[['Código','Data','Hora','Cinema','Sala','Mostra','Sessão','Sessão para','Filmes','Público','Não pagantes','Renda','Lugares','Ocupação']].concat(T.map(s=>[s.id,s.date||'',s.time||'',s.cx,s.venue_name||s.venue_custom||'',s.mostra,s.name||'',ePar(s)?'Atividade paralela':s.para,s.fs.map(tit).join(' + '),N(s.pub),s.pub===null?'':s.np,N(s.ren),s.lug||'',P(s.oc)]))],
+ ['todos','Filmes',[['Código','Filme','Distribuidora','Sessões','Público','Público por sessão','Ocupação']].concat(FL.map(x=>[x.c,tit(x.c),[].concat(x.f.distribution_company||[]).join(', '),x.q,temPub?x.pub:'',x.b?M(x.pub/x.b):'',P(x.oc)]))],
+ ['distribuidoras','Distribuidoras',[['Distribuidora','Filmes','Sessões','Público','Ocupação']].concat(dist.map(x=>[x.nome,x.nf,x.q,x.pub,P(x.oc)]))],
+ ['vinhetas','Vinhetas',[['Vinheta','Duração (s)','Exibições','Tempo de tela (s)','Público alcançado','Salas']].concat(VL.map(v=>[v.t,v.d||'',v.ins,v.d*v.ins||'',v.pub,v.salas]))],
+ ['convidados','Convidados',[['Nome','Função','Filmes']].concat(G.map(x=>[x.name||'',(x.roles||[]).join(', '),(x.filmes||[]).map(y=>tit(typeof y==='string'?y:y.codigo||y.code||'')).join(', ')]))]];
+return{html:_rfinPartes(html,op.off),abas:_rfinAbas(abas,op.off)};
+}
+// o que falta preencher, com o módulo onde se resolve
+function _rfinHoje(){var h=new Date();return h.getFullYear()+'-'+String(h.getMonth()+1).padStart(2,'0')+'-'+String(h.getDate()).padStart(2,'0');}
+function _rfinFaltas(O){
+  var h=_rfinHoje(),fora=/^(imprensa|júri|interna|escolar)$/i,cin={},us={},r=[];
+  Object.keys(O.cinemas).forEach(function(k){cin[O.cinemas[k].venue_name]=O.cinemas[k];});
+  var S=Object.keys(O.sessoes).map(function(k){return Object.assign({id:k},O.sessoes[k]);}).filter(function(s){
+    return(s.films||[]).length&&!fora.test(s.for_guests||'')&&s.activity_type!=='paralela'&&(O.programs[s.program_id]||{}).tipo!=='paralela';
+  }).sort(function(a,b){return((a.date||'')+(a.time||'')).localeCompare((b.date||'')+(b.time||''));});
+  S.forEach(function(s){s.films.forEach(function(c){if(O.filmes[c])us[c]=O.filmes[c];});});
+  var ns=function(s){return(s.date||'').slice(8,10)+'/'+(s.date||'').slice(5,7)+' '+(s.time||'')+' · '+(s.venue_name||'')+' · '+(s.name||s.films.map(function(c){return(O.filmes[c]||{}).title_pt||c;}).join(' + '));};
+  var pub=function(s){var p=O.sessoes_publico[s.id];return p?String(p.total_audience==null?'':p.total_audience):'';};
+  var add=function(um,mais,L,modo,onde){if(L.length)r.push({t:L.length===1?um:mais,L:L,modo:modo,onde:onde});};
+  add('sessão já exibida sem público lançado','sessões já exibidas sem público lançado',S.filter(function(s){return(s.date||'')<h&&!/^\d+$/.test(pub(s));}).map(ns),'bilheteria','Bilheteria');
+  add('sessão com público zero','sessões com público zero',S.filter(function(s){return/^0+$/.test(pub(s));}).map(ns),'bilheteria','Bilheteria');
+  add('sala sem lotação (a ocupação não é calculada)','salas sem lotação (a ocupação não é calculada)',S.map(function(s){return s.venue_name;}).filter(function(v,i,a){return v&&a.indexOf(v)===i&&!(+((cin[v]||{}).seat_count||0));}),'cinemas','Cinemas');
+  [['countries','sem país'],['director','sem direção'],['runtime','sem duração'],['foto_principal','sem foto'],['genre','sem gênero'],['distribution_company','sem distribuidora']].forEach(function(x){
+    add('filme '+x[1],'filmes '+x[1],Object.keys(us).filter(function(c){var v=us[c][x[0]];return!v||(Array.isArray(v)&&!v.length);}).map(function(c){return us[c].title_pt;}).sort(function(a,b){return a.localeCompare(b,'pt-BR');}),'catalogo','Selecionados');
+  });
+  return r;
+}
+function _rfinFechar(){var m=document.getElementById('rfinJanela');if(m){m.style.display='none';m.innerHTML='';}_rfinSt=null;}
+document.addEventListener('keydown',function(e){if(e.key==='Escape'){var m=document.getElementById('rfinJanela');if(m&&m.style.display==='flex'){e.stopPropagation();_rfinFechar();}}},true);
+function _rfinConfig(st){return JSON.stringify({texto:st.texto,renda:st.renda,ext:st.off.ext,int:st.off.int});}
+async function _rfinAbrir(id){
+  if(!_cartazPodeEvento(id))return;
+  var rec=(window._adminEventosFullCache||[]).find(function(x){return x.id===id;}),d=(rec&&rec.data)||{},cf={};
+  try{cf=JSON.parse(d.relatorio||'{}')||{};}catch(e){}
+  var m=document.getElementById('rfinJanela');
+  if(!m){m=document.createElement('div');m.id='rfinJanela';m.className='cartaz-janela';m.setAttribute('onclick','if(_cliqueNoFundo(event))_rfinFechar()');document.body.appendChild(m);}
+  var st=_rfinSt={id:id,rec:rec,d:d,tipo:'ext',texto:cf.texto||'',renda:!!cf.renda,off:{ext:cf.ext||[],int:cf.int||[]},O:null,salvo:''};
+  st.salvo=_rfinConfig(st);
+  m.style.display='flex';_rfinDesenhar();
+  try{
+    var O=await window._rfinLer(id);if(_rfinSt!==st)return;
+    st.O=_rfinPreparar(O,id,d);st.faltas=_rfinFaltas(st.O);
+  }catch(e){if(_rfinSt!==st)return;st.erro=(e&&e.message)||String(e);}
+  _rfinDesenhar();
+}
+function _rfinTipo(t){if(!_rfinSt)return;_rfinSt.tipo=t;_rfinDesenhar();}
+function _rfinParte(k,on){var o=_rfinSt.off[_rfinSt.tipo],i=o.indexOf(k);if(on&&i>=0)o.splice(i,1);if(!on&&i<0)o.push(k);}
+function _rfinIr(modo){
+  if(!_rfinSt)return;var ev=_rfinSt.id,a=activeEventsForMode(modo);_rfinFechar();
+  if(a&&a.add)a.add(ev);switchMode(modo);
+}
+function _rfinDesenhar(){
+  var st=_rfinSt,m=document.getElementById('rfinJanela');if(!st||!m)return;
+  var nome=st.d.nome_exibicao||st.d.nome||st.id,ext=st.tipo==='ext',off=st.off[st.tipo],pronto=!!st.O;
+  var fim=String(st.d.data_fim||'').slice(0,10);
+  var podeIr=_mobHasModuleSafe;
+  var lf=!pronto?[]:st.faltas.filter(function(f){return!(ext&&/sem distribuidora/.test(f.t));});
+  var faltas=!pronto?'':!lf.length?'<div class="rfin-aviso">Nada pendente: o relatório sai completo.</div>'
+    :'<div class="rfin-falta">'+lf.map(function(f){
+      return'<details><summary><b>'+f.L.length+'</b> '+esc(f.t)
+        +(podeIr(f.modo)?' <button class="cartaz-link" type="button" onclick="event.preventDefault();_rfinIr(\''+f.modo+'\')">abrir '+esc(f.onde)+'</button>':'')
+        +'</summary><div class="rfin-nomes">'+f.L.slice(0,200).map(esc).join('<br>')+(f.L.length>200?'<br>e mais '+(f.L.length-200):'')+'</div></details>';
+    }).join('')+'</div>';
+  m.innerHTML='<div class="cartaz-janela-box rfin-box">'
+    +'<div class="cartaz-janela-top"><span class="cartaz-janela-tit">Relatórios · '+esc(nome)+'</span><button class="cartaz-janela-x" title="Fechar" onclick="_rfinFechar()">×</button></div>'
+    +'<div class="rfin-corpo">'
+      +'<div><div class="rfin-tipos"><button class="print-btn'+(ext?' btn-on':'')+'" type="button" onclick="_rfinTipo(\'ext\')">Externo</button><button class="print-btn'+(ext?'':' btn-on')+'" type="button" onclick="_rfinTipo(\'int\')">Interno</button></div>'
+      +'<div class="rfin-aviso" style="margin-top:6px;">'+(ext?'Para patrocinadores e editais. A renda só aparece se você marcar.':'Para a equipe. Traz renda, hospedagem e a lista de convidados: não é para enviar para fora.')+'</div></div>'
+      +(fim&&_rfinHoje()<=fim?'<div class="rfin-aviso">O festival vai até '+fim.slice(8)+'/'+fim.slice(5,7)+'. O relatório sai com o que já foi lançado.</div>':'')
+      +(ext?'<div><div class="rfin-rot">Texto de apresentação (opcional)</div><textarea id="rfinTexto" class="prog-modal-input" rows="4" style="width:100%;box-sizing:border-box;resize:vertical;" placeholder="Abre o relatório, logo depois da capa" oninput="_rfinSt.texto=this.value">'+esc(st.texto)+'</textarea></div>':'')
+      +'<div><div class="rfin-rot">Partes</div><div class="rfin-partes">'
+        +_RFIN_PARTES[st.tipo].map(function(p){return'<label><input type="checkbox"'+(off.indexOf(p[0])<0?' checked':'')+' onchange="_rfinParte(\''+p[0]+'\',this.checked)">'+p[1]+'</label>';}).join('')
+        +(ext?'<label><input type="checkbox" id="rfinRenda"'+(st.renda?' checked':'')+' onchange="_rfinSt.renda=this.checked">Renda</label>':'')
+      +'</div><div class="rfin-aviso" style="margin-top:6px;">Parte sem dados no Flux fica de fora sozinha.</div></div>'
+      +'<div><div class="rfin-rot">O que falta preencher</div>'+(st.erro?'<div class="rfin-aviso">Não consegui ler os dados: '+esc(st.erro)+'</div>':pronto?faltas:'<div class="rfin-aviso">Lendo os dados do evento…</div>')+'</div>'
+      +(pronto&&st.O._erros.length?'<div class="rfin-aviso">O banco não liberou: '+esc(st.O._erros.join(', '))+'. Essas partes saem vazias.</div>':'')
+    +'</div>'
+    +'<div class="cartaz-janela-acoes"><span class="cartaz-janela-msg" id="rfinMsg"></span>'
+      +'<button class="print-btn" type="button"'+(pronto?'':' disabled')+' onclick="_rfinPlanilha()">Baixar planilha</button>'
+      +'<button class="print-btn primary" type="button"'+(pronto?'':' disabled')+' onclick="_rfinPdf()">Gerar PDF</button></div>'
+  +'</div>';
+}
+function _rfinMsg(t,erro){var e=document.getElementById('rfinMsg');if(e){e.textContent=t||'';e.className='cartaz-janela-msg'+(erro?' erro':'');}}
+function _rfinGerar(){
+  var st=_rfinSt,O=JSON.parse(JSON.stringify(st.O)),op={off:st.off[st.tipo],texto:st.texto,renda:st.renda};
+  return st.tipo==='ext'?_rfinExterno(O,op):_rfinInterno(O,op);
+}
+// guarda o texto e as partes no evento, para a próxima vez
+async function _rfinGuardar(){
+  var st=_rfinSt,c=_rfinConfig(st);if(c===st.salvo)return;
+  try{await window._olgaEventos.saveField(st.id,{relatorio:c});st.salvo=c;if(st.rec&&st.rec.data)st.rec.data.relatorio=c;}
+  catch(e){console.warn('relatório: escolhas não guardadas',e&&e.message);_rfinMsg('Relatório pronto, mas o texto e as partes não foram guardados.',true);}
+}
+function _rfinArquivo(){var st=_rfinSt;return(st.d.nome_exibicao||st.id)+' - '+(st.tipo==='ext'?'Relatório final':'Relatório interno');}
+// página pronta para imprimir: título (vira o nome do PDF) e a barra que só existe na tela
+function _rfinPagina(h){
+  var barra='<div class="barra-rel"><span>Na janela de impressão, escolha <b>Salvar como PDF</b>.</span><button onclick="window.print()">Imprimir ou salvar em PDF</button></div>';
+  var css='<style>@media screen{html{background:#8a8781;padding-top:50px}body{width:210mm;margin:0 auto!important;background:#fff}.barra-rel{position:fixed;top:0;left:0;right:0;z-index:9;display:flex;gap:14px;align-items:center;justify-content:center;padding:9px;background:#1d1c1a;color:#fff;font:13px "Segoe UI",sans-serif}.barra-rel button{font:inherit;padding:6px 14px;cursor:pointer}}@media print{.barra-rel{display:none}}</style>';
+  return h.replace(/<title>[^<]*<\/title>/,function(){return'<title>'+esc(_rfinArquivo())+'</title>';}).replace('</style><body>',function(){return'</style>'+css+'<body>'+barra;});
+}
+function _rfinPdf(){
+  if(!_rfinSt||!_rfinSt.O)return;
+  var h;try{h=_rfinPagina(_rfinGerar().html);}catch(e){console.error('relatório',e);_rfinMsg('Não consegui montar o relatório: '+((e&&e.message)||e),true);return;}
+  var w=window.open('','_blank');if(!w){_rfinMsg('O navegador bloqueou a janela. Libere pop-ups para o Flux.',true);return;}
+  w.document.open();w.document.write(h);w.document.close();
+  _rfinMsg('');_rfinGuardar();
+  var im=Array.from(w.document.images).map(function(i){return i.complete?1:new Promise(function(ok){i.onload=i.onerror=ok;});});
+  Promise.race([Promise.all(im),new Promise(function(ok){setTimeout(ok,15000);})]).then(function(){setTimeout(function(){try{w.focus();w.print();}catch(e){}},300);});
+}
+function _rfinPlanilhaLivro(){
+  var r=_rfinGerar(),wb=XLSX.utils.book_new();
+  r.abas.forEach(function(a){
+    var ws=XLSX.utils.aoa_to_sheet(a[1]),cab=a[1][0],resumo=a[0]==='Resumo';
+    ws['!cols']=cab.map(function(_,i){return{wch:Math.min(48,Math.max.apply(null,[9].concat(a[1].slice(0,300).map(function(l){return String(l[i]==null?'':l[i]).length+2;}))))};});
+    a[1].forEach(function(l,y){l.forEach(function(v,i){
+      var x=ws[XLSX.utils.encode_cell({r:y,c:i})];if(!x||x.t!=='n')return;var rot=String(resumo?l[0]:cab[i]);
+      if(/^Ocupação/.test(rot))x.z='0%';else if(/Renda|Preço/.test(rot))x.z='#,##0.00';
+    });});
+    XLSX.utils.book_append_sheet(wb,ws,a[0]);
+  });
+  return wb;
+}
+function _rfinPlanilha(){
+  if(!_rfinSt||!_rfinSt.O)return;
+  try{XLSX.writeFile(_rfinPlanilhaLivro(),_rfinArquivo().replace(/[\\/:*?"<>|]+/g,' ')+'.xlsx');_rfinMsg('Planilha baixada.');_rfinGuardar();}
+  catch(e){console.error('relatório',e);_rfinMsg('Não consegui montar a planilha: '+((e&&e.message)||e),true);}
 }
 
 // Bloco "Eventos" do Dashboard: um card por evento ativo, com o cartaz (clique amplia)
@@ -24357,7 +24736,7 @@ function _dashEventosBloco(colBlock){
     var sid=_trafSafe(c.id);
     var acoes='';
     if(_cartazPodeEvento(c.id)){
-      acoes='<div class="dash-ev-acoes"><button class="print-btn" type="button" title="Enviar um arquivo ou colar o link da imagem" onclick="_dashEvCartazJanela(\''+sid+'\')">↑ '+(ct?'Trocar cartaz':'Enviar cartaz')+'</button></div>';
+      acoes='<div class="dash-ev-acoes"><button class="print-btn" type="button" title="Enviar um arquivo ou colar o link da imagem" onclick="_dashEvCartazJanela(\''+sid+'\')">↑ '+(ct?'Trocar cartaz':'Enviar cartaz')+'</button><button class="print-btn" type="button" title="Relatório final do festival: externo (patrocinador, edital) e interno (equipe)" onclick="_rfinAbrir(\''+sid+'\')">Relatórios</button></div>';
     }
     return'<div class="dash-ev-card'+(ativos.has(ev)?'':' dash-ev-inativo')+'"'+(ativos.has(ev)?'':' title="Evento não marcado no topo"')+'>'+capa+acoes
       +'<div class="dash-ev-info">'
@@ -36718,7 +37097,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 20/12/2026 01:06</span></div>
+<div id="page-footer"><span>última atualização · 20/12/2026 02:00</span></div>
 
 </div>
 

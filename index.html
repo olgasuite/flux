@@ -4722,7 +4722,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
   import { initializeAppCheck as _acInit, ReCaptchaEnterpriseProvider as _AcProvider } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js';
   import { getStorage, ref as stRef, uploadBytes, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js';
-  import { getAuth, connectAuthEmulator, GoogleAuthProvider, GithubAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
+  import { getAuth, connectAuthEmulator, GoogleAuthProvider, GithubAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
   import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, collection, doc, getDoc, getDocs, setDoc, deleteDoc, deleteField, addDoc, serverTimestamp, query, where, documentId, orderBy, onSnapshot, writeBatch, runTransaction, terminate, clearIndexedDbPersistence, arrayUnion, arrayRemove, increment } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
   const firebaseConfig = {
@@ -6021,6 +6021,59 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   window._olgaSignIn         = function() { _signInWith(provider); };
   window._olgaSignInGitHub   = function() { _signInWith(githubProvider); };
 
+  // ── E-mail confirmado (20/12/2026) ──────────────────────────────
+  // Conta de e-mail/senha só entra depois de confirmar o endereço pelo link enviado a ele. As regras do banco
+  // exigem o mesmo; aqui é só a tela. Conta Google já vem confirmada.
+  auth.languageCode = 'pt-BR';
+  var _verifTimer = null;
+  async function _olgaEmailConfirmado(user) {
+    try {
+      var t = await user.getIdTokenResult();
+      if (t.claims.email_verified === true) return true;
+      await user.reload();
+      if (!user.emailVerified) return false;
+      await user.getIdToken(true); // o token guardado ainda diz "não confirmado"
+      return true;
+    } catch(e) { console.warn('Confirmação de e-mail:', e); return !!user.emailVerified; }
+  }
+  async function _olgaVerifEnviar(user, forcar) {
+    var k = 'olgaVerifEnviado:' + user.uid, ult = 0, msg = document.getElementById('verif-msg');
+    try { ult = parseInt(localStorage.getItem(k)) || 0; } catch(e) {}
+    if (!forcar && Date.now() - ult < 600000) return; // recarregar a página não manda outro
+    msg.style.color = ''; msg.textContent = 'Enviando…';
+    try {
+      await sendEmailVerification(user, { url: location.origin + location.pathname + location.search });
+      try { localStorage.setItem(k, String(Date.now())); } catch(e) {}
+      msg.style.color = 'var(--ok, #4ade80)'; msg.textContent = 'E-mail enviado.';
+    } catch(e) {
+      msg.style.color = 'var(--warn)';
+      msg.textContent = e.code === 'auth/too-many-requests' ? 'Muitos envios seguidos. Espere alguns minutos e tente de novo.' : 'Não foi possível enviar: ' + e.message;
+    }
+  }
+  function _olgaVerifTela(user) {
+    document.getElementById('olga-login').style.display = 'flex';
+    document.getElementById('olga-app').style.display = 'none';
+    document.getElementById('olga-login-form').style.display = 'none';
+    document.getElementById('auth-error').textContent = '';
+    document.getElementById('verif-email').textContent = user.email;
+    document.getElementById('verif-tela').style.display = 'flex';
+    try { sessionStorage.setItem('olgaCadastroNovo', user.email.toLowerCase()); } catch(e) {}
+    var ocupado = false;
+    async function confere(clique) {
+      if (ocupado) return; ocupado = true;
+      if (await _olgaEmailConfirmado(user)) { clearInterval(_verifTimer); location.reload(); return; }
+      ocupado = false;
+      if (clique) { var m = document.getElementById('verif-msg'); m.style.color = 'var(--warn)'; m.textContent = 'Ainda não confirmado. Abra o link que chegou no e-mail.'; }
+    }
+    window._olgaVerifConferir = function(){ confere(true); };
+    window._olgaVerifReenviar = function(){ _olgaVerifEnviar(user, true); };
+    // confirmou no celular ou em outra aba: entra sozinho (até 15 minutos)
+    var fim = Date.now() + 900000;
+    clearInterval(_verifTimer);
+    _verifTimer = setInterval(function(){ if (Date.now() > fim) clearInterval(_verifTimer); else if (!document.hidden) confere(false); }, 6000);
+    _olgaVerifEnviar(user, false);
+  }
+
   window._olgaSignInEmail = function() {
     var email = document.getElementById('login-email').value.trim();
     var senha = document.getElementById('login-senha').value;
@@ -6058,7 +6111,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       window._olgaFecharCadastro();
     } catch(e) {
       try { sessionStorage.removeItem('olgaCadastroNovo'); } catch(e3) {}
-      err.textContent = e.code === 'auth/email-already-in-use' ? 'Este email já tem uma conta. Faça login.' : 'Erro: ' + e.message;
+      err.textContent = e.code === 'auth/email-already-in-use' ? 'Este email já tem uma conta. Faça login. Se não foi você que criou, use "esqueci minha senha".' : 'Erro: ' + e.message;
     }
   };
 
@@ -7080,6 +7133,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     var authError   = document.getElementById('auth-error');
 
     if (user) {
+      if (!(await _olgaEmailConfirmado(user))) { _olgaVerifTela(user); return; }
       var email = user.email.toLowerCase();
       authError.textContent = '';
 
@@ -7829,7 +7883,7 @@ window.addEventListener('DOMContentLoaded',function(){
       <button class="print-btn" onclick="_olgaCriarConta()" style="width:100%;" onmouseover="this.style.borderColor=getComputedStyle(document.documentElement).getPropertyValue('--border2');this.style.background=getComputedStyle(document.documentElement).getPropertyValue('--surface3')" onmouseout="this.style.borderColor=getComputedStyle(document.documentElement).getPropertyValue('--border');this.style.background=getComputedStyle(document.documentElement).getPropertyValue('--surface2')">Criar conta</button>
     </div>
     <div id="cad-error" style="font-size:9px;font-family:var(--mono);color:var(--warn);letter-spacing:0.04em;min-height:14px;text-align:center;"></div>
-    <div style="font-size:9px;font-family:var(--mono);color:var(--text-muted);text-align:center;letter-spacing:0.03em;line-height:1.5;">Após criar sua conta, aguarde a ativação pelo administrador para ter acesso ao sistema.</div>
+    <div style="font-size:9px;font-family:var(--mono);color:var(--text-muted);text-align:center;letter-spacing:0.03em;line-height:1.5;">Você vai receber um e-mail para confirmar o endereço. Se o seu acesso ainda não foi liberado, o pedido segue para o administrador depois da confirmação.</div>
   </div>
 </div>
 
@@ -7881,6 +7935,14 @@ window.addEventListener('DOMContentLoaded',function(){
         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
       </button>
     </div>
+  </div>
+  <div id="verif-tela" style="display:none;flex-direction:column;align-items:center;gap:12px;max-width:320px;text-align:center;font-family:var(--sans);">
+    <div style="font-size:15px;font-weight:600;color:var(--text);">Confirme seu e-mail</div>
+    <div style="font-size:12px;color:var(--text-muted);line-height:1.5;">Enviamos um link para <b id="verif-email" style="color:var(--text);word-break:break-all;"></b>. Abra o link para liberar a entrada. Se não achar, veja no spam.</div>
+    <div id="verif-msg" style="font-size:11px;min-height:16px;color:var(--text-muted);"></div>
+    <button class="print-btn" style="width:100%;" onclick="_olgaVerifConferir()">Já confirmei</button>
+    <button class="print-btn" style="width:100%;" onclick="_olgaVerifReenviar()">Reenviar e-mail</button>
+    <button class="print-btn" style="width:100%;" onclick="_olgaSignOut()">Usar outra conta</button>
   </div>
   <div id="auth-error" style="font-size:10px;font-family:var(--mono);color:var(--warn);letter-spacing:0.04em;max-width:320px;text-align:center;min-height:16px;"></div>
   <div style="font-size:9px;font-family:var(--mono);font-weight:500;color:var(--text-muted);letter-spacing:0.1em;position:absolute;bottom:20px;">OLGA · Flux · olga-suite</div>
@@ -24213,7 +24275,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 20/12/2026 00:22';
+  var sysUpdate='última atualização do sistema · 20/12/2026 00:33';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -36636,7 +36698,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 20/12/2026 00:22</span></div>
+<div id="page-footer"><span>última atualização · 20/12/2026 00:33</span></div>
 
 </div>
 

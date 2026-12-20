@@ -4720,6 +4720,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
 </style>
 <script type="module">
   import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+  import { initializeAppCheck as _acInit, ReCaptchaEnterpriseProvider as _AcProvider } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js';
   import { getStorage, ref as stRef, uploadBytes, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js';
   import { getAuth, connectAuthEmulator, GoogleAuthProvider, GithubAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
   import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, collection, doc, getDoc, getDocs, setDoc, deleteDoc, deleteField, addDoc, serverTimestamp, query, where, documentId, orderBy, onSnapshot, writeBatch, runTransaction, terminate, clearIndexedDbPersistence, arrayUnion, arrayRemove, increment } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -4734,6 +4735,25 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   };
 
   const app  = initializeApp(firebaseConfig);
+  // APPCHECK-INICIO (SCRIPTS/appcheck_instalar.py): prova ao banco que o pedido vem desta página.
+  // O provedor padrão espera para sempre se o reCAPTCHA for bloqueado no navegador; aqui há limite de tempo.
+  const OLGA_APPCHECK_CHAVE = '6Lf9O0wuAAAAAJHDReWld1Ck2UofBixTGXpyqr9K';
+  if (!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+    let falhouEm = 0;
+    class ProvedorComLimite extends _AcProvider {
+      getToken() {
+        if (Date.now() - falhouEm < 120000) return Promise.reject(new Error('App Check indisponível'));
+        let t;
+        return Promise.race([super.getToken(), new Promise((_, rej) => { t = setTimeout(() => rej(new Error('reCAPTCHA não respondeu')), 8000); })])
+          .then(x => { clearTimeout(t); window._olgaAppCheckFalhou = false; return x; },
+                e => { clearTimeout(t); if (/não respondeu/.test(e && e.message)) falhouEm = Date.now(); window._olgaAppCheckFalhou = true; console.warn('App Check:', e && e.message); throw e; });
+      }
+    }
+    try { _acInit(app, { provider: new ProvedorComLimite(OLGA_APPCHECK_CHAVE), isTokenAutoRefreshEnabled: true }); }
+    catch (e) { console.warn('App Check não iniciado:', e); }
+  }
+  // APPCHECK-FIM
+
   const auth = getAuth(app);
   // Token de autenticação para chamar as Cloud Functions a partir do escopo não-módulo.
   window._olgaGetIdToken = function(){ return auth.currentUser ? auth.currentUser.getIdToken() : Promise.reject(new Error('Sessão expirada — entre novamente.')); };
@@ -7103,6 +7123,14 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
         }
       } catch(e) {
         console.warn('Erro ao buscar perfil:', e);
+        // sem a prova do App Check o banco recusa tudo: avisar, em vez de tratar como pessoa sem cadastro
+        if (window._olgaAppCheckFalhou && e && e.code === 'permission-denied') {
+          loginScreen.style.display = 'flex';
+          appWrap.style.display = 'none';
+          authError.style.color = '';
+          authError.textContent = 'O navegador bloqueou a verificação de segurança do Google (reCAPTCHA). Desligue o bloqueador de anúncios nesta página e recarregue.';
+          return;
+        }
       }
 
       if (!perfil) {
@@ -24185,7 +24213,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 19/12/2026 22:00';
+  var sysUpdate='última atualização do sistema · 20/12/2026 00:22';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -36608,7 +36636,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 19/12/2026 22:00</span></div>
+<div id="page-footer"><span>última atualização · 20/12/2026 00:22</span></div>
 
 </div>
 

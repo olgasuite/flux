@@ -3811,6 +3811,9 @@ mark{background:rgba(255,186,32,0.28);color:var(--accent);border-radius:2px;padd
 select.recep-select{min-width:0;} /* a regra geral de select (280px) estourava as colunas do modal */
 .recep-2col{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
 .recep-2col > *{min-width:0;}
+/* selo "Sessão para" (imprensa, júri, escolar, interna) */
+.sess-para{display:inline-flex;align-items:center;font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:.04em;line-height:1;padding:3px 6px;border:1px solid var(--text);color:var(--text);background:var(--surface);border-radius:2px;white-space:nowrap;}
+.sess-para.mini{font-size:8px;padding:2px 4px;}
 .recep-th-sort{cursor:pointer;user-select:none;white-space:nowrap;}
 .recep-th-sort:hover{color:var(--text);}
 .recep-print-btn{font-family:var(--mono);font-size:11px;background:rgba(173,198,255,0.07);border:1px solid rgba(173,198,255,0.35);color:var(--accent);padding:4px 10px;cursor:pointer;transition:all 0.12s;white-space:nowrap;}
@@ -10588,7 +10591,8 @@ function _fichaContentHTML(nome,s){
   var hasExtra=s.convidados||s.apresentacao||s.ingressos||s.access_type||s.leg_eletronica||s.col_ag||s.acessibilidades||s.para_convidados||(s.operador&&s.operador.length);
   var extraHtml='';
   if(hasExtra){
-    var checkFields=(s.apresentacao||s.leg_eletronica||s.col_ag||s.acessibilidades||s.para_convidados)?'<div class="fe-checks">'+feCheck('Apresentação',s.apresentacao)+feCheck('Leg. elet.',s.leg_eletronica)+feCheck('Debate',s.col_ag)+feCheck('Acessibilidade',s.acessibilidades)+feCheck('P/ convidados',s.para_convidados)+'</div>':'';
+    var checkFields=(s.apresentacao||s.leg_eletronica||s.col_ag||s.acessibilidades)?'<div class="fe-checks">'+feCheck('Apresentação',s.apresentacao)+feCheck('Leg. elet.',s.leg_eletronica)+feCheck('Debate',s.col_ag)+feCheck('Acessibilidade',s.acessibilidades)+'</div>':'';
+    if(_sessPara(s)!=='Público')checkFields=feRow('Sessão para',_sessPara(s))+checkFields;
     var acessLabel=_acessSim(s)?_acessSessao(s).itens.join(' · '):'';
     extraHtml='<div class="ficha-extra">'+
       (s.convidados&&!_hideGuests()?feRow('Convidados',esc(s.convidados)):'')+
@@ -11614,7 +11618,7 @@ function openApModal(nome,copiaDe){
     +'</div>'
     +'<div style="display:flex;gap:20px;flex-wrap:wrap;">'
     +'<label class="prog-modal-check-row"><input type="checkbox" id="apAcess" onchange="document.getElementById(\'apVivoBox\').style.display=this.checked?\'\':\'none\'"'+dis+(src&&/^sim$/i.test(src.acessibilidades||'')?' checked':'')+'> Acessibilidade</label>'
-    +'<label class="prog-modal-check-row"><input type="checkbox" id="apParaConv"'+dis+(src&&/^sim$/i.test(src.para_convidados||'')?' checked':'')+'> Só para convidados</label>'
+    +'<label class="prog-modal-check-row">Sessão para <select id="apParaConv" class="prog-modal-input" style="min-width:0;width:auto;"'+dis+'>'+_sessParaOpts(_sessParaVal(src))+'</select></label>'
     +'</div>'
     +'<div id="apVivoBox"'+(_acessSim(src)?'':' style="display:none;"')+'>'+_acessVivoHtml('apVivo',_acessVivo(src),ro)+'</div>'
     +(s&&s.filmes&&s.filmes.length?'<div style="font-family:var(--mono);font-size:10px;color:var(--text-muted);">Esta atividade tem '+s.filmes.length+' filme(s) vinculado(s) pela Programação — eles não são alterados aqui.</div>':'')
@@ -11679,7 +11683,7 @@ async function _apSave(){
     name_en:val('apNameEn'),activity_after:val('apApos'),activity_image:val('apImg'),activity_languages:_langTagCommit('lw_ap_idiomas'),activity_translation:_langTagCommit('lw_ap_traducao'),age_rating:val('apClassif'),
     guests:val('apGuests').split(',').map(function(x){return x.trim();}).filter(Boolean).join(', '),
     access_type:val('apAccess'),ticket_url:val('apTicket'),reserved_tickets:val('apIngr'),
-    available_accessibility:chk('apAcess'),live_accessibility:chk('apAcess')==='Sim'?_acessVivoDoForm('apVivo'):'',for_guests:chk('apParaConv'),
+    available_accessibility:chk('apAcess'),live_accessibility:chk('apAcess')==='Sim'?_acessVivoDoForm('apVivo'):'',for_guests:val('apParaConv')||'Não',
     activity_type:'paralela',activity_duration:dur>0?String(dur):''
   };
   if(!_choqueOk([_choqueDe(data,ex)]))return;
@@ -12212,7 +12216,7 @@ async function openSessoesBatchEdit(){
     +fld('Nome da sessão (substitui)','<input id="sbeName" class="cat-input" placeholder="mantém o atual">')
     +fld('Apresentação','<select id="sbeApresentacao" class="cat-input">'+simNaoOpts+'</select>')
     +fld('Debate','<select id="sbeDebate" class="cat-input">'+simNaoOpts+'</select>')
-    +fld('Para convidados','<select id="sbeForGuests" class="cat-input">'+simNaoOpts+'</select>')
+    +fld('Sessão para','<select id="sbeForGuests" class="cat-input">'+_sessParaOpts('',true)+'</select>')
     +fld('Leg. eletrônica','<select id="sbeLegElet" class="cat-input">'+simNaoOpts+'</select>')
     +fld('Acessibilidade','<select id="sbeAcess" class="cat-input">'+simNaoOpts+'</select>')
     +fld('Ingressos reservados','<input id="sbeReserved" class="cat-input" type="number" min="0" placeholder="mantém o atual">')
@@ -12569,7 +12573,7 @@ function renderGrade2(){
       if((function(){var _a=(s.acessibilidades||'').trim();return _a&&!/^n[ãa]o$/i.test(_a);})())_blkIcons+='<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" title="Acessibilidade"><circle cx="11" cy="4" r="1"/><path d="m11 9 2 7h5l-1.5 3"/><path d="M9 9H7l1 7"/><path d="M13.5 19a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0z"/></svg>';
       if(s.convidados&&s.convidados.trim())_blkIcons+='<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" title="Convidados"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
       if(s.leg_eletronica&&s.leg_eletronica.toUpperCase()==='SIM')_blkIcons+='<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" title="Leg. eletrônica"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
-      _blkIcons+=_prontSelo(s,true);
+      _blkIcons+=_sessParaSelo(s,true)+_prontSelo(s,true);
       var _blkProgName=_gradeProgName(s);
       var _blkShowName=_sessShowName(s);
       var _blkCodeDisp=stripEvPrefix(s.nome,s.evento);
@@ -12816,6 +12820,15 @@ function _prontItemTxt(s,it){
 var _PRONT_ROT={verm:['✕','Impedida'],amar:['!','Atenção'],verde:['✓','Pronta']};
 // onde o recebimento não é controlado, o verde não afirma que está pronta
 function _prontRot(p){return p.cor==='verde'&&p.semCop?['✓','Sem pendência']:_PRONT_ROT[p.cor];}
+// "Sessão para" (20/12/2026): usa o campo for_guests, que antes só dizia Sim/Não para convidados.
+// Não (ou vazio) = Público; Sim = Convidados; os outros valores são o próprio nome. Imprensa, Júri e Interna
+// não entram no relatório final; Escolar entra em linha própria.
+var _SESS_PARA=[['Não','Público'],['Sim','Convidados'],['Imprensa','Imprensa'],['Júri','Júri'],['Escolar','Escolar'],['Interna','Interna']];
+function _sessParaVal(s){var v=String((s&&s.para_convidados)||'').trim().toLowerCase(),o=_SESS_PARA.find(function(x){return x[0].toLowerCase()===v;});return o?o[0]:'Não';}
+function _sessPara(s){var v=_sessParaVal(s);return _SESS_PARA.find(function(x){return x[0]===v;})[1];}
+function _sessParaOpts(sel,lote){return(lote?'<option value="">mantém o atual</option>':'')+_SESS_PARA.map(function(x){return'<option value="'+x[0]+'"'+(!lote&&x[0]===sel?' selected':'')+'>'+x[1]+'</option>';}).join('');}
+// selo para o que não é sessão aberta ao público (convidados já tem o ícone próprio)
+function _sessParaSelo(s,mini){var p=_sessPara(s);if(p==='Público'||p==='Convidados')return'';return'<span class="sess-para'+(mini?' mini':'')+'" title="Sessão para: '+p+'">'+p+'</span>';}
 function _prontSelo(s,mini){
   if(!s||!_prontVe())return'';
   var p;try{p=_prontSessao(s);}catch(e){console.warn('prontidão:',e);return'';}
@@ -12893,7 +12906,7 @@ function _prontDashHtml(){
   rows.forEach(function(x){
     var s=x.s;
     if(s.dia!==dia){dia=s.dia;h+='<div style="padding:8px 0 2px;font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--text-dim);">'+esc(dia)+'</div>';}
-    h+='<div class="dsd-sess-row" style="cursor:pointer;" data-nome="'+esc(s.nome)+'" onclick="_prontAbrir(this.getAttribute(\'data-nome\'))"><span class="dsd-time">'+esc(s.hora)+'</span>'+_prontSelo(s)
+    h+='<div class="dsd-sess-row" style="cursor:pointer;" data-nome="'+esc(s.nome)+'" onclick="_prontAbrir(this.getAttribute(\'data-nome\'))"><span class="dsd-time">'+esc(s.hora)+'</span>'+_sessParaSelo(s)+_prontSelo(s)
       +_dashSessNome(s,_dashSessFilmes(s))+'<span class="dsd-cinema">'+esc(_sessaoLocal(s)||'')+'</span>'
       +'<span style="flex-basis:100%;color:var(--text-dim);font-size:10px;line-height:1.5;">'+esc(x.p.itens.map(function(i){return _prontItemTxt(s,i);}).join(' · '))+'</span></div>';
   });
@@ -12909,7 +12922,7 @@ function _agendaGradeDesc(s){
   var fs=(s.filmes||[]).map(function(c){var f=_copiaNaSessao(s,c)||{},d=_parseDurSecs(f.duracao||'');return'• '+e(filmDisplayTitle(c))+(d?' ('+_secsToHMS(d)+')':'');});
   if(fs.length){L.push('');L.push('<b>Filmes</b>');L=L.concat(fs);}
   var x=[],sim=function(v){return/^sim$/i.test(String(v||'').trim());};
-  if(sim(s.apresentacao))x.push('apresentação');if(sim(s.col_ag))x.push('debate');if(sim(s.leg_eletronica))x.push('legenda eletrônica');if(sim(s.acessibilidades))x.push('acessibilidade');if(sim(s.para_convidados))x.push('para convidados');
+  if(sim(s.apresentacao))x.push('apresentação');if(sim(s.col_ag))x.push('debate');if(sim(s.leg_eletronica))x.push('legenda eletrônica');if(sim(s.acessibilidades))x.push('acessibilidade');if(_sessPara(s)!=='Público')x.push('sessão para '+_sessPara(s).toLowerCase());
   if(x.length){L.push('');L.push(e(x.join(' · ')));}
   if(s.convidados&&!_hideGuests())L.push('Convidados: '+e(s.convidados));
   return L.join('<br>');
@@ -17896,7 +17909,7 @@ function openConvSessModal(nome){
   m._sessaoNome=nome;
   document.getElementById('convSessNome').textContent=nome+(s.name?' · '+s.name:'');
   document.getElementById('convSessLista').value=(s.convidados||'').split(',').map(function(x){return x.trim();}).filter(Boolean).join('\n');
-  document.getElementById('convSessPara').checked=(s.para_convidados||'')==='Sim';
+  document.getElementById('convSessPara').value=_sessParaVal(s);
   document.getElementById('convSessErr').style.display='none';
   m.style.display='flex';
   setTimeout(function(){document.getElementById('convSessLista').focus();},50);
@@ -17906,7 +17919,7 @@ async function saveConvSess(){
   var m=document.getElementById('convSessModal');
   var nome=m._sessaoNome;var s=sessoesMap[nome];if(!s||!window._olgaSessoes)return;
   var lista=(document.getElementById('convSessLista').value||'').split(/[\n,]/).map(function(x){return x.trim();}).filter(Boolean);
-  var data={guests:lista.join(', '),for_guests:document.getElementById('convSessPara').checked?'Sim':'Não'};
+  var data={guests:lista.join(', '),for_guests:document.getElementById('convSessPara').value||'Não'};
   var btn=document.getElementById('convSessSave');btn.disabled=true;btn.textContent='Salvando…';
   try{
     await window._olgaSessoes.saveField(s._docId||nome,data);
@@ -21401,7 +21414,7 @@ function renderGrade(){
       if((function(){var _a=(s.acessibilidades||'').trim();return _a&&!/^n[ãa]o$/i.test(_a);})())_blkIcons+='<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" title="Acessibilidade"><circle cx="11" cy="4" r="1"/><path d="m11 9 2 7h5l-1.5 3"/><path d="M9 9H7l1 7"/><path d="M13.5 19a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0z"/></svg>';
       if(s.convidados&&s.convidados.trim())_blkIcons+='<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" title="Convidados"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
       if(s.leg_eletronica&&s.leg_eletronica.toUpperCase()==='SIM')_blkIcons+='<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" title="Leg. eletrônica"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
-      _blkIcons+=_prontSelo(s,true);
+      _blkIcons+=_sessParaSelo(s,true)+_prontSelo(s,true);
       var _blkProgName=_gradeProgName(s);
       var _blkShowName=_sessShowName(s);
       var _blkCodeDisp=stripEvPrefix(s.nome,s.evento);
@@ -23367,7 +23380,7 @@ function renderDash(){
         if(s.apresentacao&&s.apresentacao.toUpperCase()==='SIM')extras.push('Apresentação ✓');
         if(s.leg_eletronica&&s.leg_eletronica.toUpperCase()==='SIM')extras.push('Leg. elet. ✓');
         if(s.col_ag&&s.col_ag.toUpperCase()==='SIM')extras.push('Debate ✓');
-        if(s.para_convidados&&s.para_convidados.toUpperCase()==='SIM')extras.push('P/ convidados ✓');
+        if(_sessPara(s)!=='Público')extras.push('Sessão para: '+_sessPara(s));
         if((function(){var _a=(s.acessibilidades||'').trim();return _a&&!/^n[ãa]o$/i.test(_a);})())extras.push('<svg width="14" height="14" viewBox="0 0 24 24" style="stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round;" xmlns="http://www.w3.org/2000/svg"><circle cx="11" cy="4" r="1"/><path d="m11 9 2 7h5l-1.5 3"/><path d="M9 9H7l1 7"/><path d="M13.5 19a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0z"/></svg> '+s.acessibilidades);
         bodyHtml+='<div class="dsd-sess-row'+(hasAlert?' dsd-sess-alert':'')+'" style="cursor:pointer" onclick="goToFicha(\''+safe+'\')">'+
           '<span class="dsd-date">'+s.dia+'</span>'+
@@ -24277,7 +24290,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 20/12/2026 00:41';
+  var sysUpdate='última atualização do sistema · 20/12/2026 01:06';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -26180,7 +26193,7 @@ function openProgBatchModal(){
     +bfRow('ingressos','Ingressos reservados',ingressosHtml)
     +bfRow('introduction','Apresentação','<label '+chkLbl+'><input type="checkbox" id="pb_introduction" '+chkStyle+'> Sim</label>')
     +bfRow('debate','Debate','<label '+chkLbl+'><input type="checkbox" id="pb_debate" '+chkStyle+'> Sim</label>')
-    +bfRow('for_guests','Para convidados','<label '+chkLbl+'><input type="checkbox" id="pb_for_guests" '+chkStyle+'> Sim</label>')
+    +bfRow('for_guests','Sessão para','<select id="pb_for_guests" '+inp+'>'+_sessParaOpts('Não')+'</select>')
     +bfRow('leg_elet','Leg. eletrônica','<label '+chkLbl+'><input type="checkbox" id="pb_leg_elet" '+chkStyle+'> Sim</label>')
     +bfRow('accessibility','Acessibilidade','<label '+chkLbl+'><input type="checkbox" id="pb_accessibility" '+chkStyle+'> Sim</label>')
     +bfRow('vinhetas','Vinhetas',vinHtml)
@@ -26325,7 +26338,7 @@ async function saveProgBatch(){
       if(chk('guests'))data.guests=(val('guests')||'').trim();
       if(chk('introduction'))data.has_introduction=box('introduction')?'Sim':'Não';
       if(chk('debate'))data.has_debate=box('debate')?'Sim':'Não';
-      if(chk('for_guests'))data.for_guests=box('for_guests')?'Sim':'Não';
+      if(chk('for_guests'))data.for_guests=val('for_guests')||'Não';
       if(chk('leg_elet'))data.has_electronic_subtitles=box('leg_elet')?'Sim':'Não';
       if(chk('ingressos'))data.reserved_tickets=ingressosVal;
       if(chk('accessibility')){data.available_accessibility=box('accessibility')?'Sim':'Não';if(!box('accessibility')&&s&&s.acess_vivo)data.live_accessibility='';}
@@ -26510,6 +26523,7 @@ function _progSessBadgesHtml(s){
   var html='';
   if(hasAcess)html+='<span title="'+esc(_av)+'" style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;color:#bbb;flex-shrink:0;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="4" r="1"/><path d="m11 9 2 7h5l-1.5 3"/><path d="M9 9H7l1 7"/><path d="M13.5 19a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0z"/></svg></span>';
   if(hasDebate)html+='<span title="Debate" style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;color:#bbb;flex-shrink:0;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v5z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/></svg></span>';
+  html=_sessParaSelo(s)+html;
   if(hasConv)html+='<span title="Sessão para convidados" style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;color:#bbb;flex-shrink:0;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>';
   return html;
 }
@@ -26609,7 +26623,8 @@ function _progFichaContentHTML(sessaoNome,s,prog){
   var hasExtra=s.convidados||s.apresentacao||s.ingressos||s.ticket_url||s.access_type||s.leg_eletronica||s.col_ag||s.acessibilidades||s.para_convidados||(s.operador&&s.operador.length);
   var extraHtml='';
   if(hasExtra){
-    var checkFields=(s.apresentacao||s.leg_eletronica||s.col_ag||s.acessibilidades||s.para_convidados)?'<div class="fe-checks">'+feCheck('Apresentação',s.apresentacao)+feCheck('Leg. elet.',s.leg_eletronica)+feCheck('Debate',s.col_ag)+feCheck('Acessibilidade',s.acessibilidades)+feCheck('P/ convidados',s.para_convidados)+'</div>':'';
+    var checkFields=(s.apresentacao||s.leg_eletronica||s.col_ag||s.acessibilidades)?'<div class="fe-checks">'+feCheck('Apresentação',s.apresentacao)+feCheck('Leg. elet.',s.leg_eletronica)+feCheck('Debate',s.col_ag)+feCheck('Acessibilidade',s.acessibilidades)+'</div>':'';
+    if(_sessPara(s)!=='Público')checkFields=feRow('Sessão para',_sessPara(s))+checkFields;
     var acessSet2=_acessSim(s)?_acessSessao(s).itens:[];
     extraHtml='<div class="ficha-extra">'+(s.convidados&&!_hideGuests()?feRow('Convidados',esc(s.convidados)):'')+feRow('Acesso',s.access_type)+(s.ticket_url&&/^https?:\/\//i.test(s.ticket_url)?'<div class="fe-row"><span class="fe-label">Ingresso</span><span class="fe-value accent"><a href="'+esc(s.ticket_url)+'" target="_blank" rel="noopener" style="color:inherit;">comprar</a></span></div>':'')+(s.ingressos?feRow('Ing. reservados',s.ingressos):'')+checkFields+(s.operador&&s.operador.length?'<div class="fe-row"><span class="fe-value accent">'+esc(s.operador.join(', '))+' <span style="opacity:0.6;font-weight:400;">(op. de leg.)</span></span></div>':'')+(acessSet2.length?feRow('Recursos acessib.',esc(acessSet2.join(' · '))):'')+'</div>';
   }
@@ -26672,7 +26687,7 @@ function _progFichaContentHTML(sessaoNome,s,prog){
   var _progFichaShowName=_sessShowName(s);
   html+='<div class="ficha-session-name" title="'+esc(sessaoNome)+'">'+esc(stripEvPrefix(sessaoNome,s.evento))+(_progFichaShowName?' <span style="opacity:.7;font-weight:400;">('+esc(_progFichaShowName)+')</span>':'')+'</div>';
   if(s.name&&s.name!==sessaoNome)html+='<div class="prog-sess-display-name">'+esc(s.name)+'</div>';
-  html+=_prontSelo(s)+_cvBtn(s)+_relBtn(s);
+  html+=_sessParaSelo(s)+_prontSelo(s)+_cvBtn(s)+_relBtn(s);
   html+=eventoBadge;
   if(ratingBadge)html+=ratingBadge;
   // Competitivo/Voto popular: herda da SUBMOSTRA quando a sessão pertence a uma; sem
@@ -27043,7 +27058,7 @@ function openProgSessaoModal(sessaoNome,programId,subprogramId){
   document.getElementById('progSessaoDebate').checked=s&&(s.col_ag||'').toLowerCase()==='sim';
   document.getElementById('progSessaoAcessibilidade').checked=s&&(s.acessibilidades||'').toLowerCase()==='sim';
   _progSessaoAcessVivo=s?_acessVivo(s).join(', '):'';
-  document.getElementById('progSessaoParaConvidados').checked=s&&(s.para_convidados||'').toLowerCase()==='sim';
+  document.getElementById('progSessaoParaConvidados').value=_sessParaVal(s);
   var tmplSel=document.getElementById('progVinTemplateApply');
   if(tmplSel){
     tmplSel.innerHTML='<option value="">— aplicar template de vinhetas —</option>'+tmplOpts;
@@ -27344,7 +27359,7 @@ async function saveProgSessaoModal(){
     guests:_progSessaoConvidadosTags.join(', '),
     has_introduction:document.getElementById('progSessaoApresentacao').checked?'Sim':'Não',
     has_debate:document.getElementById('progSessaoDebate').checked?'Sim':'Não',
-    for_guests:document.getElementById('progSessaoParaConvidados').checked?'Sim':'Não',
+    for_guests:document.getElementById('progSessaoParaConvidados').value||'Não',
     has_electronic_subtitles:document.getElementById('progSessaoLegEletronica').checked?'Sim':'Não',
     reserved_tickets:(document.getElementById('progSessaoIngressos').value||'').trim(),
     ticket_url:(document.getElementById('progSessaoTicketUrl').value||'').trim(),
@@ -30422,9 +30437,9 @@ function renderCatDetail(){
       var _hasAcess=(s.acessibilidades||'').trim()&&!/^n[\u00e3a]o$/i.test(s.acessibilidades||'');
       var _hasDebate=(s.col_ag||'').toLowerCase().trim()==='sim';
       var _hasConv=(s.para_convidados||'').toLowerCase().trim()==='sim';
-      var _badges='';
-      if(_hasAcess||_hasDebate||_hasConv){
-        _badges='<span class="cat-sess-badges">';
+      var _badges='',_para=_sessParaSelo(s);
+      if(_hasAcess||_hasDebate||_hasConv||_para){
+        _badges='<span class="cat-sess-badges">'+_para;
         if(_hasAcess)_badges+='<span class="cat-sess-badge cat-sess-badge-acess" title="'+s.acessibilidades+'"><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="4" r="1"/><path d="m11 9 2 7h5l-1.5 3"/><path d="M9 9H7l1 7"/><path d="M13.5 19a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0z"/></svg></span>';
         if(_hasDebate)_badges+='<span class="cat-sess-badge cat-sess-badge-debate" title="debate"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v5z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/></svg></span>';
         if(_hasConv)_badges+='<span class="cat-sess-badge cat-sess-badge-conv" title="sessão para convidados"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>';
@@ -34296,7 +34311,7 @@ var IU_SCHEMAS={
       {f:'guests',l:'Convidados',t:'s'},
       {f:'has_introduction',l:'Apresentação',t:'b'},
       {f:'has_debate',l:'Debate',t:'b'},
-      {f:'for_guests',l:'Para convidados',t:'b'},
+      {f:'for_guests',l:'Sessão para (Não = público, Sim = convidados, Imprensa, Júri, Escolar, Interna)',t:'e',opts:['','Não','Sim','Imprensa','Júri','Escolar','Interna']},
       {f:'has_electronic_subtitles',l:'Leg. eletrônica',t:'b'},
       {f:'reserved_tickets',l:'Ing. reservados',t:'n'},
       {f:'ticket_url',l:'Link de ingresso',t:'s'},
@@ -36241,7 +36256,7 @@ function _sxcPrint(){
         <textarea id="convSessLista" class="sb-input" rows="7" style="resize:vertical;font-family:var(--mono);"></textarea>
       </div>
       <label style="display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:10px;color:var(--text-dim);cursor:pointer;">
-        <input type="checkbox" id="convSessPara" style="accent-color:var(--accent);">Sessão para convidados
+        Sessão para <select id="convSessPara" class="sb-input" style="min-width:0;width:auto;"><option value="Não">Público</option><option value="Sim">Convidados</option><option value="Imprensa">Imprensa</option><option value="Júri">Júri</option><option value="Escolar">Escolar</option><option value="Interna">Interna</option></select>
       </label>
     </div>
     <div id="convSessErr" style="display:none;font-family:var(--mono);font-size:10px;color:var(--warn);padding:6px 20px;background:rgba(255,180,171,0.06);border-top:1px solid rgba(255,180,171,0.15);"></div>
@@ -36381,13 +36396,17 @@ function _sxcPrint(){
           <input id="progSessaoIngressos" type="number" min="0" step="1" class="prog-modal-input">
         </div>
         <div style="display:flex;gap:12px;">
+          <div class="prog-modal-field" style="flex:1;min-width:0;">
+            <label class="prog-modal-label" title="Imprensa, Júri e Interna não contam no relatório final">Sessão para</label>
+            <select id="progSessaoParaConvidados" class="prog-modal-input" style="min-width:0;"><option value="Não">Público</option><option value="Sim">Convidados</option><option value="Imprensa">Imprensa</option><option value="Júri">Júri</option><option value="Escolar">Escolar</option><option value="Interna">Interna</option></select>
+          </div>
           <div class="prog-modal-field" style="flex:2;">
             <label class="prog-modal-label">Link de ingresso</label>
             <input id="progSessaoTicketUrl" type="url" class="prog-modal-input" placeholder="https://">
           </div>
-          <div class="prog-modal-field" style="flex:1;">
+          <div class="prog-modal-field" style="flex:1;min-width:0;">
             <label class="prog-modal-label">Acesso</label>
-            <select id="progSessaoAccessType" class="prog-modal-input"><option value="">—</option><option value="pago">Pago</option><option value="gratuita">Gratuita</option><option value="gratuidade limitada">Gratuidade limitada</option></select>
+            <select id="progSessaoAccessType" class="prog-modal-input" style="min-width:0;"><option value="">—</option><option value="pago">Pago</option><option value="gratuita">Gratuita</option><option value="gratuidade limitada">Gratuidade limitada</option></select>
           </div>
         </div>
         <div style="display:flex;gap:20px;flex-wrap:wrap;">
@@ -36395,7 +36414,6 @@ function _sxcPrint(){
           <label class="prog-modal-check-row"><input type="checkbox" id="progSessaoLegEletronica"> Leg. eletrônica</label>
           <label class="prog-modal-check-row"><input type="checkbox" id="progSessaoDebate"> Debate</label>
           <label class="prog-modal-check-row"><input type="checkbox" id="progSessaoAcessibilidade" onchange="_progAcessUpd()"> Acessibilidade</label>
-          <label class="prog-modal-check-row"><input type="checkbox" id="progSessaoParaConvidados"> Sessão para convidados</label>
         </div>
         <div id="progSessaoAcessBox"></div>
       </div>
@@ -36700,7 +36718,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 20/12/2026 00:41</span></div>
+<div id="page-footer"><span>última atualização · 20/12/2026 01:06</span></div>
 
 </div>
 
@@ -37526,7 +37544,7 @@ function _mobRenderSessaoFicha(params){
     {label:'Leg. eletrônica', val:s.leg_eletronica},
     {label:'Debate', val:s.col_ag},
     {label:'Acessibilidade', val:s.acessibilidades},
-    {label:'P/ convidados', val:s.para_convidados},
+    {label:'P/ convidados', val:_sessPara(s)==='Convidados'?'Sim':''},
   ];
   html+='<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">';
   boxItems.forEach(function(b){
@@ -37538,7 +37556,7 @@ function _mobRenderSessaoFicha(params){
   });
   html+='</div>';
   // recursos de acessibilidade dos filmes (quando acessibilidade está ativa)
-  {var _ps=_prontSelo(s)+_cvBtn(s)+_relBtn(s);if(_ps)html+='<div style="margin-bottom:12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;">'+_ps+'</div>';}
+  {var _ps=_sessParaSelo(s)+_prontSelo(s)+_cvBtn(s)+_relBtn(s);if(_ps)html+='<div style="margin-bottom:12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;">'+_ps+'</div>';}
   if(s.acessibilidades&&s.acessibilidades.toLowerCase().indexOf('sim')!==-1){
     var acessSet=_acessSessao(s).itens;
     if(acessSet.length)html+='<div style="font-family:var(--mono);font-size:9px;color:var(--text-dim);margin-bottom:12px;">'+esc(acessSet.join(' · '))+'</div>';
@@ -38846,7 +38864,7 @@ function _mobRenderProgSessao(params,noScroll){
   if(s.convidados&&!_hideGuests())extraParts.push('Convidados: '+s.convidados);
   if(s.ingressos)extraParts.push('Ingressos reservados: '+s.ingressos);
   if(extraParts.length)html+='<div style="font-family:var(--mono);font-size:10px;color:var(--accent);background:rgba(255,186,32,0.07);border:1px solid rgba(255,186,32,0.2);border-radius:2px;padding:7px 10px;margin-bottom:10px;">'+extraParts.map(_mobEsc).join(' · ')+'</div>';
-  var boxItems=[{label:'Apresentação',val:s.apresentacao},{label:'Leg. eletrônica',val:s.leg_eletronica},{label:'Debate',val:s.col_ag},{label:'Acessibilidade',val:s.acessibilidades},{label:'P/ convidados',val:s.para_convidados}];
+  var boxItems=[{label:'Apresentação',val:s.apresentacao},{label:'Leg. eletrônica',val:s.leg_eletronica},{label:'Debate',val:s.col_ag},{label:'Acessibilidade',val:s.acessibilidades},{label:'P/ convidados',val:_sessPara(s)==='Convidados'?'Sim':''}];
   html+='<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">';
   boxItems.forEach(function(b){
     var checked=b.val&&b.val.toLowerCase().indexOf('sim')!==-1;
@@ -38855,7 +38873,7 @@ function _mobRenderProgSessao(params,noScroll){
       _mobEsc(b.label)+'</div>';
   });
   html+='</div>';
-  {var _ps=_prontSelo(s)+_cvBtn(s)+_relBtn(s);if(_ps)html+='<div style="margin-bottom:12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;">'+_ps+'</div>';}
+  {var _ps=_sessParaSelo(s)+_prontSelo(s)+_cvBtn(s)+_relBtn(s);if(_ps)html+='<div style="margin-bottom:12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;">'+_ps+'</div>';}
   if(s.acessibilidades&&s.acessibilidades.toLowerCase().indexOf('sim')!==-1){
     var acessSet2=_acessSessao(s).itens;
     if(acessSet2.length)html+='<div style="font-family:var(--mono);font-size:9px;color:var(--text-dim);margin-bottom:12px;">'+esc(acessSet2.join(' · '))+'</div>';
@@ -44509,7 +44527,7 @@ function _trafOpSessHtml(s,canOp,hdSel){
         if(si.obs.length)out+='<div class="traf-muted" style="margin-top:6px;"><b>Obs. do acervo:</b> '+esc(si.obs.join(' · '))+'</div>';
         return out;
       })()+
-    '</div>'+_prontSelo(s)+_relBtn(s)+kdmBtn+'</div>'+
+    '</div>'+_sessParaSelo(s)+_prontSelo(s)+_relBtn(s)+kdmBtn+'</div>'+
     (function(){var v=_trafSessInfo(s,films).vin;return v.length?'<div class="ficha-vinhetas"><span class="ficha-vinhetas-label">Vinhetas</span>'+v.map(function(t){return'<span class="ficha-vinheta-tag">'+esc(t)+'</span>';}).join('')+'</div>':'';})();
   html+='<div class="film-table-wrap"><table><thead><tr><th>#</th><th>Filme</th><th class="center">Lente</th><th class="center">Som</th><th>Legenda</th><th>CPL</th><th>HD de envio</th>'+
     '<th class="center">Ingest</th><th>Volume</th><th>Lente cabine</th><th>KDM</th><th>Obs.</th></tr></thead><tbody>';
@@ -44744,7 +44762,7 @@ function _mobTrafSessHtml(s,canOp,hdSel){
   var html='<div class="mob-sessao-card"><div class="mob-sessao-header"><span class="mob-sessao-hora">'+esc(s.hora)+'</span>'+
     '<div style="flex:1;min-width:0;"><div style="font-family:var(--mono);font-size:12px;font-weight:700;color:var(--text);">'+esc(s.dia)+'</div>'+
     '<div style="font-family:var(--mono);font-size:14px;font-weight:700;color:var(--accent);text-transform:uppercase;">'+esc(s.cinema)+'</div>'+
-    '<div style="font-family:var(--mono);font-size:11px;color:var(--accent);">'+esc(stripEvPrefix(s.nome,s.evento))+(s.name&&s.name!==s.nome?' <span class="traf-muted">'+esc(s.name)+'</span>':'')+'</div>'+(gb?'<div class="traf-muted">'+_trafGbStr(gb)+'</div>':'')+'</div>'+_prontSelo(s)+_relBtn(s)+kdmBtn+'</div>'+
+    '<div style="font-family:var(--mono);font-size:11px;color:var(--accent);">'+esc(stripEvPrefix(s.nome,s.evento))+(s.name&&s.name!==s.nome?' <span class="traf-muted">'+esc(s.name)+'</span>':'')+'</div>'+(gb?'<div class="traf-muted">'+_trafGbStr(gb)+'</div>':'')+'</div>'+_sessParaSelo(s)+_prontSelo(s)+_relBtn(s)+kdmBtn+'</div>'+
     (function(){
       var si=_trafSessInfo(s,films),out='';
       if(si.avisos.length)out+='<div style="display:flex;gap:6px;flex-wrap:wrap;">'+si.avisos.map(function(a){return'<span class="traf-badge traf-ovvf" style="margin:0;">'+esc(a.toUpperCase())+'</span>';}).join('')+'</div>';

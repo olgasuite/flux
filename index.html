@@ -12643,12 +12643,6 @@ function _agendaPodeConfig(){var u=window._olgaUser;return!!(u&&(u.role==='admin
 function _agendaPodeEnviar(){var u=window._olgaUser;return!!(u&&(u.role==='admin'||u.role==='admin_evento'||u.role==='editor'));}
 function _agendaBtnVis(){var v=_agendaPodeConfig();['btnGradeAgenda','btnGrade2Agenda'].forEach(function(id){var b=document.getElementById(id);if(b)b.style.display=v?'':'none';});}
 function _agendaHash(str){var h=0x811c9dc5;for(var i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0;}return h.toString(16)+'_'+str.length;}
-function _agendaTz(s){
-  var c=(getAllCinemas().map||{})[s.cinema]||{};
-  var o=String(c.utc_offset||'').trim().replace('−','-');
-  var m=o.match(/^(?:UTC|GMT)?\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?$/i);
-  return m?(m[1]+String(m[2]).padStart(2,'0')+':'+(m[3]||'00')):'';
-}
 function _agendaIso(ymd,mins){var p=ymd.split('-');return new Date(Date.UTC(+p[0],+p[1]-1,+p[2],0,mins)).toISOString().slice(0,19);}
 function _agendaVinSecs(dv){
   dv=String(dv||'').trim();if(!dv)return 0;
@@ -13016,7 +13010,8 @@ function _agendaSessoes(ev,tipo,sala,complexo){
   return sessoesArr.filter(function(s){return s.evento===ev&&s.date&&s.time&&(sala?s.cinema===sala:(complexo?_getSalaComplexo(s.cinema)===complexo:true));});
 }
 function _agendaItem(s,tipo){
-  var ymd=s.date.toISOString().slice(0,10),ini=s.time.h*60+s.time.m,dur=Math.max(1,Math.round(_agendaDurSecs(s)/60)),tz=_agendaTz(s);
+  var ymd=s.date.toISOString().slice(0,10),ini=s.time.h*60+s.time.m,dur=Math.max(1,Math.round(_agendaDurSecs(s)/60)),tz='';
+  // a agenda usa o horário indicado na sessão (sem fuso: a Function põe America/Sao_Paulo); o UTC da sala serve só para o KDM
   var code=stripEvPrefix(s.nome,s.evento);
   var tit=(s.name&&s.name!==s.nome&&s.name!==code)?s.name:(_sessShowName(s)||((s.filmes&&s.filmes.length)?filmDisplayTitle(s.filmes[0])+(s.filmes.length>1?' (+'+(s.filmes.length-1)+')':''):''));
   var it={k:s.nome,s:(tipo==='grade'?(_sessaoLocal(s)||'—')+' · ':'')+code+(tit?' · '+tit:''),d:tipo==='grade'?_agendaGradeDesc(s):_agendaFichaDesc(s),l:_sessaoLocal(s)||'',ini:_agendaIso(ymd,ini)+tz,fim:_agendaIso(ymd,ini+dur)+tz};
@@ -24318,7 +24313,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 20/12/2026 13:03';
+  var sysUpdate='última atualização do sistema · 20/12/2026 21:00';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -37097,7 +37092,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 20/12/2026 13:03</span></div>
+<div id="page-footer"><span>última atualização · 20/12/2026 21:00</span></div>
 
 </div>
 

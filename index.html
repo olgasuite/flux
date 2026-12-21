@@ -24313,7 +24313,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 20/12/2026 21:00';
+  var sysUpdate='última atualização do sistema · 20/12/2026 23:12';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -24362,7 +24362,7 @@ function _rfinAbas(abas,off){return abas.filter(function(a){return(off||[]).inde
 // uniformiza o que varia de evento para evento (listas escritas como texto, título vazio, cor e nome do evento)
 function _rfinPreparar(O,id,d){
   var lista=function(v){return(Array.isArray(v)?v:String(v||'').split(/\s*;\s*/)).map(function(x){return String(x||'').trim();}).filter(Boolean);};
-  Object.keys(O.filmes).forEach(function(c){var f=O.filmes[c];['director','countries','genre','distribution_company'].forEach(function(k){f[k]=lista(f[k]);});f.title_pt=f.title_pt||f.title||f.original_title||c;});
+  Object.keys(O.filmes).forEach(function(c){var f=O.filmes[c];['director','countries','genre','distribution_company'].forEach(function(k){f[k]=lista(f[k]);});f._semTitulo=!(f.title_pt||f.title||f.original_title);f.title_pt=f.title_pt||f.title||f.original_title||f.system_name||c;});
   var ev=Object.assign({},d);ev.nome_exibicao=d.nome_exibicao||d.nome||id;
   ev.cor={bg:/^#[0-9a-f]{6}$/i.test((d.cor&&d.cor.bg)||'')?d.cor.bg:'#3B5B7A'};
   O.eventos={};O.eventos[id]=ev;return O;
@@ -24383,7 +24383,7 @@ const total=soma(S),temP=total>0,renda=S.reduce((x,s)=>x+s.ren,0),mostras=grupo(
 const porFilme={};S.forEach(s=>(s.films||[]).forEach(c=>{if(F[c])(porFilme[c]=porFilme[c]||[]).push(s);}));
 const fl=Object.keys(porFilme).map(c=>({c,f:F[c],a:porFilme[c],pub:soma(porFilme[c])}));
 // longa = 70 min ou mais (sem duração, vale o tipo cadastrado). Sessão sem longa conta como programa: o mesmo conjunto de filmes soma numa linha só
-const min=f=>+(String(f?.runtime||'').match(/\d+/)||[0])[0],longa=f=>min(f)?min(f)>=70:f?.film_type==='longa',tit=f=>f.title_pt||f.title||f.original_title;
+const min=f=>+(String(f?.runtime||'').match(/\d+/)||[0])[0],longa=f=>min(f)?min(f)>=70:f?.film_type==='longa',tit=f=>f.title_pt||f.title||f.original_title||f.system_name;
 const top=fl.filter(x=>longa(x.f)).sort((a,b)=>b.pub-a.pub).slice(0,10);top.forEach(x=>{x.nc=x.a.filter(s=>s.films.some(c=>c!==x.c&&F[c]&&!longa(F[c]))).length;x.com=[...new Set(x.a.flatMap(s=>s.films.filter(c=>c!==x.c&&F[c]&&!longa(F[c]))))].map(c=>tit(F[c]));});
 const pm={};S.forEach(s=>{const fs_=(s.films||[]).filter(c=>F[c]);if(!fs_.length||fs_.some(c=>longa(F[c])))return;const k=[...fs_].sort().join();(pm[k]=pm[k]||{fs:fs_,a:[]}).a.push(s);});
 const bonito=s=>s===s.toUpperCase()?s.toLowerCase().replace(/\p{L}+/gu,(w,i)=>/^(de|da|do|das|dos|e|em|por|para|com|a|o)$/.test(w)&&!/[:\-]\s*$/.test(s.slice(0,i))&&i?w:w[0].toUpperCase()+w.slice(1)):s;
@@ -24458,7 +24458,7 @@ const pl=(q,a,b)=>`${n(q)} ${q===1?a:b}`,V=c=>Object.values(O[c]||{}),cont=(L,k)
 const D3=['domingo','segunda','terça','quarta','quinta','sexta','sábado'],dow=d=>new Date(d+'T12:00').getDay(),dia=d=>d?d.slice(8,10)+'/'+d.slice(5,7):'';
 const num=v=>/^\d+(\.\d+)?$/.test(String(v??''))?+v:null,sim=v=>/^sim$/i.test(v||'');
 const cin={};V('cinemas').forEach(c=>cin[c.venue_name]=c);
-const F=O.filmes||{},tit=c=>{const f=F[c]||{};return f.title_pt||f.title||f.original_title||c;},min=f=>+(String(f?.runtime||'').match(/\d+/)||[0])[0],longa=f=>min(f)?min(f)>=70:f?.film_type==='longa';
+const F=O.filmes||{},tit=c=>{const f=F[c]||{};return f.title_pt||f.title||f.original_title||f.system_name||c;},min=f=>+(String(f?.runtime||'').match(/\d+/)||[0])[0],longa=f=>min(f)?min(f)>=70:f?.film_type==='longa';
 const T=Object.entries(O.sessoes).map(([id,s])=>{const pub=num(O.sessoes_publico?.[id]?.total_audience),ren=num(O.sessoes_renda?.[id]?.total_revenue),lug=+(cin[s.venue_name]?.seat_count||0),res=num(s.reserved_tickets)||0;
  return{id,...s,para:({sim:'Convidados',imprensa:'Imprensa','júri':'Júri',escolar:'Escolar',interna:'Interna'})[String(s.for_guests||'').toLowerCase()]||'Público',pub,ren,lug,np:pub===null?0:Math.min(res,pub),oc:pub!==null&&lug?pub/lug:null,cx:cin[s.venue_name]?.complex_name||s.venue_name||s.venue_custom||'',mostra:O.programs?.[s.program_id]?.name||'',fs:(s.films||[]).filter(c=>F[c]),h:+(s.time||'').slice(0,2)};}).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
 const ePar=s=>s.activity_type==='paralela'||O.programs?.[s.program_id]?.tipo==='paralela',PAR=T.filter(ePar),C=T.filter(s=>!ePar(s)),S=C.filter(s=>['Público','Convidados'].includes(s.para)&&(s.fs.length||s.pub!==null));
@@ -24590,6 +24590,7 @@ function _rfinFaltas(O){
   add('sessão já exibida sem público lançado','sessões já exibidas sem público lançado',S.filter(function(s){return(s.date||'')<h&&!/^\d+$/.test(pub(s));}).map(ns),'bilheteria','Bilheteria');
   add('sessão com público zero','sessões com público zero',S.filter(function(s){return/^0+$/.test(pub(s));}).map(ns),'bilheteria','Bilheteria');
   add('sala sem lotação (a ocupação não é calculada)','salas sem lotação (a ocupação não é calculada)',S.map(function(s){return s.venue_name;}).filter(function(v,i,a){return v&&a.indexOf(v)===i&&!(+((cin[v]||{}).seat_count||0));}),'cinemas','Cinemas');
+  add('filme sem título (sai com o nome no sistema)','filmes sem título (saem com o nome no sistema)',Object.keys(us).filter(function(c){return us[c]._semTitulo;}).map(function(c){return us[c].title_pt;}).sort(function(a,b){return a.localeCompare(b,'pt-BR');}),'catalogo','Selecionados');
   [['countries','sem país'],['director','sem direção'],['runtime','sem duração'],['foto_principal','sem foto'],['genre','sem gênero'],['distribution_company','sem distribuidora']].forEach(function(x){
     add('filme '+x[1],'filmes '+x[1],Object.keys(us).filter(function(c){var v=us[c][x[0]];return!v||(Array.isArray(v)&&!v.length);}).map(function(c){return us[c].title_pt;}).sort(function(a,b){return a.localeCompare(b,'pt-BR');}),'catalogo','Selecionados');
   });
@@ -37092,7 +37093,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 20/12/2026 21:00</span></div>
+<div id="page-footer"><span>última atualização · 20/12/2026 23:12</span></div>
 
 </div>
 

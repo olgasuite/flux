@@ -13093,7 +13093,7 @@ async function _agendaSyncCal(a,completo){
 // ── automático: chamado pelo listener quando este navegador grava (snapshot com escrita pendente)
 var _agendaAutoEvs=new Set(),_agendaAutoT=null,_agendaAutoRodando=false;
 window._agendaAuto=function(evs){
-  if(!evs||!evs.size||!_agendaPodeEnviar())return;
+  if(!evs||!evs.size||!(_agendaPodeEnviar()||_ragPode()))return;
   evs.forEach(function(e){_agendaAutoEvs.add(e);});
   clearTimeout(_agendaAutoT);_agendaAutoT=setTimeout(_agendaAutoRun,8000);
 };
@@ -13106,11 +13106,16 @@ async function _agendaAutoRun(){
       var ev=evs[i];
       try{
         var r=await _agendaListar(ev);
-        if(!r||!r.edita||!r.agendas||!r.agendas.length)continue;
-        await _agendaPrep(ev);
-        for(var j=0;j<r.agendas.length;j++){
-          try{await _agendaSyncCal(r.agendas[j],false);}catch(e){console.warn('agenda automática',r.agendas[j].id,e);}
+        if(!r||!r.agendas||!r.agendas.length)continue;
+        var _agG=r.agendas.filter(function(a){return a.tipo!=='receptivo';});
+        if(r.edita&&_agG.length){
+          await _agendaPrep(ev);
+          for(var j=0;j<_agG.length;j++){
+            try{await _agendaSyncCal(_agG[j],false);}catch(e){console.warn('agenda automática',_agG[j].id,e);}
+          }
         }
+        // sessões mudaram: as agendas do Receptivo trazem os convidados nas sessões
+        if(r.recepEdita&&r.agendas.some(function(a){return a.tipo==='receptivo';})){try{await _ragSyncEv(ev,false);}catch(e){console.warn('agenda do receptivo',ev,e);}}
       }catch(e){console.warn('agenda automática',ev,e);}
     }
   }finally{_agendaAutoRodando=false;}
@@ -13276,6 +13281,236 @@ async function _agendaRemover(i){
     await _olgaCallFn(_AGENDA_FN,{acao:'remover',evento:u.ev,tipo:u.tipo,sala:l.sala,complexo:l.complexo||''});
     u.ocupado=false;await _agendaRender(true);_agendaMsg('Agenda removida.');
   }catch(e){u.ocupado=false;_agendaMsg('Erro: '+e.message,true);}
+}
+
+/* ═══ GOOGLE AGENDA DO RECEPTIVO (21/12/2026) ═════════════════════════
+   Três recortes por evento, na mesma Function das agendas da Grade (tipo 'receptivo'):
+   equipe = voos, ônibus, transfers, check-ins/outs e convidados nas sessões; transfer = só os transfers (motoristas);
+   convidado = a agenda de UM convidado (o e-mail é opcional: o convite traz o link de assinatura).
+   Só quem edita o Receptivo do evento cuida delas. Atualiza sozinha quando este navegador grava algo do Receptivo
+   ou quando muda uma sessão; "Enviar tudo de novo" cobre o que foi feito por script. */
+var _ragUI=null,_ragAutoEvs=new Set(),_ragAutoT=null,_ragAutoRodando=false;
+function _ragPode(){return!!(window._olgaCanEdit&&window._olgaCanEdit('receptivo')&&(!window._recepVeReservado||window._recepVeReservado())&&!(window._olgaHasRestricao&&window._olgaHasRestricao('receptivo.somente_credenciamento')));}
+function _ragBtn(gid){return _ragPode()?'<button class="recep-print-btn" onclick="_ragAbrir('+(gid?'\''+_re(gid)+'\'':'')+')" title="Mandar para o Google Agenda: equipe, motoristas e convidados">📅 Google Agenda</button>':'';}
+// 'YYYY-MM-DDTHH:MM' + minutos → horário local sem fuso (a Function põe America/Sao_Paulo)
+function _ragMin(dt,add){var m=/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/.exec(dt||'');return m?_agendaIso(m[1],(+m[2])*60+(+m[3])+(add||0)):'';}
+function _ragNomeSub(a){return a.sub==='equipe'?'Equipe do receptivo':a.sub==='transfer'?'Transfers (motoristas)':'Convidado';}
+// compromissos de uma agenda, a partir dos dados do Receptivo (D = _rpDados) e das sessões
+function _ragItens(D,ev,sub,gid){
+  var gm={},hm={},out=[],eq=sub==='equipe',cv=sub==='convidado';
+  D.guests.forEach(function(g){gm[g.id]=g.data;});
+  (D.hotels||[]).forEach(function(h){hm[h.id]=h.data;});
+  var de=function(id){return!cv||id===gid;};
+  var nm=function(id){return(gm[id]&&gm[id].name)||'convidado';};
+  var tel=function(id){var c=(gm[id]||{}).contact||{};return[c.phone,c.email].filter(Boolean).join(' · ');};
+  var txt=function(linhas){return linhas.filter(Boolean).map(_re).join('<br>');};
+  var add=function(k,s,dt,dur,d,l){var ini=_ragMin(dt,0);if(!ini)return;var it={k:k,s:s,ini:ini,fim:_ragMin(dt,dur),d:d,l:l||''};it.h=_agendaHash(JSON.stringify([it.s,it.d,it.l,it.ini,it.fim]));out.push(it);};
+  var voos=D.flights.filter(function(f){return f.data.event_id===ev&&de(f.data.guest_id);});
+  // voos e ônibus
+  if(sub!=='transfer')voos.forEach(function(f){
+    var fd=f.data,bus=_recepIsBus(f),ch=fd.type==='chegada';
+    var acao=bus?(ch?'Chegada de ônibus':'Saída de ônibus'):(ch?'Pouso':'Decolagem');
+    var num=bus?[fd.company,fd.flight_number?'linha '+fd.flight_number:''].filter(Boolean).join(' '):(fd.flight_number||'');
+    var rota=[fd.origin,fd.destination].filter(Boolean).join(' → ');
+    add('f:'+f.id,(eq?nm(fd.guest_id)+' · ':'')+(ch?'↓ ':'↑ ')+acao+(num?' · '+num:'')+(rota?' · '+rota:''),fd.datetime,30,
+      txt([eq?nm(fd.guest_id)+(tel(fd.guest_id)?' · '+tel(fd.guest_id):''):'',(bus?'Ônibus ':'Voo ')+(num||'')+(fd.seat?' · poltrona '+fd.seat:''),rota,eq&&fd.notes?'Obs.: '+fd.notes:'']),
+      ch?fd.destination:fd.origin);
+  });
+  // transfers: para quem dirige, o voo de chegada ou de partida do mesmo dia vai junto
+  D.transfers.filter(function(t){return t.data.event_id===ev&&de(t.data.guest_id);}).forEach(function(t){
+    var td=t.data,o=_recepResolveLoc(td.origin,td.origin_ref)||td.origin||'',d=_recepResolveLoc(td.destination,td.destination_ref)||td.destination||'';
+    var dia=(td.datetime||'').slice(0,10),cat=td.category==='chegada'?'chegada':td.category==='partida'?'partida':'';
+    var v=cat?voos.filter(function(f){return f.data.guest_id===td.guest_id&&f.data.type===cat&&(f.data.datetime||'').slice(0,10)===dia;})[0]:null;
+    var vt=v?((_recepIsBus(v)?'Ônibus ':'Voo ')+(v.data.flight_number||'')+' · '+(cat==='chegada'?(_recepIsBus(v)?'chega':'pousa'):(_recepIsBus(v)?'sai':'decola'))+' às '+(_rpHora(v.data.datetime)||'?')):'';
+    add('t:'+t.id,(cv?'':nm(td.guest_id)+' · ')+'Transfer · '+(o||'?')+' → '+(d||'?'),td.datetime,60,
+      txt([cv?'':nm(td.guest_id)+(tel(td.guest_id)?' · '+tel(td.guest_id):''),(cat?'Transfer de '+cat:'Deslocamento')+(td.vehicle_type?' · '+td.vehicle_type:''),'De: '+(o||'?'),'Para: '+(d||'?'),vt,cv?'':'Status: '+(td.status||'pendente'),!cv&&td.notes?'Obs.: '+td.notes:'']),o);
+  });
+  // hotel
+  if(sub!=='transfer')D.bookings.forEach(function(b){
+    var bd=b.data,bev=bd.event_id||(gm[bd.guest_id]||{}).event_id;
+    if(bev!==ev||bd.status==='cancelado'||!de(bd.guest_id))return;
+    var h=hm[bd.hotel_id]||{},hn=h.name||'hotel',end=h.address?hn+' — '+h.address:hn;
+    [['in',bd.check_in_date,bd.check_in_time,'14:00','Check-in'],['out',bd.check_out_date,bd.check_out_time,'12:00','Check-out']].forEach(function(x){
+      if(!x[1])return;
+      add('b'+x[0]+':'+b.id,(eq?nm(bd.guest_id)+' · ':'')+x[4]+' · '+hn,x[1]+'T'+(x[2]||x[3]),30,
+        txt([eq?nm(bd.guest_id)+(tel(bd.guest_id)?' · '+tel(bd.guest_id):''):'',end,bd.room_number?'Quarto '+bd.room_number:'',bd.confirmation_code?'Código da reserva: '+bd.confirmation_code:'',x[2]?'':'Horário não informado no Flux (marcado '+x[3]+').',eq?'Status: '+(bd.status||'reservado'):'']),end);
+    });
+  });
+  // sessões com convidados (ligação pelo nome, como no resto do Receptivo); quem recusou não entra
+  if(sub!=='transfer'){
+    var idx={};D.guests.forEach(function(g){if(g.data.event_id!==ev)return;var k=_cvNorm(g.data.name);if(k)(idx[k]=idx[k]||[]).push(g.id);});
+    sessoesArr.forEach(function(s){
+      if(s.evento!==ev||!s.date||!s.time||!s.convidados)return;
+      var sid=_cvSid(s),lig=_cvNomesTxt(s).map(function(n){var a=idx[_cvNorm(n)]||[],id=a.length===1?a[0]:'';var c=id?((gm[id].convites||{})[sid]||{}):{};return{n:n,id:id,sit:c.sit||''};}).filter(function(x){return x.sit!=='recusou';});
+      if(cv)lig=lig.filter(function(x){return x.id===gid;});
+      if(!lig.length)return;
+      var ymd=s.date.toISOString().slice(0,10),ini=s.time.h*60+s.time.m,dur=120;try{dur=Math.max(30,Math.round(_agendaDurSecs(s)/60));}catch(e){}
+      var dt=ymd+'T'+String(Math.floor(ini/60)).padStart(2,'0')+':'+String(ini%60).padStart(2,'0');
+      var fil=(s.filmes||[]).map(filmDisplayTitle).filter(Boolean);
+      add('s:'+s.nome,(eq?'Convidados · ':'')+_cvTit(s)+(eq?' · '+lig.map(function(x){return x.n;}).join(', '):''),dt,dur,
+        txt([_sessaoLocal(s),fil.length?'Filmes: '+fil.join(', '):'',eq?'Convidados: '+lig.map(function(x){return x.n+(x.sit?' ('+(_CV_SIT[x.sit]||x.sit).toLowerCase()+')':'');}).join(', '):'']),_sessaoLocal(s));
+    });
+  }
+  return out;
+}
+var _ragHashes={};
+async function _ragSync(a,completo){
+  var itens=_ragItens(_rpDados,a.evento,a.sub,a.guest),todas=itens.map(function(x){return x.k;});
+  var prev=completo?null:_ragHashes[a.id];
+  if(prev&&Object.keys(prev).length===todas.length&&itens.every(function(x){return prev[x.k]===x.h;}))return{semMudanca:true,iguais:todas.length};
+  var mud=prev?itens.filter(function(x){return prev[x.k]!==x.h;}):itens;
+  var body={acao:'sincronizar',evento:a.evento,tipo:'receptivo',sub:a.sub,guest:a.guest||'',eventos:mud,todas:todas,permitirVazio:true};
+  var r=await _olgaCallFn(_AGENDA_FN,body);
+  if(r.faltam&&r.faltam.length){var fm=new Set(r.faltam);var r2=await _olgaCallFn(_AGENDA_FN,Object.assign({},body,{eventos:itens.filter(function(x){return fm.has(x.k);})}));['criados','atualizados','apagados'].forEach(function(k){r[k]=(r[k]||0)+(r2[k]||0);});r.erros=(r.erros||[]).concat(r2.erros||[]);}
+  if(!r.erros||!r.erros.length){var m={};itens.forEach(function(x){m[x.k]=x.h;});_ragHashes[a.id]=m;}
+  r.n=itens.length;return r;
+}
+async function _ragSyncEv(ev,completo){
+  var r=await _agendaListar(ev,completo);
+  var ags=((r&&r.recepEdita&&r.agendas)||[]).filter(function(a){return a.tipo==='receptivo';});
+  if(!ags.length)return{n:0,erros:[]};
+  await _rpCarregar();
+  var erros=[];
+  for(var i=0;i<ags.length;i++){try{var x=await _ragSync(ags[i],completo);if(x.erros)erros=erros.concat(x.erros);}catch(e){erros.push(ags[i].nome+': '+e.message);}}
+  return{n:ags.length,erros:erros};
+}
+// automático: gravações do Receptivo feitas neste navegador (as APIs são embrulhadas na 1ª vez que o módulo abre)
+function _ragMarcar(ev){
+  if(!_ragPode())return;
+  (ev?[ev]:Array.from(activeEventsReceptivo)).forEach(function(e){if(e)_ragAutoEvs.add(e);});
+  clearTimeout(_ragAutoT);_ragAutoT=setTimeout(_ragAutoRun,8000);
+}
+async function _ragAutoRun(){
+  if(_ragAutoRodando){_ragAutoT=setTimeout(_ragAutoRun,5000);return;}
+  _ragAutoRodando=true;var evs=Array.from(_ragAutoEvs);_ragAutoEvs.clear();
+  try{for(var i=0;i<evs.length;i++){try{await _ragSyncEv(evs[i],false);}catch(e){console.warn('agenda do receptivo',evs[i],e);}}}
+  finally{_ragAutoRodando=false;}
+}
+function _ragInstalar(){
+  ['_olgaFlights','_olgaTransfers','_olgaBookings','_olgaGuests'].forEach(function(n){
+    var api=window[n];if(!api||api._ragOk)return;api._ragOk=true;
+    ['save','remove','setFields','saveField','setConvite'].forEach(function(fn){
+      var orig=api[fn];if(typeof orig!=='function')return;
+      api[fn]=async function(){var r=await orig.apply(this,arguments);try{var d=arguments[1];_ragMarcar((d&&typeof d==='object'&&d.event_id)||_recepSelectedEvent||'');}catch(e){}return r;};
+    });
+  });
+}
+// ── janela
+function _ragAbrir(gid){
+  if(!_ragPode()){alert('Só quem edita o Receptivo manda as agendas.');return;}
+  var evs=_recepActiveEvKeys();
+  var g=gid?(_recepGuests||[]).find(function(x){return x.id===gid;}):null;
+  var ev=(g&&g.data.event_id)||_recepSelectedEvent||evs[0];
+  if(!ev){alert('Escolha um evento na barra de eventos primeiro.');return;}
+  var m=document.getElementById('ragModal');
+  if(!m){m=document.createElement('div');m.id='ragModal';m.setAttribute('onclick','if(_cliqueNoFundo(event))_ragFechar()');m.style.cssText='display:none;position:fixed;inset:0;z-index:6100;background:rgba(0,0,0,0.78);align-items:flex-start;justify-content:center;padding:6vh 16px 16px;overflow-y:auto;';document.body.appendChild(m);}
+  _ragUI={ev:ev,evs:evs,gid:gid||'',q:'',ocupado:false,r:null};
+  m.style.display='flex';_ragRender(true);
+}
+function _ragFechar(){if(_ragUI&&_ragUI.ocupado)return;var m=document.getElementById('ragModal');if(m)m.style.display='none';}
+function _ragMsg(t,erro){var el=document.getElementById('ragMsg');if(el){el.textContent=t||'';el.style.color=erro?'var(--danger,#e5484d)':'var(--text-dim)';}}
+function _ragAg(sub,gid){var u=_ragUI;return((u.r&&u.r.agendas)||[]).filter(function(a){return a.tipo==='receptivo'&&a.sub===sub&&(sub!=='convidado'||a.guest===gid);})[0]||null;}
+function _ragLinhaHtml(key,nome,sub,gid,dica){
+  var a=_ragAg(sub,gid),dest=a&&a.destinatarios?a.destinatarios.join(', '):'';
+  var st=a?('agenda criada'+(a.ultima_sync?' · '+(a.n_eventos||0)+' compromissos · enviada '+_agendaQuando(a.ultima_sync):' · ainda não enviada')+(a.ultimo_erro?' · ⚠ '+a.ultimo_erro:'')):'sem agenda';
+  var at='data-sub="'+sub+'" data-g="'+_re(gid||'')+'"';
+  return'<div class="rag-lin" data-k="'+_re(key)+'" style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;">'
+    +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap;"><b style="font-size:12px;">'+_re(nome)+'</b><span style="font-family:var(--mono);font-size:9px;color:var(--text-muted);">'+_re(st)
+    +(a?' · <a href="https://calendar.google.com/calendar/r?cid='+encodeURIComponent(a.calendarId)+'" target="_blank" rel="noopener" style="color:var(--accent);">abrir no Google</a> · <a href="#" '+at+' onclick="_ragRemover(this);return false;" style="color:var(--text-muted);">remover agenda</a>':'')+'</span></div>'
+    +'<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><input class="sb-input rag-dest" '+at+' value="'+_re(dest)+'" placeholder="'+_re(dica)+'" style="flex:1;min-width:200px;font-family:var(--mono);font-size:11px;">'
+    +'<button class="print-btn" '+at+' onclick="_ragSalvar(this)">'+(a?'Salvar e enviar':'Criar e enviar')+'</button>'
+    +(a?'<button class="print-btn" '+at+' onclick="_ragConvite(this)" title="Copia a mensagem com os links para mandar pelo WhatsApp ou e-mail">📋 Copiar convite</button>':'')+'</div></div>';
+}
+async function _ragRender(buscar){
+  var u=_ragUI,m=document.getElementById('ragModal');if(!u||!m)return;
+  var evSel=u.evs.length>1?'<select class="sb-input" style="max-width:240px;" onchange="_ragUI.ev=this.value;_ragUI.gid=\'\';_ragRender(true)">'+u.evs.map(function(e){return'<option value="'+_re(e)+'"'+(e===u.ev?' selected':'')+'>'+_re(_recepEvLabel(e))+'</option>';}).join('')+'</select>':'<b>'+_re(_recepEvLabel(u.ev))+'</b>';
+  var shell=function(corpo){m.innerHTML='<div class="sb-wrap" style="max-width:800px;width:100%;"><div class="sb-header"><span class="sb-title">Google Agenda · Receptivo</span><button onclick="_ragFechar()" style="background:none;border:none;color:var(--text-muted);font-size:18px;cursor:pointer;line-height:1;">×</button></div><div class="sb-body" style="gap:10px;">'+corpo+'</div></div>';};
+  if(buscar){
+    shell('<div style="font-family:var(--mono);font-size:11px;color:var(--text-dim);">Evento: '+evSel+'</div><div style="font-family:var(--mono);font-size:11px;color:var(--text-muted);padding:16px 0;">Carregando…</div>');
+    try{u.r=await _agendaListar(u.ev,true);await _rpCarregar();}catch(e){shell('<div style="color:var(--danger,#e5484d);font-family:var(--mono);font-size:11px;">Não foi possível ler as agendas: '+_re(e.message)+'</div>');return;}
+    if(!u.r.recepEdita){shell('<div style="font-size:12px;">Só quem edita o Receptivo deste evento manda as agendas.</div>');return;}
+  }
+  var gs=_rpDados.guests.filter(function(g){return g.data.event_id===u.ev;}).sort(function(a,b){return(a.data.name||'').localeCompare(b.data.name||'','pt-BR');});
+  var html='<div style="font-family:var(--mono);font-size:11px;color:var(--text-dim);">Evento: '+evSel+'</div>'
+    +'<div style="font-size:12px;line-height:1.5;color:var(--text-dim);">Cada agenda vira um calendário no Google e se atualiza sozinha quando alguém muda viagens, transfers, hotel ou sessões no Flux. A <b>equipe</b> recebe tudo, com o telefone dos convidados. <b>Transfers</b> leva só os transfers, com o voo do mesmo dia. A agenda de <b>cada convidado</b> tem só o que é dele, sem observações internas; o e-mail é opcional, porque o convite também traz um link de assinatura.</div>'
+    +_ragLinhaHtml('equipe','Equipe do receptivo','equipe','','e-mails da equipe (separados por vírgula)')
+    +_ragLinhaHtml('transfer','Transfers (motoristas)','transfer','','e-mails de quem dirige ou coordena os carros');
+  var com=gs.filter(function(g){return _ragAg('convidado',g.id);}).length;
+  html+='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;"><b style="font-size:12px;">Convidados</b><span style="font-family:var(--mono);font-size:9px;color:var(--text-muted);">'+com+' de '+gs.length+' com agenda</span>'
+    +'<input class="sb-input" id="ragBusca" style="flex:1;min-width:160px;font-size:11px;" placeholder="buscar convidado" value="'+_re(u.q)+'" oninput="_ragUI.q=this.value;_ragFiltrar()"></div>'
+    +'<div id="ragConvs" style="display:flex;flex-direction:column;gap:6px;max-height:42vh;overflow-y:auto;padding-right:4px;">'
+    +(gs.length?gs.map(function(g){var c=(g.data.contact||{}).email||'';return _ragLinhaHtml('g:'+_cvNorm(g.data.name),g.data.name||g.id,'convidado',g.id,'e-mail do convidado (opcional)'+(c?' · na ficha: '+c:''));}).join(''):'<div class="traf-muted">Nenhum convidado neste evento.</div>')
+    +'</div>'
+    +'<textarea id="ragConviteTxt" class="sb-input" rows="10" readonly style="display:none;font-family:var(--mono);font-size:10px;resize:vertical;"></textarea>'
+    +'<div id="ragMsg" style="font-family:var(--mono);font-size:10px;color:var(--text-dim);min-height:14px;"></div>'
+    +'<div style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;"><button class="print-btn" onclick="_ragTudo()">↻ Enviar tudo de novo</button><button class="print-btn" onclick="_ragFechar()">Fechar</button></div>';
+  shell(html);
+  if(u.gid){var g0=gs.find(function(g){return g.id===u.gid;});if(g0){u.q=g0.data.name||'';var b=document.getElementById('ragBusca');if(b)b.value=u.q;}u.gid='';}
+  _ragFiltrar();
+}
+function _ragFiltrar(){var q=_cvNorm(_ragUI&&_ragUI.q||'');document.querySelectorAll('#ragConvs .rag-lin').forEach(function(el){el.style.display=!q||el.getAttribute('data-k').indexOf(q)>=0?'':'none';});}
+function _ragTravar(v){_ragUI.ocupado=v;document.querySelectorAll('#ragModal button').forEach(function(b){b.disabled=v;});}
+async function _ragSalvar(btn){
+  var u=_ragUI;if(!u||u.ocupado)return;
+  var sub=btn.getAttribute('data-sub'),gid=btn.getAttribute('data-g')||'';
+  var inp=btn.parentNode.querySelector('.rag-dest'),em=_agendaEmails(inp&&inp.value);
+  if(inp&&String(inp.value).trim()&&!em.length){_ragMsg('E-mail inválido.',true);return;}
+  _ragTravar(true);var erros=[],conv=null,res='';
+  try{
+    _ragMsg('Preparando a agenda…');
+    var c=await _olgaCallFn(_AGENDA_FN,{acao:'configurar',evento:u.ev,tipo:'receptivo',sub:sub,guest:gid,destinatarios:em});
+    if(c.acl&&c.acl.erros&&c.acl.erros.length)erros=erros.concat(c.acl.erros);
+    try{var cv=await _olgaCallFn(_AGENDA_FN,{acao:'convite',evento:u.ev,tipo:'receptivo',sub:sub,guest:gid});conv={txt:_ragConviteTexto(cv,sub,em.length>0)};conv.ok=await _agendaCopiar(conv.txt);}catch(e){erros.push('convite: '+e.message);}
+    u.r=await _agendaListar(u.ev,true);
+    _ragMsg('Enviando…');
+    var a=_ragAg(sub,gid);
+    if(a){await _rpCarregar();var x=await _ragSync(a,true);if(x.erros&&x.erros.length)erros=erros.concat(x.erros);res=x.n+' compromisso'+(x.n===1?'':'s')+' na agenda.';}
+    u.r=await _agendaListar(u.ev,true);
+  }catch(e){erros.push(e.message);}
+  _ragTravar(false);
+  var q=u.q;_ragRender(false);u.q=q;
+  if(conv)_ragMostraConvite(conv.txt,conv.ok);
+  _ragMsg('Pronto. '+res+(conv&&conv.ok?' Convite copiado: cole no WhatsApp ou no e-mail.':conv?' Selecione o convite abaixo e copie (Ctrl+C).':'')+(erros.length?' Problemas: '+erros.slice(0,3).join(' | '):''),!!erros.length);
+}
+function _ragMostraConvite(txt,ok){var box=document.getElementById('ragConviteTxt');if(box){box.style.display='block';box.value=txt;if(!ok){box.focus();box.select();}}}
+function _ragConviteTexto(c,sub,temEmail){
+  var https=String(c.ics||'').replace(/^webcal:/,'https:');
+  if(sub==='convidado')return'📅 '+c.nome+'\nSua agenda no festival: chegada, partida, transfers, hotel e as sessões em que você está. Se algo mudar, ela se atualiza sozinha.\n\n'
+    +'iPhone/Mac: toque no link e em "Assinar":\n'+c.ics+'\n\n'
+    +(temEmail?'Google Agenda: abra o link (de preferência no computador), logado no Gmail que você nos passou, e clique em "Adicionar":\n'+c.google+'\n\n':'')
+    +'Google Agenda'+(temEmail?' (outra conta)':'')+' ou Outlook, no computador: em "Outras agendas", "+", "Do URL" (ou "Assinar da web"), cole:\n'+https+'\n';
+  return'📅 Agenda "'+c.nome+'"\n'+(sub==='transfer'?'Transfers do evento, com o voo do mesmo dia':'Receptivo do evento: voos, ônibus, transfers, check-ins, check-outs e convidados nas sessões')+'. Atualiza sozinha.\n\n'
+    +'Google Agenda: abra o link (de preferência no computador), logado no Gmail que você passou para a coordenação, e clique em "Adicionar":\n'+c.google+'\n'
+    +'A agenda passa a aparecer no computador e no celular.\n\n'
+    +'Calendário do iPhone/Mac: toque no link e em "Assinar":\n'+c.ics+'\n\n'
+    +'Se não aparecer no app do Google Agenda no Android: ☰ → Configurações → a agenda → Sincronizar.\n';
+}
+async function _ragConvite(btn){
+  var u=_ragUI;if(!u||u.ocupado)return;
+  var sub=btn.getAttribute('data-sub'),gid=btn.getAttribute('data-g')||'',a=_ragAg(sub,gid);
+  _ragMsg('Gerando o convite…');
+  try{var c=await _olgaCallFn(_AGENDA_FN,{acao:'convite',evento:u.ev,tipo:'receptivo',sub:sub,guest:gid});var txt=_ragConviteTexto(c,sub,!!(a&&a.destinatarios&&a.destinatarios.length)),ok=await _agendaCopiar(txt);_ragMostraConvite(txt,ok);_ragMsg(ok?'Convite copiado: cole no WhatsApp ou no e-mail.':'Selecione o texto abaixo e copie (Ctrl+C).');}
+  catch(e){_ragMsg('Erro: '+e.message,true);}
+}
+async function _ragRemover(el){
+  var u=_ragUI;if(!u||u.ocupado)return;
+  var sub=el.getAttribute('data-sub'),gid=el.getAttribute('data-g')||'',a=_ragAg(sub,gid);if(!a)return;
+  if(!confirm('Apagar do Google a agenda "'+a.nome+'"?\nQuem recebeu deixa de ver esses compromissos.'))return;
+  _ragTravar(true);_ragMsg('Removendo…');
+  try{await _olgaCallFn(_AGENDA_FN,{acao:'remover',evento:u.ev,tipo:'receptivo',sub:sub,guest:gid});_ragTravar(false);await _ragRender(true);_ragMsg('Agenda removida.');}
+  catch(e){_ragTravar(false);_ragMsg('Erro: '+e.message,true);}
+}
+async function _ragTudo(){
+  var u=_ragUI;if(!u||u.ocupado)return;
+  _ragTravar(true);_ragMsg('Enviando todas as agendas do Receptivo deste evento…');
+  var r;try{r=await _ragSyncEv(u.ev,true);}catch(e){r={n:0,erros:[e.message]};}
+  _ragTravar(false);var q=u.q;try{u.r=await _agendaListar(u.ev,true);}catch(e){}_ragRender(false);u.q=q;
+  _ragMsg(r.n?'Pronto: '+r.n+' agenda'+(r.n===1?'':'s')+' enviada'+(r.n===1?'':'s')+'.'+(r.erros.length?' Problemas: '+r.erros.slice(0,3).join(' | '):''):'Nenhuma agenda do Receptivo criada ainda.',!!r.erros.length);
+}
+// convidado excluído: a agenda dele sai do Google junto
+async function _ragApagarConvidado(ev,gid){
+  try{var r=await _agendaListar(ev,true);if(!r||!r.recepEdita)return;if(!(r.agendas||[]).some(function(a){return a.tipo==='receptivo'&&a.sub==='convidado'&&a.guest===gid;}))return;
+    await _olgaCallFn(_AGENDA_FN,{acao:'remover',evento:ev,tipo:'receptivo',sub:'convidado',guest:gid});}catch(e){console.warn('agenda do convidado',e);}
 }
 
 function _cleanBuscaSessaoFilter(){
@@ -14896,6 +15131,7 @@ function _recepCanEditArea(area){
   return true;
 }
 function renderReceptivo(){
+  _ragInstalar();
   _recepSection='';_recepEvFilter='';
   var _br=document.getElementById('barReceptivo');if(_br)_br.innerHTML='';
   var SVG_USERS='<svg width="26" height="26" viewBox="0 0 24 24" style="stroke:currentColor;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round;"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/></svg>';
@@ -14933,6 +15169,7 @@ function renderReceptivo(){
 }
 
 function openRecepSection(section){
+  _ragInstalar();
   if(!_recepSecVisivel(section)){renderReceptivo();return;}
   _recepSection=section;_recepEvFilter='';_recepParentId=null;_recepGuestSearch='';
   if(section!==_recepSort.sec)_recepSort={sec:'',field:'',dir:1};
@@ -15088,7 +15325,7 @@ window._rpSetDia=function(d){_rpDia=d;_rpRender();};
 window._rpRecarregar=function(){var el=document.getElementById('recepPainel');if(el)el.style.opacity='.5';_rpCarregar().then(_rpRender).catch(function(e){if(el)el.innerHTML='<div class="recep-empty">Erro: '+_re(e.message)+'</div>';}).then(function(){if(el)el.style.opacity='';});};
 function _recepPainelAbrir(){
   _rpMob=false;_rpDia=0;
-  document.getElementById('barReceptivo').innerHTML='<button class="recep-back-btn" onclick="renderReceptivo()">← Receptivo</button><span class="recep-bar-title">Agora</span>';
+  document.getElementById('barReceptivo').innerHTML='<button class="recep-back-btn" onclick="renderReceptivo()">← Receptivo</button><span class="recep-bar-title">Agora</span>'+_ragBtn();
   document.getElementById('receptivo-container').innerHTML='<div id="recepPainel" class="rp-painel"><div class="recep-empty">Carregando…</div></div>';
   buildPills(document.getElementById('headerEventFilters'),eventColors,activeEventsReceptivo,function(){_rpRender();});
   _recepLoadEvs().then(_ensureProgData).then(_rpCarregar).then(function(){_rpRender();_rpIniciar();}).catch(_recepErr);
@@ -16190,7 +16427,8 @@ window.saveGuest=async function(curBookId){
 window.deleteGuest=async function(id){
   if(!_recepCanEditArea('convidados'))return;
   if(!confirm('Excluir este convidado e todos os seus registros de voos, hospedagem e transfers?'))return;
-  try{await window._olgaGuests.remove(id);window._logFirestoreEdit&&window._logFirestoreEdit('delete',id,{},'receptivo','convidados');_recepCloseModal();openRecepSection('convidados');}
+  var _gEv=((_recepGuests||[]).find(function(x){return x.id===id;})||{data:{}}).data.event_id||'';
+  try{await window._olgaGuests.remove(id);window._logFirestoreEdit&&window._logFirestoreEdit('delete',id,{},'receptivo','convidados');_recepCloseModal();if(_gEv)_ragApagarConvidado(_gEv,id);openRecepSection('convidados');}
   catch(e){alert('Erro: '+e.message);}
 };
 window._recepSetRoleFilter=function(r){
@@ -16297,6 +16535,7 @@ function _renderGuestDetail(guestId){
     '<div class="recep-bar">'+
       '<button class="recep-back-btn" onclick="openRecepSection(\'convidados\')">← Convidados</button>'+
       '<span class="recep-bar-title">'+_re(d.name||'Convidado')+'</span>'+
+      _ragBtn(guestId)+
       (canEdit?'<button class="recep-add-btn" onclick="openGuestModal(\''+sid+'\')">✎ editar</button>':'')+
     '</div>'+
     '<div class="recep-detail-header">'+
@@ -16594,7 +16833,7 @@ function _renderTransporte(){
   document.getElementById('barReceptivo').innerHTML=
     '<button class="recep-back-btn" onclick="renderReceptivo()">← Receptivo</button>'+
     '<span class="recep-bar-title">Transfer</span>'+
-    _recepEventBankSelect()+
+    _recepEventBankSelect()+_ragBtn()+
     '<input type="date" class="recep-input" style="width:130px;font-size:10px;padding:3px 7px;" max="2099-12-31" value="'+_re(_recepTransDate)+'" onkeydown="if(event.keyCode!==13)return;if(this.value&&+this.value.slice(0,4)<2000)return;_recepTransDate=this.value;_renderTransporte()" title="Escolha a data e tecle Enter para filtrar">'+
     (function(){var vs=[...new Set(_recepTransfers.filter(function(t){return t.data.event_id===_recepSelectedEvent;}).map(function(t){return t.data.vehicle_type;}).filter(Boolean))].sort();return'<select class="recep-select" style="width:100px;font-size:10px;padding:3px 7px;" onchange="_recepTransVeh=this.value;_renderTransporte()"><option value="">Todos veículos</option>'+vs.map(function(v){return'<option value="'+_re(v)+'"'+(_recepTransVeh===v?' selected':'')+'>'+_re(v)+'</option>';}).join('')+'</select>';})()+
     '<button class="recep-print-btn" onclick="_recepPrint()">imprimir</button>'+
@@ -24484,7 +24723,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 21/12/2026 20:55';
+  var sysUpdate='última atualização do sistema · 21/12/2026 21:43';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -37264,7 +37503,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 21/12/2026 20:55</span></div>
+<div id="page-footer"><span>última atualização · 21/12/2026 21:43</span></div>
 
 </div>
 

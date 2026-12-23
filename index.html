@@ -13439,7 +13439,7 @@ async function _ragRender(buscar){
   }
   var gs=_rpDados.guests.filter(function(g){return g.data.event_id===u.ev;}).sort(function(a,b){return(a.data.name||'').localeCompare(b.data.name||'','pt-BR');});
   var html='<div style="font-family:var(--mono);font-size:11px;color:var(--text-dim);">Evento: '+evSel+'</div>'
-    +'<div style="font-size:12px;line-height:1.5;color:var(--text-dim);">Cada agenda vira um calendário no Google e se atualiza sozinha quando alguém muda viagens, transfers, hotel ou sessões no Flux. A <b>equipe</b> recebe voos, transfers, hotel e sessões com nome, horário e local; telefone, e-mail, quarto e observações ficam só no Flux, e cada compromisso traz o link da ficha do convidado (abre só para quem tem o Receptivo). <b>Transfers</b> leva só os transfers, com o voo do mesmo dia e a observação do transfer, sem telefone. A agenda de <b>cada convidado</b> tem só o que é dele; o e-mail é opcional, porque o convite também traz um link de assinatura. As agendas do Receptivo são apagadas do Google 30 dias depois do fim do evento, e quem perde o acesso ao Receptivo no Flux sai das agendas da equipe e dos transfers.</div>'
+    +'<div style="font-size:12px;line-height:1.5;color:var(--text-dim);">Cada agenda vira um calendário no Google e se atualiza sozinha quando alguém muda viagens, transfers, hotel ou sessões no Flux. A <b>equipe</b> recebe voos, transfers, hotel e sessões com nome, horário e local; telefone, e-mail, quarto e observações ficam só no Flux, e cada compromisso traz o link da ficha do convidado (abre só para quem tem o Receptivo). <b>Transfers</b> leva só os transfers, com o voo do mesmo dia e a observação do transfer, sem telefone. A agenda de <b>cada convidado</b> tem só o que é dele; o e-mail é opcional, porque o convite também traz um link de assinatura. 30 dias depois do fim do evento, as agendas do Receptivo entram na lista da LGPD na Administração, que decide se apaga; quem perde o acesso ao Receptivo no Flux sai das agendas da equipe e dos transfers.</div>'
     +_ragLinhaHtml('equipe','Equipe do receptivo','equipe','','e-mails da equipe (separados por vírgula)')
     +_ragLinhaHtml('transfer','Transfers (motoristas)','transfer','','e-mails de quem dirige ou coordena os carros');
   var com=gs.filter(function(g){return _ragAg('convidado',g.id);}).length;
@@ -16405,7 +16405,7 @@ function openGuestModal(id,tmplData){
       '<div class="recep-field"><label class="recep-label">Filme(s)</label><div class="prog-autocomplete-wrap"><div class="convidados-tag-wrap" id="g_filmes_wrap" onclick="var i=document.getElementById(\'g_filme_inp\');if(i)i.focus()"></div><div id="g_filme_res" class="prog-autocomplete-results"></div></div></div>'+
       '<div class="recep-field"><label class="recep-label">E-mail</label><input id="g_email" class="recep-input" value="'+_re((d.contact&&d.contact.email)||'')+'"></div>'+
       '<div class="recep-field"><label class="recep-label">Telefone</label><input id="g_phone" class="recep-input" value="'+_re((d.contact&&d.contact.phone)||'')+'"></div>'+
-      '<div class="recep-field"><label class="recep-roles-row" style="margin:0;" title="Sem esta autorização, e-mail e telefone são apagados '+_lgpdPrazoTxt(evId)+' depois do fim do evento"><input type="checkbox" id="g_aceita_contato"'+(d.aceita_contato?' checked':'')+'>aceita ser contatado para próximas edições (guarda e-mail e telefone depois do prazo)</label></div>'+
+      '<div class="recep-field"><label class="recep-roles-row" style="margin:0;" title="Sem esta autorização, e-mail e telefone entram na lista da LGPD '+_lgpdPrazoTxt(evId)+' depois do fim do evento (a administração decide se apaga)"><input type="checkbox" id="g_aceita_contato"'+(d.aceita_contato?' checked':'')+'>aceita ser contatado para próximas edições (guarda e-mail e telefone depois do prazo)</label></div>'+
       '<div class="recep-field"><label class="recep-label">Observações</label><textarea id="g_notes" class="recep-textarea">'+_re(d.notes||'')+'</textarea></div>'+
       '<div class="recep-field"><label class="recep-label">Bio</label><textarea id="g_bio" class="recep-textarea" rows="4">'+_re(d.bio||'')+'</textarea></div>'+
     '</div>'+
@@ -24753,7 +24753,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 22/12/2026 23:26';
+  var sysUpdate='última atualização do sistema · 22/12/2026 23:52';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -29340,6 +29340,7 @@ function renderEquipeTable(){
       '</div>';}).join('')+
   '</div>':'';
   el.innerHTML=
+    '<div id="lgpdAviso"></div>'+
     avHtml+
     solHtml+
     secHdr('Usuários')+
@@ -29350,6 +29351,102 @@ function renderEquipeTable(){
     tplHtml+'</div>'+
     '<div style="margin-top:32px;">'+secHdr('Eventos')+evHtml+'</div>'+
     logHtml;
+  _lgpdAviso();
+}
+
+/* ═══ LGPD: dados que passaram do prazo de guarda (22/12/2026) ══════════════════════════
+   Nada é apagado sozinho: a Function lgpdLimpeza levanta todo dia o que passou do prazo (lgpd_propostas/atual) e
+   aqui o administrador geral vê o aviso, abre o detalhe (com os valores) e decide o que apagar (Function lgpdGerir). */
+var _LGPD_FN='https://us-central1-olga-suite.cloudfunctions.net/lgpdGerir',_lgpdUI=null;
+async function _lgpdAviso(forcar){
+  var box=document.getElementById('lgpdAviso');if(!box||!_eqSouAdmin())return;
+  try{
+    var r=await _olgaCallFn(_LGPD_FN,{acao:'resumo',atualizar:!!forcar});_lgpdUI=Object.assign(_lgpdUI||{},{r:r});
+    box=document.getElementById('lgpdAviso');if(!box)return;
+    if(!r.total){box.innerHTML='';return;}
+    var evs=Object.keys(r.eventos||{});
+    var partes=evs.map(function(e){return(r.eventos[e].nome||e);});
+    if(r.logs)partes.push(r.logs+' registro'+(r.logs===1?'':'s')+' antigo'+(r.logs===1?'':'s')+' do log do Receptivo');
+    if((r.agendas||[]).length)partes.push(r.agendas.length+' agenda'+(r.agendas.length===1?'':'s')+' do Receptivo no Google');
+    box.innerHTML='<div style="border:1px solid var(--border);border-left:3px solid var(--warn);padding:10px 14px;margin-bottom:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;">'
+      +'<div style="flex:1;min-width:240px;font-size:12px;line-height:1.5;"><b>LGPD: '+r.total+' dado'+(r.total===1?'':'s')+' passaram do prazo de guarda.</b> '
+      +'<span style="color:var(--text-dim);">'+esc(partes.join(' · '))+'. Nada é apagado sem a sua decisão.</span></div>'
+      +'<button class="print-btn" onclick="_lgpdAbrir()">Ver e decidir</button></div>';
+  }catch(e){console.warn('lgpd aviso',e);}
+}
+function _lgpdModal(html){
+  var m=document.getElementById('lgpdModal');
+  if(!m){m=document.createElement('div');m.id='lgpdModal';m.setAttribute('onclick','if(_cliqueNoFundo(event))_lgpdFechar()');m.style.cssText='display:none;position:fixed;inset:0;z-index:6100;background:rgba(0,0,0,0.78);align-items:flex-start;justify-content:center;padding:5vh 16px 16px;overflow-y:auto;';document.body.appendChild(m);}
+  m.innerHTML='<div class="sb-wrap" style="max-width:860px;width:100%;"><div class="sb-header"><span class="sb-title">LGPD · dados fora do prazo</span><button onclick="_lgpdFechar()" style="background:none;border:none;color:var(--text-muted);font-size:18px;cursor:pointer;line-height:1;">×</button></div><div class="sb-body" style="gap:12px;">'+html+'<div id="lgpdMsg" style="font-family:var(--mono);font-size:10px;color:var(--text-dim);min-height:14px;"></div></div></div>';
+  m.style.display='flex';
+}
+function _lgpdFechar(){if(_lgpdUI&&_lgpdUI.ocupado)return;var m=document.getElementById('lgpdModal');if(m)m.style.display='none';_lgpdAviso();}
+function _lgpdMsg(t,erro){var el=document.getElementById('lgpdMsg');if(el){el.textContent=t||'';el.style.color=erro?'var(--danger,#e5484d)':'var(--text-dim)';}}
+function _lgpdData(iso){var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(iso||'');return m?m[3]+'/'+m[2]+'/'+m[1]:'';}
+async function _lgpdAbrir(){
+  _lgpdUI=_lgpdUI||{};
+  _lgpdModal('<div style="font-family:var(--mono);font-size:11px;color:var(--text-muted);">Carregando…</div>');
+  try{_lgpdUI.r=await _olgaCallFn(_LGPD_FN,{acao:'resumo',atualizar:true});}catch(e){_lgpdModal('<div style="color:var(--danger,#e5484d);font-size:12px;">Erro: '+esc(e.message)+'</div>');return;}
+  _lgpdLista();
+}
+function _lgpdLista(){
+  var r=_lgpdUI.r,evs=Object.keys(r.eventos||{}).sort(function(a,b){return(r.eventos[b].dias||0)-(r.eventos[a].dias||0);});
+  var h='<div style="font-size:12px;line-height:1.55;color:var(--text-dim);">Regra de guarda, contada da data fim do evento: <b>90 dias</b> telefone, e-mail (menos de quem aceita ser contatado), observações, poltrona, quarto e hora do credenciamento e do kit; <b>1 ano</b> código da reserva; <b>6 meses</b> registros do Receptivo no log; <b>30 dias</b> agendas do Receptivo no Google. O evento pode ter prazos próprios. <b>Nada é apagado sem a sua decisão</b>: abra cada item, veja o que está guardado e escolha o que apagar. Levantamento de '+esc(new Date(r.gerado_em).toLocaleString('pt-BR'))+'.</div>';
+  if(!r.total)h+='<div class="traf-muted" style="padding:8px 0;">Nenhum dado fora do prazo.</div>';
+  evs.forEach(function(e){var x=r.eventos[e];
+    h+='<div style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><div style="flex:1;min-width:220px;"><b style="font-size:12px;">'+esc(x.nome||e)+'</b> <span style="font-family:var(--mono);font-size:9px;color:var(--text-muted);">terminou em '+esc(_lgpdData(x.fim))+' · há '+x.dias+' dias</span><div style="font-family:var(--mono);font-size:10px;color:var(--text-dim);margin-top:3px;">'
+      +Object.keys(x.cats).map(function(k){return esc(x.cats[k].nome)+': '+x.cats[k].n;}).join(' · ')+'</div></div><button class="print-btn" onclick="_lgpdDetalhe(\''+esc(e)+'\')">Ver o que seria apagado</button></div>';});
+  if(r.logs)h+='<div style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><div style="flex:1;min-width:220px;"><b style="font-size:12px;">Log de alterações do Receptivo</b><div style="font-family:var(--mono);font-size:10px;color:var(--text-dim);margin-top:3px;">'+r.logs+' registro'+(r.logs===1?'':'s')+' com mais de 6 meses (guardam o que foi gravado nas fichas, inclusive telefone e e-mail)</div></div><button class="print-btn" onclick="_lgpdLogs()">Ver os registros</button></div>';
+  (r.agendas||[]).forEach(function(a){h+='<div style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><div style="flex:1;min-width:220px;"><b style="font-size:12px;">Agenda no Google: '+esc(a.nome)+'</b><div style="font-family:var(--mono);font-size:10px;color:var(--text-dim);margin-top:3px;">Evento '+esc(a.evento)+' terminou há mais de 30 dias. Apagar tira a agenda do Google de todos que a recebem.</div></div><button class="print-btn" onclick="_lgpdApagarAgenda(\''+esc(a.id)+'\',this)">Apagar a agenda</button></div>';});
+  h+='<div style="display:flex;justify-content:flex-end;gap:6px;"><button class="print-btn" onclick="_lgpdFechar()">Fechar</button></div>';
+  _lgpdModal(h);
+}
+async function _lgpdDetalhe(ev){
+  _lgpdModal('<div style="font-family:var(--mono);font-size:11px;color:var(--text-muted);">Carregando o que está guardado…</div>');
+  var d;try{d=await _olgaCallFn(_LGPD_FN,{acao:'detalhe',evento:ev});}catch(e){_lgpdModal('<div style="color:var(--danger,#e5484d);font-size:12px;">Erro: '+esc(e.message)+'</div><button class="print-btn" onclick="_lgpdLista()">← Voltar</button>');return;}
+  _lgpdUI.det=d;
+  var h='<div><button class="print-btn" onclick="_lgpdLista()">← Voltar</button></div><div style="font-size:12px;"><b>'+esc(d.nome||ev)+'</b> <span style="font-family:var(--mono);font-size:9px;color:var(--text-muted);">terminou em '+esc(_lgpdData(d.fim))+' · há '+d.dias+' dias · prazos: '+d.prazos.contato+' e '+d.prazos.viagens+' dias</span></div>'
+    +'<div style="font-size:12px;color:var(--text-dim);">Marque o que apagar. O que não for marcado fica como está e continua aparecendo aqui.</div>';
+  var ks=Object.keys(d.cats||{});
+  if(!ks.length)h+='<div class="traf-muted">Nada fora do prazo neste evento.</div>';
+  ks.forEach(function(k){var c=d.cats[k];
+    h+='<div style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;"><label style="display:flex;gap:8px;align-items:center;font-size:12px;cursor:pointer;"><input type="checkbox" class="lgpd-cat" value="'+esc(k)+'"><b>'+esc(c.nome)+'</b> <span style="font-family:var(--mono);font-size:10px;color:var(--text-muted);">'+c.itens.length+' registro'+(c.itens.length===1?'':'s')+'</span></label>'
+      +'<details style="margin-top:6px;"><summary style="font-family:var(--mono);font-size:10px;color:var(--accent);cursor:pointer;">ver o que está guardado</summary><div style="max-height:34vh;overflow-y:auto;margin-top:6px;"><table style="width:100%;border-collapse:collapse;font-size:11px;">'
+      +c.itens.map(function(it){return'<tr style="border-top:1px solid var(--border);"><td style="padding:4px 6px;white-space:nowrap;vertical-align:top;">'+esc(it.nome||'(sem nome)')+'</td><td style="padding:4px 6px;color:var(--text-muted);font-family:var(--mono);font-size:9px;vertical-align:top;white-space:nowrap;">'+esc(it.onde)+'</td><td style="padding:4px 6px;white-space:pre-wrap;vertical-align:top;">'+esc(it.valor)+'</td></tr>';}).join('')
+      +'</table></div></details></div>';});
+  if(ks.length)h+='<div style="display:flex;justify-content:flex-end;gap:6px;"><button class="print-btn" onclick="_lgpdApagar(\''+esc(ev)+'\',this)">Apagar o que está marcado</button></div>';
+  _lgpdModal(h);
+}
+async function _lgpdApagar(ev,btn){
+  var cats=Array.from(document.querySelectorAll('#lgpdModal .lgpd-cat:checked')).map(function(x){return x.value;});
+  if(!cats.length){_lgpdMsg('Marque ao menos um grupo.',true);return;}
+  var d=_lgpdUI.det,n=cats.reduce(function(s,k){return s+((d.cats[k]&&d.cats[k].itens.length)||0);},0);
+  if(!confirm('Apagar de vez '+n+' registro'+(n===1?'':'s')+' de '+(d.nome||ev)+'?\n\n'+cats.map(function(k){return'• '+d.cats[k].nome;}).join('\n')+'\n\nO backup do banco guarda uma cópia por até 4 semanas; depois não tem volta.'))return;
+  _lgpdUI.ocupado=true;btn.disabled=true;_lgpdMsg('Apagando…');
+  try{var r=await _olgaCallFn(_LGPD_FN,{acao:'apagar',evento:ev,cats:cats});_lgpdUI.ocupado=false;await _lgpdDetalhe(ev);_lgpdMsg('Pronto: '+r.n+' registro'+(r.n===1?'':'s')+' apagado'+(r.n===1?'':'s')+'.');}
+  catch(e){_lgpdUI.ocupado=false;btn.disabled=false;_lgpdMsg('Erro: '+e.message,true);}
+}
+async function _lgpdLogs(){
+  _lgpdModal('<div style="font-family:var(--mono);font-size:11px;color:var(--text-muted);">Carregando…</div>');
+  var d;try{d=await _olgaCallFn(_LGPD_FN,{acao:'logs'});}catch(e){_lgpdModal('<div style="color:var(--danger,#e5484d);font-size:12px;">Erro: '+esc(e.message)+'</div><button class="print-btn" onclick="_lgpdLista()">← Voltar</button>');return;}
+  var h='<div><button class="print-btn" onclick="_lgpdLista()">← Voltar</button></div><div style="font-size:12px;"><b>'+d.n+' registro'+(d.n===1?'':'s')+' do Receptivo com mais de 6 meses</b>'+(d.n>d.itens.length?' <span style="color:var(--text-muted);">(mostrando '+d.itens.length+')</span>':'')+'</div>'
+    +'<div style="max-height:46vh;overflow-y:auto;"><table style="width:100%;border-collapse:collapse;font-size:10px;font-family:var(--mono);">'
+    +d.itens.map(function(x){return'<tr style="border-top:1px solid var(--border);"><td style="padding:3px 5px;white-space:nowrap;vertical-align:top;">'+esc(x.quando?new Date(x.quando).toLocaleDateString('pt-BR'):'')+'</td><td style="padding:3px 5px;vertical-align:top;">'+esc(x.user)+'</td><td style="padding:3px 5px;vertical-align:top;">'+esc(x.entidade)+'</td><td style="padding:3px 5px;word-break:break-all;vertical-align:top;color:var(--text-dim);">'+esc(x.campos)+'</td></tr>';}).join('')
+    +'</table></div>'
+    +(d.n?'<div style="display:flex;justify-content:flex-end;"><button class="print-btn" onclick="_lgpdApagarLogs(this,'+d.n+')">Apagar estes '+d.n+' registros</button></div>':'');
+  _lgpdModal(h);
+}
+async function _lgpdApagarLogs(btn,n){
+  if(!confirm('Apagar de vez '+n+' registros antigos do log do Receptivo?\nOs registros dos outros módulos ficam.'))return;
+  _lgpdUI.ocupado=true;btn.disabled=true;_lgpdMsg('Apagando…');
+  try{var r=await _olgaCallFn(_LGPD_FN,{acao:'apagarLogs'});_lgpdUI.ocupado=false;_lgpdUI.r=await _olgaCallFn(_LGPD_FN,{acao:'resumo'});_lgpdLista();_lgpdMsg('Pronto: '+r.n+' registros apagados.');}
+  catch(e){_lgpdUI.ocupado=false;btn.disabled=false;_lgpdMsg('Erro: '+e.message,true);}
+}
+async function _lgpdApagarAgenda(id,btn){
+  if(!confirm('Apagar do Google esta agenda do Receptivo?\nQuem recebe deixa de ver os compromissos.'))return;
+  _lgpdUI.ocupado=true;btn.disabled=true;_lgpdMsg('Apagando…');
+  try{await _olgaCallFn(_LGPD_FN,{acao:'apagarAgenda',id:id});_lgpdUI.ocupado=false;_lgpdUI.r=await _olgaCallFn(_LGPD_FN,{acao:'resumo'});_lgpdLista();_lgpdMsg('Agenda apagada.');}
+  catch(e){_lgpdUI.ocupado=false;btn.disabled=false;_lgpdMsg('Erro: '+e.message,true);}
 }
 
 async function exportLogCSV(){
@@ -37431,7 +37528,7 @@ function _sxcPrint(){
           <label style="display:inline-flex;align-items:center;gap:6px;">Contato e observações <input id="eventoLgpdContato" type="number" min="30" max="3650" placeholder="90" style="font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:5px 8px;outline:none;width:80px;"></label>
           <label style="display:inline-flex;align-items:center;gap:6px;">Viagens e hotel <input id="eventoLgpdViagens" type="number" min="30" max="3650" placeholder="365" style="font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:5px 8px;outline:none;width:80px;"></label>
         </div>
-        <span style="font-family:var(--mono);font-size:9px;color:var(--text-muted);">Vazio = padrão (90 e 365). Mínimo 30. Depois do prazo o Flux apaga sozinho telefone, e-mail, observações, quarto, poltrona e horário do credenciamento; depois do segundo, o código da reserva. Evento sem data não entra.</span>
+        <span style="font-family:var(--mono);font-size:9px;color:var(--text-muted);">Vazio = padrão (90 e 365). Mínimo 30. Depois do prazo, telefone, e-mail, observações, quarto, poltrona e horário do credenciamento entram na lista da LGPD na Administração; depois do segundo, o código da reserva. Nada é apagado sem decisão do administrador. Evento sem data não entra.</span>
       </div>
       <div style="display:flex;flex-direction:column;gap:6px;">
         <label style="font-family:var(--mono);font-size:8px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:var(--text-muted);">Tipo de acesso</label>
@@ -37546,7 +37643,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 22/12/2026 23:26</span></div>
+<div id="page-footer"><span>última atualização · 22/12/2026 23:52</span></div>
 
 </div>
 

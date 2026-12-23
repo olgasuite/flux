@@ -5581,7 +5581,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   }
   // Convidados: guests = o que a equipe do evento vê; guests_reservado (mesmo id) = _GUEST_RES, só o Receptivo.
   // list() junta as duas partes e save() separa, então as telas usam g.data como um registro só.
-  var _GUEST_RES=['contact','notes','arrival_date','departure_date','hotel_checkin_date','hotel_checkout_date'];
+  var _GUEST_RES=['contact','notes','arrival_date','departure_date','hotel_checkin_date','hotel_checkout_date','aceita_contato'];
   function _guestSepara(data){
     var pub={},res={};
     Object.keys(data).forEach(function(k){(_GUEST_RES.indexOf(k)>=0?res:pub)[k]=data[k];});
@@ -16353,6 +16353,14 @@ window._credGerarEtiquetaAberta=function(){
   }]);
 };
 
+// LGPD (22/12/2026): prazos de guarda iguais aos da Function lgpdLimpeza (_LGPD_PADRAO / _lgpdPrazos)
+var _LGPD_PADRAO={contato:90,viagens:365};
+function _lgpdPrazos(ev){
+  var e=(window._adminEventosFullCache||[]).find(function(x){return x.id===ev;}),o=(e&&e.data&&e.data.lgpd_prazos)||{},p=Object.assign({},_LGPD_PADRAO);
+  var n=function(v){var x=parseInt(v,10);return isFinite(x)&&x>=30&&x<=3650?x:null;};
+  if(n(o.contato))p.contato=n(o.contato);if(n(o.viagens))p.viagens=n(o.viagens);if(p.viagens<p.contato)p.viagens=p.contato;return p;
+}
+function _lgpdPrazoTxt(ev){return _lgpdPrazos(ev).contato+' dias';}
 function openGuestModal(id,tmplData){
   if(!_recepCanEditArea('convidados')){alert('Edição de convidados bloqueada para o seu perfil.');return;}
   _recepEditId=id;
@@ -16397,6 +16405,7 @@ function openGuestModal(id,tmplData){
       '<div class="recep-field"><label class="recep-label">Filme(s)</label><div class="prog-autocomplete-wrap"><div class="convidados-tag-wrap" id="g_filmes_wrap" onclick="var i=document.getElementById(\'g_filme_inp\');if(i)i.focus()"></div><div id="g_filme_res" class="prog-autocomplete-results"></div></div></div>'+
       '<div class="recep-field"><label class="recep-label">E-mail</label><input id="g_email" class="recep-input" value="'+_re((d.contact&&d.contact.email)||'')+'"></div>'+
       '<div class="recep-field"><label class="recep-label">Telefone</label><input id="g_phone" class="recep-input" value="'+_re((d.contact&&d.contact.phone)||'')+'"></div>'+
+      '<div class="recep-field"><label class="recep-roles-row" style="margin:0;" title="Sem esta autorização, e-mail e telefone são apagados '+_lgpdPrazoTxt(evId)+' depois do fim do evento"><input type="checkbox" id="g_aceita_contato"'+(d.aceita_contato?' checked':'')+'>aceita ser contatado para próximas edições (guarda e-mail e telefone depois do prazo)</label></div>'+
       '<div class="recep-field"><label class="recep-label">Observações</label><textarea id="g_notes" class="recep-textarea">'+_re(d.notes||'')+'</textarea></div>'+
       '<div class="recep-field"><label class="recep-label">Bio</label><textarea id="g_bio" class="recep-textarea" rows="4">'+_re(d.bio||'')+'</textarea></div>'+
     '</div>'+
@@ -16417,7 +16426,7 @@ window.saveGuest=async function(curBookId){
   if(!_gEv){var e=document.getElementById('recepMErr');e.textContent='Evento obrigatório.';e.style.display='block';return;}
   var hotelId=document.getElementById('g_hotel').value||'';
   var _gExisting=_recepEditId?_recepGuests.find(function(x){return x.id===_recepEditId;}):null;
-  var data={name:name,event_id:_gEv,roles:Array.from(document.querySelectorAll('input[name="g_role"]:checked')).map(function(x){return x.value;}),contact:{email:(document.getElementById('g_email').value||'').trim(),phone:(document.getElementById('g_phone').value||'').trim()},notes:(document.getElementById('g_notes').value||'').trim(),juri:((document.getElementById('g_juri')||{}).value||'').trim(),ministrante_como:((document.getElementById('g_ministrante_como')||{}).value||'').trim(),bio:((document.getElementById('g_bio')||{}).value||'').trim(),arrival_date:document.getElementById('g_arrival').value||'',departure_date:document.getElementById('g_departure').value||'',hotel_checkin_date:document.getElementById('g_checkin').value||'',hotel_checkout_date:document.getElementById('g_checkout').value||'',mostras:_gMostrasSel.map(function(m){return m.id;}),submostras:_gSubsSel.map(function(s){return s.name;}),filmes:_gFilmesSel.map(function(f){return f.codigo;}),credenciado:!!(_gExisting&&_gExisting.data.credenciado),credenciado_em:(_gExisting&&_gExisting.data.credenciado_em)||'',kit_entregue:!!(_gExisting&&_gExisting.data.kit_entregue),kit_entregue_em:(_gExisting&&_gExisting.data.kit_entregue_em)||'',kit_falta:(_gExisting&&_gExisting.data.kit_falta)||'',updated_at:_recepNow()};
+  var data={name:name,event_id:_gEv,roles:Array.from(document.querySelectorAll('input[name="g_role"]:checked')).map(function(x){return x.value;}),contact:{email:(document.getElementById('g_email').value||'').trim(),phone:(document.getElementById('g_phone').value||'').trim()},aceita_contato:!!(document.getElementById('g_aceita_contato')||{}).checked,notes:(document.getElementById('g_notes').value||'').trim(),juri:((document.getElementById('g_juri')||{}).value||'').trim(),ministrante_como:((document.getElementById('g_ministrante_como')||{}).value||'').trim(),bio:((document.getElementById('g_bio')||{}).value||'').trim(),arrival_date:document.getElementById('g_arrival').value||'',departure_date:document.getElementById('g_departure').value||'',hotel_checkin_date:document.getElementById('g_checkin').value||'',hotel_checkout_date:document.getElementById('g_checkout').value||'',mostras:_gMostrasSel.map(function(m){return m.id;}),submostras:_gSubsSel.map(function(s){return s.name;}),filmes:_gFilmesSel.map(function(f){return f.codigo;}),credenciado:!!(_gExisting&&_gExisting.data.credenciado),credenciado_em:(_gExisting&&_gExisting.data.credenciado_em)||'',kit_entregue:!!(_gExisting&&_gExisting.data.kit_entregue),kit_entregue_em:(_gExisting&&_gExisting.data.kit_entregue_em)||'',kit_falta:(_gExisting&&_gExisting.data.kit_falta)||'',updated_at:_recepNow()};
   try{
     var guestId=await window._olgaGuests.save(_recepEditId,data);
     window._logFirestoreEdit&&window._logFirestoreEdit('individual',_recepEditId||guestId,data,'receptivo','convidados');
@@ -24744,7 +24753,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 22/12/2026 23:09';
+  var sysUpdate='última atualização do sistema · 22/12/2026 23:26';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -29444,6 +29453,7 @@ function openEventoModal(id){
   _portalCampoInit(d.portal||'');
   document.getElementById('eventoDataInicio').value=d.data_inicio||'';
   document.getElementById('eventoDataFim').value=d.data_fim||'';
+  var _lp=d.lgpd_prazos||{};document.getElementById('eventoLgpdContato').value=_lp.contato||'';document.getElementById('eventoLgpdViagens').value=_lp.viagens||'';
   document.getElementById('eventoEstadosList').innerHTML=estadosHtml;
   _eventoRenderSalas(); // salas filtradas pelos estados marcados
   document.getElementById('eventoTextoCuratorial').value=d.texto_curatorial||'';
@@ -29728,6 +29738,10 @@ async function saveEvento(){
     apoios:(document.getElementById('eventoApoios').value||'').trim()
   };
   var prev=_adminEventos&&_adminEventos.find(function(e){return e.id===id;});
+  // LGPD: prazos do evento (vazio = padrão); só grava se preenchido ou se já havia
+  var _lc=parseInt(document.getElementById('eventoLgpdContato').value,10)||0,_lv=parseInt(document.getElementById('eventoLgpdViagens').value,10)||0;
+  if((_lc&&_lc<30)||(_lv&&_lv<30)||(_lc&&_lv&&_lv<_lc)){document.getElementById('eventoModalErr').textContent='Prazos da LGPD: mínimo 30 dias, e o de viagens não pode ser menor que o de contato.';document.getElementById('eventoModalErr').style.display='block';return;}
+  if(_lc||_lv||(prev&&prev.data&&prev.data.lgpd_prazos))data.lgpd_prazos={contato:_lc||null,viagens:_lv||null};
   // Festival/produtora: só o admin geral vê o campo; vazio só é gravado se antes havia um
   if(_portalCampoAtivo()){
     var _pv=(document.getElementById('eventoPortal').value||'').trim();
@@ -37411,6 +37425,14 @@ function _sxcPrint(){
           <input id="eventoDataFim" type="date" style="font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:6px 10px;outline:none;width:100%;box-sizing:border-box;">
         </div>
       </div>
+      <div style="display:flex;flex-direction:column;gap:4px;">
+        <label style="font-family:var(--mono);font-size:8px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:var(--text-muted);">Prazo dos dados de convidados (LGPD), em dias depois da data fim</label>
+        <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-family:var(--mono);font-size:10px;color:var(--text-dim);">
+          <label style="display:inline-flex;align-items:center;gap:6px;">Contato e observações <input id="eventoLgpdContato" type="number" min="30" max="3650" placeholder="90" style="font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:5px 8px;outline:none;width:80px;"></label>
+          <label style="display:inline-flex;align-items:center;gap:6px;">Viagens e hotel <input id="eventoLgpdViagens" type="number" min="30" max="3650" placeholder="365" style="font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:5px 8px;outline:none;width:80px;"></label>
+        </div>
+        <span style="font-family:var(--mono);font-size:9px;color:var(--text-muted);">Vazio = padrão (90 e 365). Mínimo 30. Depois do prazo o Flux apaga sozinho telefone, e-mail, observações, quarto, poltrona e horário do credenciamento; depois do segundo, o código da reserva. Evento sem data não entra.</span>
+      </div>
       <div style="display:flex;flex-direction:column;gap:6px;">
         <label style="font-family:var(--mono);font-size:8px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:var(--text-muted);">Tipo de acesso</label>
         <div style="display:flex;gap:16px;font-family:var(--mono);font-size:11px;color:var(--text-dim);">
@@ -37524,7 +37546,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 22/12/2026 23:09</span></div>
+<div id="page-footer"><span>última atualização · 22/12/2026 23:26</span></div>
 
 </div>
 

@@ -7027,6 +7027,8 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       }
       // link direto para a ficha (?ficha=CODIGO, usado nos eventos do Google Agenda)
       try { var _qf = new URLSearchParams(location.search).get('ficha'); if (_qf) { history.replaceState(history.state, '', location.pathname + location.hash); if (sessoesMap[_qf] && typeof goToFicha === 'function') setTimeout(function(){ goToFicha(_qf); }, 400); } } catch(eQf) {}
+      // link da ficha do convidado (?convidado=ID, usado nas agendas do Receptivo no lugar do telefone/e-mail)
+      try { var _qc = new URLSearchParams(location.search).get('convidado'); if (_qc) { history.replaceState(history.state, '', location.pathname + location.hash); setTimeout(function(){ _recepAbrirConvidadoLink(_qc); }, 600); } } catch(eQc) {}
       window._olgaCacheTouch('sessoes');
       window._olgaCacheTouch('vinhetas');
       window._olgaCacheTouch('catalogo');
@@ -13294,6 +13296,8 @@ function _ragPode(){return!!(window._olgaCanEdit&&window._olgaCanEdit('receptivo
 function _ragBtn(gid){return _ragPode()?'<button class="recep-print-btn" onclick="_ragAbrir('+(gid?'\''+_re(gid)+'\'':'')+')" title="Mandar para o Google Agenda: equipe, motoristas e convidados">📅 Google Agenda</button>':'';}
 // 'YYYY-MM-DDTHH:MM' + minutos → horário local sem fuso (a Function põe America/Sao_Paulo)
 function _ragMin(dt,add){var m=/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/.exec(dt||'');return m?_agendaIso(m[1],(+m[2])*60+(+m[3])+(add||0)):'';}
+// endereço por extenso da ficha do convidado (o app Android do Google Agenda só deixa clicável URL escrita)
+function _ragLinkConvidado(id){var b=/^https:/.test(location.protocol)?location.origin+location.pathname:'https://olgasuite.github.io/flux/';return b+'?convidado='+encodeURIComponent(id);}
 function _ragNomeSub(a){return a.sub==='equipe'?'Equipe do receptivo':a.sub==='transfer'?'Transfers (motoristas)':'Convidado';}
 // compromissos de uma agenda, a partir dos dados do Receptivo (D = _rpDados) e das sessões
 function _ragItens(D,ev,sub,gid){
@@ -13302,7 +13306,10 @@ function _ragItens(D,ev,sub,gid){
   (D.hotels||[]).forEach(function(h){hm[h.id]=h.data;});
   var de=function(id){return!cv||id===gid;};
   var nm=function(id){return(gm[id]&&gm[id].name)||'convidado';};
-  var tel=function(id){var c=(gm[id]||{}).contact||{};return[c.phone,c.email].filter(Boolean).join(' · ');};
+  // LGPD (22/12/2026): a agenda sai do Flux e não segue as regras dele. Nada de telefone, e-mail, obs. internas,
+  // quarto ou código de reserva na equipe; no lugar, o link da ficha (só abre com login e o módulo Receptivo).
+  // Transfer: sem telefone; a obs. do transfer fica (é para quem dirige). Convidado: só os dados dele.
+  var fl=function(id){return eq&&id?'Ficha no Flux: '+_ragLinkConvidado(id):'';};
   var txt=function(linhas){return linhas.filter(Boolean).map(_re).join('<br>');};
   var add=function(k,s,dt,dur,d,l){var ini=_ragMin(dt,0);if(!ini)return;var it={k:k,s:s,ini:ini,fim:_ragMin(dt,dur),d:d,l:l||''};it.h=_agendaHash(JSON.stringify([it.s,it.d,it.l,it.ini,it.fim]));out.push(it);};
   var voos=D.flights.filter(function(f){return f.data.event_id===ev&&de(f.data.guest_id);});
@@ -13313,7 +13320,7 @@ function _ragItens(D,ev,sub,gid){
     var num=bus?[fd.company,fd.flight_number?'linha '+fd.flight_number:''].filter(Boolean).join(' '):(fd.flight_number||'');
     var rota=[fd.origin,fd.destination].filter(Boolean).join(' → ');
     add('f:'+f.id,(eq?nm(fd.guest_id)+' · ':'')+(ch?'↓ ':'↑ ')+acao+(num?' · '+num:'')+(rota?' · '+rota:''),fd.datetime,30,
-      txt([eq?nm(fd.guest_id)+(tel(fd.guest_id)?' · '+tel(fd.guest_id):''):'',(bus?'Ônibus ':'Voo ')+(num||'')+(fd.seat?' · poltrona '+fd.seat:''),rota,eq&&fd.notes?'Obs.: '+fd.notes:'']),
+      txt([eq?nm(fd.guest_id):'',(bus?'Ônibus ':'Voo ')+(num||'')+(cv&&fd.seat?' · poltrona '+fd.seat:''),rota,fl(fd.guest_id)]),
       ch?fd.destination:fd.origin);
   });
   // transfers: para quem dirige, o voo de chegada ou de partida do mesmo dia vai junto
@@ -13323,7 +13330,7 @@ function _ragItens(D,ev,sub,gid){
     var v=cat?voos.filter(function(f){return f.data.guest_id===td.guest_id&&f.data.type===cat&&(f.data.datetime||'').slice(0,10)===dia;})[0]:null;
     var vt=v?((_recepIsBus(v)?'Ônibus ':'Voo ')+(v.data.flight_number||'')+' · '+(cat==='chegada'?(_recepIsBus(v)?'chega':'pousa'):(_recepIsBus(v)?'sai':'decola'))+' às '+(_rpHora(v.data.datetime)||'?')):'';
     add('t:'+t.id,(cv?'':nm(td.guest_id)+' · ')+'Transfer · '+(o||'?')+' → '+(d||'?'),td.datetime,60,
-      txt([cv?'':nm(td.guest_id)+(tel(td.guest_id)?' · '+tel(td.guest_id):''),(cat?'Transfer de '+cat:'Deslocamento')+(td.vehicle_type?' · '+td.vehicle_type:''),'De: '+(o||'?'),'Para: '+(d||'?'),vt,cv?'':'Status: '+(td.status||'pendente'),!cv&&td.notes?'Obs.: '+td.notes:'']),o);
+      txt([cv?'':nm(td.guest_id),(cat?'Transfer de '+cat:'Deslocamento')+(td.vehicle_type?' · '+td.vehicle_type:''),'De: '+(o||'?'),'Para: '+(d||'?'),vt,cv?'':'Status: '+(td.status||'pendente'),sub==='transfer'&&td.notes?'Obs.: '+td.notes:'',fl(td.guest_id)]),o);
   });
   // hotel
   if(sub!=='transfer')D.bookings.forEach(function(b){
@@ -13333,7 +13340,7 @@ function _ragItens(D,ev,sub,gid){
     [['in',bd.check_in_date,bd.check_in_time,'14:00','Check-in'],['out',bd.check_out_date,bd.check_out_time,'12:00','Check-out']].forEach(function(x){
       if(!x[1])return;
       add('b'+x[0]+':'+b.id,(eq?nm(bd.guest_id)+' · ':'')+x[4]+' · '+hn,x[1]+'T'+(x[2]||x[3]),30,
-        txt([eq?nm(bd.guest_id)+(tel(bd.guest_id)?' · '+tel(bd.guest_id):''):'',end,bd.room_number?'Quarto '+bd.room_number:'',bd.confirmation_code?'Código da reserva: '+bd.confirmation_code:'',x[2]?'':'Horário não informado no Flux (marcado '+x[3]+').',eq?'Status: '+(bd.status||'reservado'):'']),end);
+        txt([eq?nm(bd.guest_id):'',end,cv&&bd.room_number?'Quarto '+bd.room_number:'',cv&&bd.confirmation_code?'Código da reserva: '+bd.confirmation_code:'',x[2]?'':'Horário não informado no Flux (marcado '+x[3]+').',eq?'Status: '+(bd.status||'reservado'):'',fl(bd.guest_id)]),end);
     });
   });
   // sessões com convidados (ligação pelo nome, como no resto do Receptivo); quem recusou não entra
@@ -13432,7 +13439,7 @@ async function _ragRender(buscar){
   }
   var gs=_rpDados.guests.filter(function(g){return g.data.event_id===u.ev;}).sort(function(a,b){return(a.data.name||'').localeCompare(b.data.name||'','pt-BR');});
   var html='<div style="font-family:var(--mono);font-size:11px;color:var(--text-dim);">Evento: '+evSel+'</div>'
-    +'<div style="font-size:12px;line-height:1.5;color:var(--text-dim);">Cada agenda vira um calendário no Google e se atualiza sozinha quando alguém muda viagens, transfers, hotel ou sessões no Flux. A <b>equipe</b> recebe tudo, com o telefone dos convidados. <b>Transfers</b> leva só os transfers, com o voo do mesmo dia. A agenda de <b>cada convidado</b> tem só o que é dele, sem observações internas; o e-mail é opcional, porque o convite também traz um link de assinatura.</div>'
+    +'<div style="font-size:12px;line-height:1.5;color:var(--text-dim);">Cada agenda vira um calendário no Google e se atualiza sozinha quando alguém muda viagens, transfers, hotel ou sessões no Flux. A <b>equipe</b> recebe voos, transfers, hotel e sessões com nome, horário e local; telefone, e-mail, quarto e observações ficam só no Flux, e cada compromisso traz o link da ficha do convidado (abre só para quem tem o Receptivo). <b>Transfers</b> leva só os transfers, com o voo do mesmo dia e a observação do transfer, sem telefone. A agenda de <b>cada convidado</b> tem só o que é dele; o e-mail é opcional, porque o convite também traz um link de assinatura. As agendas do Receptivo são apagadas do Google 30 dias depois do fim do evento, e quem perde o acesso ao Receptivo no Flux sai das agendas da equipe e dos transfers.</div>'
     +_ragLinhaHtml('equipe','Equipe do receptivo','equipe','','e-mails da equipe (separados por vírgula)')
     +_ragLinhaHtml('transfer','Transfers (motoristas)','transfer','','e-mails de quem dirige ou coordena os carros');
   var com=gs.filter(function(g){return _ragAg('convidado',g.id);}).length;
@@ -15168,6 +15175,20 @@ function renderReceptivo(){
   _recepPush({view:'hub'});
 }
 
+// ?convidado=ID: abre Convidados filtrado pelo nome; quem edita já cai na ficha. Sem o Receptivo, não mostra nada.
+function _recepAbrirConvidadoLink(gid){
+  if(typeof _recepSecVisivel!=='function'||!_recepSecVisivel('convidados')){alert('Esta ficha fica no Receptivo, que não está liberado para o seu perfil.');return;}
+  switchMode('receptivo');openRecepSection('convidados');
+  var n=0;(function w(){
+    var g=(_recepGuests||[]).find(function(x){return x.id===gid;});
+    if(_recepSection==='convidados'&&g&&document.getElementById('recepGuestSearchInput')){
+      _recepGuestSearch=g.data.name||'';_renderConvidados();
+      if(_recepCanEditArea('convidados'))openGuestModal(gid);
+      return;
+    }
+    if(++n<60)setTimeout(w,250);else if(_recepSection==='convidados'&&!g)alert('Convidado não encontrado (pode ter sido excluído).');
+  })();
+}
 function openRecepSection(section){
   _ragInstalar();
   if(!_recepSecVisivel(section)){renderReceptivo();return;}
@@ -24723,7 +24744,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 22/12/2026 20:44';
+  var sysUpdate='última atualização do sistema · 22/12/2026 23:09';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -37503,7 +37524,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 22/12/2026 20:44</span></div>
+<div id="page-footer"><span>última atualização · 22/12/2026 23:09</span></div>
 
 </div>
 

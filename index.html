@@ -15191,6 +15191,7 @@ function renderReceptivo(){
     '<div class="recep-hub">'+
     '<div class="recep-hub-title">Receptivo · áreas</div>'+
     '<div class="recep-hub-desc">Gestão de convidados, hospedagem, deslocamentos e logística de transporte para os eventos.</div>'+
+    '<div id="recepLgpdLinha" style="font-family:var(--mono);font-size:11px;color:var(--text-muted);margin:-8px 0 14px;">🔒 Aqui ficam dados pessoais dos convidados. <a href="javascript:void(0)" onclick="_recepLgpdInfo()" style="color:var(--accent);">Como cuidar deles</a></div>'+
     '<div class="recep-cards">'+
       card('painel',SVG_CLOCK,'Agora','Avisos do dia: chegadas e partidas das próximas 12 h, transfers, check-ins/check-outs e convidados em sessões')+
       card('convidados',SVG_USERS,'Convidados','Cadastro e gestão de convidados, papéis e participações nos eventos')+
@@ -15203,6 +15204,36 @@ function renderReceptivo(){
     '</div></div>';
   _recepPush({view:'hub'});
 }
+
+/* LGPD para a equipe (23/12/2026): linha no topo do Receptivo + janela com as regras de cuidado.
+   Prazos vêm de cada evento ativo no Receptivo (lgpd_prazos do evento ou o padrão 90 d / 1 ano). */
+function _recepLgpdPrazosHtml(){
+  var evs=Array.from(activeEventsReceptivo||[]);
+  var txt=function(p){return 'contato, observações, assento, quarto e horários de credenciamento ficam até <b>'+p.contato+' dias</b> depois do festival; o código de reserva do hotel fica <b>'+(p.viagens%365===0?(p.viagens/365)+(p.viagens===365?' ano':' anos'):p.viagens+' dias')+'</b>';};
+  if(!evs.length)return txt(_lgpdPrazos(''))+'.';
+  var grupos={};evs.forEach(function(ev){var p=_lgpdPrazos(ev),k=p.contato+'|'+p.viagens;(grupos[k]=grupos[k]||{p:p,evs:[]}).evs.push(ev);});
+  var ks=Object.keys(grupos);
+  if(ks.length===1)return txt(grupos[ks[0]].p)+'.';
+  return ks.map(function(k){var g=grupos[k];return '<br><span style="color:var(--text-muted);">'+esc(g.evs.map(function(e){return _trafEvNome(e);}).join(', '))+':</span> '+txt(g.p)+'.';}).join('');
+}
+window._recepLgpdInfo=function(){
+  var m=document.getElementById('recepLgpdModal');
+  if(!m){m=document.createElement('div');m.id='recepLgpdModal';m.setAttribute('onclick',"if(_cliqueNoFundo(event))this.style.display='none'");m.style.cssText='display:none;position:fixed;inset:0;z-index:6100;background:rgba(0,0,0,0.78);align-items:flex-start;justify-content:center;padding:5vh 16px 16px;overflow-y:auto;';document.body.appendChild(m);}
+  var li=function(t,d){return '<li style="margin-bottom:8px;"><b>'+t+'</b> '+d+'</li>';};
+  m.innerHTML='<div class="sb-wrap" style="max-width:640px;width:100%;"><div class="sb-header"><span class="sb-title">Dados pessoais no Receptivo</span><button onclick="document.getElementById(\'recepLgpdModal\').style.display=\'none\'" style="background:none;border:none;color:var(--text-muted);font-size:18px;cursor:pointer;line-height:1;">×</button></div>'+
+    '<div class="sb-body" style="font-family:var(--sans);font-size:13px;line-height:1.6;color:var(--text);">'+
+    '<p style="margin:0 0 12px;">Contato, documentos de viagem, hotel e observações dos convidados são dados pessoais, protegidos pela LGPD. O festival é responsável por eles, e você os usa só para o trabalho do festival.</p>'+
+    '<ul style="margin:0;padding-left:20px;">'+
+      li('Não copie para fora do Flux.','Nada de planilha, print ou WhatsApp com telefone, e-mail, assento ou quarto. Para passar uma informação, mande o link da ficha.')+
+      li('Cada perfil vê só o que precisa.','Se um campo não aparece para você, é de propósito.')+
+      li('A agenda do Google não tem telefone nem e-mail,','só o link da ficha.')+
+      li('Prazos:',_recepLgpdPrazosHtml()+' Passado o prazo, a administração decide se apaga.')+
+      li('"Aceita ser contatado para próximas edições":','marque só se o convidado disse que sim. Nesse caso, o e-mail e o telefone ficam guardados depois do prazo.')+
+      li('Se o convidado pedir os dados dele,','use o botão "Exportar dados" na ficha. Se pedir para apagar, avise a administração.')+
+      li('Cuidado com o acesso:','não divida sua senha com ninguém e saia do Flux em computador que não é seu.')+
+    '</ul></div></div>';
+  m.style.display='flex';
+};
 
 // ?convidado=ID: abre Convidados filtrado pelo nome; quem edita já cai na ficha. Sem o Receptivo, não mostra nada.
 function _recepAbrirConvidadoLink(gid){
@@ -24867,7 +24898,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 23/12/2026 00:31';
+  var sysUpdate='última atualização do sistema · 23/12/2026 00:48';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -37757,7 +37788,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 23/12/2026 00:31</span></div>
+<div id="page-footer"><span>última atualização · 23/12/2026 00:48</span></div>
 
 </div>
 

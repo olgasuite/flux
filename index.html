@@ -7804,6 +7804,16 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     return rows;
   };
 
+  // LGPD (23/12/2026): histórico de alterações de registros (ids) para "Exportar dados" do convidado; só admin lê logs
+  window._olgaLogsDe = async function(ids) {
+    ids = (ids || []).filter(Boolean); var out = [];
+    for (var i = 0; i < ids.length; i += 10) {
+      var s = await getDocs(query(collection(db, 'logs'), where('id_alterado', 'in', ids.slice(i, i + 10))));
+      s.forEach(function(d) { out.push(d.data()); });
+    }
+    return out.sort(function(a, b) { var x = a.timestamp && a.timestamp.toMillis ? a.timestamp.toMillis() : 0, y = b.timestamp && b.timestamp.toMillis ? b.timestamp.toMillis() : 0; return x - y; });
+  };
+
   window._olgaExportCollection = async function(colName) {
     var partes = { sessoes: _SESS_PARTES.map(function(p){ return p.c; }), filmes: ['filmes_reservado'], cinemas: ['cinemas_reservado'] }[colName] || [];
     var ss = await Promise.all([colName].concat(partes).map(function(c){ return getDocs(collection(db, c)); }));
@@ -16380,6 +16390,90 @@ function _lgpdPrazos(ev){
   if(n(o.contato))p.contato=n(o.contato);if(n(o.viagens))p.viagens=n(o.viagens);if(p.viagens<p.contato)p.viagens=p.contato;return p;
 }
 function _lgpdPrazoTxt(ev){return _lgpdPrazos(ev).contato+' dias';}
+
+/* ═══ LGPD: Exportar dados do convidado (23/12/2026) ══════════════════════════════════════
+   Direito do titular (ver os dados / portabilidade): junta tudo o que o Flux guarda de UM convidado e abre um
+   relatório legível (imprimir ou salvar em PDF) com o mesmo conteúdo em JSON para baixar. Só quem vê a parte
+   reservada do Receptivo. O histórico de alterações entra só para o administrador geral (regra de /logs).
+   A exportação fica no log (quem exportou, quando), sem os dados. */
+function _gexpBtn(gid){return window._recepVeReservado&&window._recepVeReservado()?'<button class="recep-print-btn" onclick="_gexpExportar(\''+_re(gid)+'\')" title="Tudo o que o Flux guarda deste convidado, para entregar a ele (LGPD)">⤓ Exportar dados</button>':'';}
+function _gexpDt(v){if(!v)return'';if(v.toDate)v=v.toDate();if(v instanceof Date)return v.toLocaleString('pt-BR');var m=/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?/.exec(String(v));return m?m[3]+'/'+m[2]+'/'+m[1]+(m[4]?' '+m[4]:''):String(v);}
+async function _gexpDados(gid){
+  var gs=await window._olgaGuests.list(),g=gs.find(function(x){return x.id===gid;});
+  if(!g)throw new Error('Convidado não encontrado.');
+  var d=g.data||{},ev=d.event_id||'';
+  try{if(typeof _ensureProgData==='function')await _ensureProgData();}catch(e){}
+  var r=await Promise.all([window._olgaFlights.list(),window._olgaTransfers.list(),window._olgaBookings.list(),window._olgaHotels.list()].map(function(p){return p.catch(function(){return null;});}));
+  var semAcesso=[];[['viagens',0],['transfers',1],['hospedagem',2]].forEach(function(x){if(r[x[1]]===null||(typeof _recepSecVisivel==='function'&&!_recepSecVisivel({viagens:'voos',transfers:'transporte',hospedagem:'hoteis'}[x[0]])))semAcesso.push(x[0]);});
+  var meus=function(a){return(a||[]).filter(function(x){return x.data.guest_id===gid;});};
+  var hm={};(r[3]||[]).forEach(function(h){hm[h.id]=h.data||{};});
+  var prog=(typeof _progData!=='undefined'&&_progData)||{};
+  var nomeDe=function(lista,id){var p=(lista||[]).find(function(x){return x.id===id||(x.data&&x.data.name===id);});return p&&p.data&&p.data.name||id;};
+  var evInfo=(window._adminEventosFullCache||[]).find(function(x){return x.id===ev;});
+  var out={
+    gerado_em:new Date().toISOString(),gerado_por:(window._olgaUser&&window._olgaUser.email)||'',
+    evento:{codigo:ev,nome:(evInfo&&evInfo.data&&(evInfo.data.nome_exibicao||evInfo.data.nome))||ev},
+    ficha:{nome:d.name||'',papeis:d.roles||[],juri:d.juri||'',ministrante:d.ministrante_como||'',
+      filmes:(d.filmes||(d.filme_id?[d.filme_id]:[])).map(function(c){return{codigo:c,titulo:(typeof filmDisplayTitle==='function'&&filmDisplayTitle(c))||c};}),
+      mostras:(d.mostras||(d.mostra_id?[d.mostra_id]:[])).map(function(m){return nomeDe(prog.programs,m);}),
+      submostras:(d.submostras||(d.submostra_id?[d.submostra_id]:[])).map(function(m){return nomeDe(prog.subprograms,m);}),
+      bio:d.bio||''},
+    contato:{email:(d.contact&&d.contact.email)||'',telefone:(d.contact&&d.contact.phone)||'',aceita_contato_proximas_edicoes:!!d.aceita_contato,observacoes:d.notes||'',
+      chegada:d.arrival_date||'',partida:d.departure_date||'',hotel_entrada:d.hotel_checkin_date||'',hotel_saida:d.hotel_checkout_date||''},
+    credenciamento:{credenciado:!!d.credenciado,credenciado_em:d.credenciado_em||'',kit_entregue:!!d.kit_entregue,kit_entregue_em:d.kit_entregue_em||'',kit_faltou:d.kit_falta||''},
+    viagens:meus(r[0]).map(function(f){var x=f.data;return{tipo:x.type||'',meio:x.mode==='onibus'?'ônibus':'avião',companhia:x.company||'',numero:x.flight_number||'',origem:x.origin||'',destino:x.destination||'',data_hora:x.datetime||'',poltrona:x.seat||'',observacoes:x.notes||''};}),
+    transfers:meus(r[1]).map(function(t){var x=t.data;return{categoria:x.category||'',veiculo:x.vehicle_type||'',de:(typeof _recepResolveLoc==='function'&&_recepResolveLoc(x.origin,x.origin_ref))||x.origin||'',para:(typeof _recepResolveLoc==='function'&&_recepResolveLoc(x.destination,x.destination_ref))||x.destination||'',data_hora:x.datetime||'',status:x.status||'',observacoes:x.notes||''};}),
+    hospedagem:meus(r[2]).map(function(b){var x=b.data,h=hm[x.hotel_id]||{};return{hotel:h.name||'',endereco:h.address||'',entrada:[x.check_in_date,x.check_in_time].filter(Boolean).join(' '),saida:[x.check_out_date,x.check_out_time].filter(Boolean).join(' '),quarto:x.room_number||'',tipo_quarto:x.room_type||'',codigo_reserva:x.confirmation_code||'',status:x.status||'',pagamento:x.payment_type||'',observacoes:x.notes||''};}),
+    sessoes:[],agenda_google:null,historico:null,sem_acesso:semAcesso
+  };
+  semAcesso.forEach(function(k){out[k]=null;});
+  var nk=typeof _cvNorm==='function'?_cvNorm(d.name):'';
+  (sessoesArr||[]).forEach(function(s){
+    if(s.evento!==ev||!nk)return;
+    if(!_cvNomesTxt(s).some(function(n){return _cvNorm(n)===nk;}))return;
+    var c=((d.convites||{})[_cvSid(s)])||{};
+    out.sessoes.push({sessao:_cvTit(s),data:s.date?s.date.toISOString().slice(0,10):'',hora:s.time?String(s.time.h).padStart(2,'0')+':'+String(s.time.m).padStart(2,'0'):'',local:_sessaoLocal(s),situacao:c.sit?(_CV_SIT[c.sit]||c.sit):''});
+  });
+  try{var ag=await _agendaListar(ev,true),a=((ag&&ag.agendas)||[]).find(function(x){return x.tipo==='receptivo'&&x.sub==='convidado'&&x.guest===gid;});
+    out.agenda_google=a?{nome:a.nome||'',emails_que_recebem:a.destinatarios||[]}:{existe:false};}catch(e){out.agenda_google={erro:'não foi possível consultar'};}
+  if(window._olgaUser&&window._olgaUser.role==='admin'&&window._olgaLogsDe){
+    try{var ids=[gid].concat(meus(r[0]).map(function(x){return x.id;}),meus(r[1]).map(function(x){return x.id;}),meus(r[2]).map(function(x){return x.id;}));
+      out.historico=(await window._olgaLogsDe(ids)).map(function(l){return{quando:l.timestamp&&l.timestamp.toDate?l.timestamp.toDate().toISOString():'',quem:l.user||'',acao:l.tipo||'',onde:l.entidade||'',campos:Object.keys(l.campos_alterados||{}).join(', ')};});}
+    catch(e){out.historico=[{erro:'não foi possível ler o histórico'}];}
+  }
+  return out;
+}
+function _gexpHtml(o){
+  var e=function(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');};
+  var val=function(v){if(v===true)return'sim';if(v===false)return'não';if(Array.isArray(v))return v.map(function(x){return typeof x==='object'?(x.titulo||x.codigo||JSON.stringify(x)):x;}).join(', ');return v;};
+  var dt=function(k,v){return/(_em|data_hora|^chegada|^partida|^hotel_|^entrada|^saida|^quando)$/.test(k)||/^(chegada|partida|hotel_entrada|hotel_saida|entrada|saida|data_hora|quando|credenciado_em|kit_entregue_em)$/.test(k)?_gexpDt(v):v;};
+  var rot={nome:'Nome',papeis:'Papéis',juri:'Júri',ministrante:'Ministrante',filmes:'Filmes',mostras:'Mostras',submostras:'Submostras',bio:'Bio',email:'E-mail',telefone:'Telefone',aceita_contato_proximas_edicoes:'Aceita ser contatado para próximas edições',observacoes:'Observações',chegada:'Chegada',partida:'Partida',hotel_entrada:'Entrada no hotel',hotel_saida:'Saída do hotel',credenciado:'Credenciado',credenciado_em:'Credenciado em',kit_entregue:'Kit entregue',kit_entregue_em:'Kit entregue em',kit_faltou:'Faltou no kit',tipo:'Tipo',meio:'Meio',companhia:'Companhia',numero:'Número',origem:'Origem',destino:'Destino',data_hora:'Data e hora',poltrona:'Poltrona',categoria:'Categoria',veiculo:'Veículo',de:'De',para:'Para',status:'Status',hotel:'Hotel',endereco:'Endereço',entrada:'Entrada',saida:'Saída',quarto:'Quarto',tipo_quarto:'Tipo de quarto',codigo_reserva:'Código da reserva',pagamento:'Pagamento',sessao:'Sessão',data:'Data',hora:'Hora',local:'Local',situacao:'Situação do convite',emails_que_recebem:'E-mails que recebem',existe:'Existe',quando:'Quando',quem:'Quem',acao:'Ação',onde:'Onde',campos:'Campos alterados',erro:'Erro'};
+  var pares=function(obj){var L=Object.keys(obj||{}).filter(function(k){var v=obj[k];return v!==''&&v!==null&&v!==undefined&&!(Array.isArray(v)&&!v.length);});
+    return L.length?'<table>'+L.map(function(k){return'<tr><th>'+e(rot[k]||k)+'</th><td>'+e(val(dt(k,obj[k])))+'</td></tr>';}).join('')+'</table>':'<p class="v">Nada registrado.</p>';};
+  var lista=function(arr){if(arr===null)return'<p class="v">Sem acesso a esta parte com o seu perfil: peça a quem tem o Receptivo completo.</p>';if(!arr||!arr.length)return'<p class="v">Nada registrado.</p>';return arr.map(function(x,i){return(arr.length>1?'<h3>'+(i+1)+'</h3>':'')+pares(x);}).join('');};
+  var s=function(t,c){return'<h2>'+e(t)+'</h2>'+c;};
+  return'<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Dados de '+e(o.ficha.nome)+' · OLGA Flux</title><style>body{font:13px/1.5 Inter,"Segoe UI",sans-serif;color:#222;max-width:760px;margin:24px auto;padding:0 18px}h1{font-size:20px;margin:0 0 4px}h2{font-size:14px;margin:22px 0 6px;border-bottom:1px solid #ccc;padding-bottom:3px}h3{font-size:11px;color:#666;margin:10px 0 2px}table{border-collapse:collapse;width:100%}th{text-align:left;font-weight:600;width:34%;padding:3px 8px 3px 0;vertical-align:top;color:#444}td{padding:3px 0;white-space:pre-wrap;vertical-align:top}.v{color:#888;margin:2px 0}.m{color:#666;font-size:11px}.b{margin:14px 0}.b button,.b a{font:inherit;font-size:12px;margin-right:8px;padding:5px 12px;border:1px solid #888;border-radius:4px;background:#f4f4f4;color:#222;text-decoration:none;cursor:pointer}@media print{.b{display:none}}</style>'
+    +'<h1>Dados pessoais de '+e(o.ficha.nome)+'</h1><div class="m">Guardados no OLGA Flux para o evento '+e(o.evento.nome)+' ('+e(o.evento.codigo)+'). Gerado em '+e(_gexpDt(o.gerado_em))+' por '+e(o.gerado_por)+'. O festival é o responsável por estes dados (controlador); o OLGA Flux os guarda e trata em nome dele.</div>'
+    +'<div class="b"><button onclick="print()">Imprimir ou salvar em PDF</button><a id="j" download>Baixar em JSON</a></div>'
+    +s('Ficha',pares(o.ficha))+s('Contato e datas',pares(o.contato))+s('Credenciamento',pares(o.credenciamento))
+    +s('Viagens (voo e ônibus)',lista(o.viagens))+s('Transfers',lista(o.transfers))+s('Hospedagem',lista(o.hospedagem))
+    +s('Sessões em que participa',lista(o.sessoes))+s('Agenda no Google',pares(o.agenda_google||{}))
+    +(o.historico?s('Histórico de alterações',lista(o.historico)+'<p class="m">Valores de contato, observações, poltrona, quarto e código da reserva não ficam no histórico.</p>'):'')
+    +'<p class="m" style="margin-top:24px;">Fotos de sessões em que a pessoa aparece não estão ligadas à ficha e não entram neste arquivo.</p></html>';
+}
+async function _gexpExportar(gid){
+  if(!(window._recepVeReservado&&window._recepVeReservado())){alert('Só quem tem o Receptivo exporta os dados do convidado.');return;}
+  var w=window.open('','_blank');
+  if(!w){alert('O navegador bloqueou a janela nova. Libere pop-ups para o Flux e tente de novo.');return;}
+  w.document.write('<p style="font:13px sans-serif;padding:20px;">Juntando os dados…</p>');
+  try{
+    var o=await _gexpDados(gid);
+    w.document.open();w.document.write(_gexpHtml(o));w.document.close();
+    var url=URL.createObjectURL(new Blob([JSON.stringify(o,null,2)],{type:'application/json'}));
+    var a=w.document.getElementById('j');if(a){a.href=url;a.download='dados - '+(o.ficha.nome||gid).replace(/[\\/:*?"<>|]/g,'')+'.json';}
+    window._logFirestoreEdit&&window._logFirestoreEdit('exportar',gid,{nome:o.ficha.nome,evento:o.evento.codigo},'receptivo','convidados_export');
+  }catch(e){w.document.open();w.document.write('<p style="font:13px sans-serif;padding:20px;color:#b00;">Erro: '+String(e.message||e).replace(/</g,'&lt;')+'</p>');w.document.close();}
+}
 function openGuestModal(id,tmplData){
   if(!_recepCanEditArea('convidados')){alert('Edição de convidados bloqueada para o seu perfil.');return;}
   _recepEditId=id;
@@ -16430,6 +16524,7 @@ function openGuestModal(id,tmplData){
     '</div>'+
     '<div class="recep-modal-foot">'+
       (id?'<button class="recep-btn-del" onclick="deleteGuest(\''+_re(id)+'\')">excluir</button>':'')+
+      (id?_gexpBtn(id):'')+
       '<button class="recep-btn-cancel" onclick="_recepCloseModal()">Cancelar</button>'+
       '<button class="recep-btn-save" onclick="saveGuest(\''+_re(curBook?curBook.id:'')+'\')">Salvar</button>'+
     '</div></div>'
@@ -16584,7 +16679,7 @@ function _renderGuestDetail(guestId){
     '<div class="recep-bar">'+
       '<button class="recep-back-btn" onclick="openRecepSection(\'convidados\')">← Convidados</button>'+
       '<span class="recep-bar-title">'+_re(d.name||'Convidado')+'</span>'+
-      _ragBtn(guestId)+
+      _ragBtn(guestId)+_gexpBtn(guestId)+
       (canEdit?'<button class="recep-add-btn" onclick="openGuestModal(\''+sid+'\')">✎ editar</button>':'')+
     '</div>'+
     '<div class="recep-detail-header">'+
@@ -24772,7 +24867,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 23/12/2026 00:18';
+  var sysUpdate='última atualização do sistema · 23/12/2026 00:31';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -37662,7 +37757,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 23/12/2026 00:18</span></div>
+<div id="page-footer"><span>última atualização · 23/12/2026 00:31</span></div>
 
 </div>
 

@@ -7430,9 +7430,28 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     });
   })();
 
+  // LGPD (23/12/2026): o log registra QUE um dado pessoal mudou, não o valor. Em qualquer módulo: contato,
+  // e-mail, telefone e screener (pode ter senha); no Receptivo também observações, poltrona, quarto e código da
+  // reserva. Valor preenchido vira '(oculto)'; vazio fica vazio (mostra que foi apagado).
+  var _LOG_OCULTO = ['contact', 'contact_email', 'email', 'phone', 'telefone', 'screener'];
+  var _LOG_OCULTO_REC = ['notes', 'seat', 'room_number', 'confirmation_code'];
+  function _logMascara(v, modulo, prof) {
+    if (!v || typeof v !== 'object' || prof > 6) return v;
+    if (Array.isArray(v)) return v.map(function(x){ return _logMascara(x, modulo, prof + 1); });
+    if (Object.getPrototypeOf(v) !== Object.prototype) return v; // Date, Timestamp, sentinelas: como estão
+    var o = {};
+    Object.keys(v).forEach(function(k){
+      var esconde = _LOG_OCULTO.indexOf(k) >= 0 || (modulo === 'receptivo' && _LOG_OCULTO_REC.indexOf(k) >= 0);
+      var x = v[k], cheio = x !== '' && x !== null && x !== undefined && !(typeof x === 'object' && !Object.keys(x).some(function(j){ return x[j] !== '' && x[j] !== null && x[j] !== undefined; }));
+      o[k] = esconde ? (cheio ? '(oculto)' : x) : _logMascara(x, modulo, prof + 1);
+    });
+    return o;
+  }
+  window._logMascara = _logMascara;
   window._logFirestoreEdit = async function(tipo, idAlterado, campos, modulo, entidade) {
     try {
       if (!window._olgaUser) return;
+      campos = _logMascara(campos || {}, modulo || '', 0);
       await addDoc(collection(db, 'logs'), {
         timestamp: serverTimestamp(),
         user: window._olgaUser.email || '',
@@ -24753,7 +24772,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 22/12/2026 23:52';
+  var sysUpdate='última atualização do sistema · 23/12/2026 00:18';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -37643,7 +37662,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 22/12/2026 23:52</span></div>
+<div id="page-footer"><span>última atualização · 23/12/2026 00:18</span></div>
 
 </div>
 

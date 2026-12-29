@@ -5846,6 +5846,53 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     remove: async function(id){await deleteDoc(doc(db,'cat_export_templates',id));}
   };
 
+  // API conjuntos de busca salvos (coleções conjuntos_busca e conjuntos_equipe, 29/12/2026).
+  // Guarda só os critérios. O dono vai como sha256 do e-mail: a equipe vê o nome de quem criou, nunca o e-mail.
+  // A lista pede "todos os eventos do conjunto", o que uma consulta não prova: quem não tem todos os eventos
+  // lista o índice evento a evento e lê cada conjunto pelo id (o banco recusa os que incluem outro evento).
+  var _cjDonoId=null,_cjDonoDe='';
+  async function _cjDono(){
+    var em=String((window._olgaUser||{}).email||'').toLowerCase();
+    if(_cjDonoId&&_cjDonoDe===em)return _cjDonoId;
+    var h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(em));
+    _cjDonoId=Array.from(new Uint8Array(h)).map(function(x){return x.toString(16).padStart(2,'0');}).join('');_cjDonoDe=em;
+    return _cjDonoId;
+  }
+  window._olgaConjuntos={
+    listar:async function(mod){
+      var eu=await _cjDono(),u=window._olgaUser||{},col=collection(db,'conjuntos_busca'),m={},evs=await _recepEventos();
+      function poe(d){if(d.exists())m[d.id]=Object.assign({id:d.id,meu:d.data().dono===eu},d.data());}
+      var equipe=(async function(){
+        if(u.role==='admin'||(!u.eventos&&!(u.eventos_fora||[]).length)){
+          (await getDocs(query(col,where('compartilhado','==',true),where('mod','==',mod)))).forEach(poe);return;
+        }
+        var ids={};
+        await Promise.all((evs||[]).map(async function(e){
+          try{(await getDocs(query(collection(db,'conjuntos_equipe'),where('mod','==',mod),where('ev','==',e)))).forEach(function(d){ids[d.id]=1;});}catch(x){}
+        }));
+        await Promise.all(Object.keys(ids).map(async function(i){try{poe(await getDoc(doc(db,'conjuntos_busca',i)));}catch(x){}}));
+      })();
+      (await getDocs(query(col,where('dono','==',eu),where('mod','==',mod)))).forEach(poe);
+      try{await equipe;}catch(x){console.warn('conjuntos da equipe:',x);}
+      return Object.keys(m).map(function(k){return m[k];}).filter(function(c){return c.meu||!evs||(c.eventos||[]).every(function(e){return evs.indexOf(e)>=0;});});
+    },
+    criar:async function(c,id){
+      var u=window._olgaUser||{},ref=id?doc(db,'conjuntos_busca',id):doc(collection(db,'conjuntos_busca')),n=String(u.name||'');
+      var d=Object.assign({},c,{dono:await _cjDono(),compartilhado:false});
+      try{await setDoc(ref,Object.assign({},d,{autor:n.indexOf('@')<0?n:''}));}
+      catch(e){if(!e||e.code!=='permission-denied')throw e;await setDoc(ref,Object.assign({},d,{autor:''}));}   // nome que não é o do cadastro
+      return ref.id;
+    },
+    renomear:async function(c,nome){await setDoc(doc(db,'conjuntos_busca',c.id),{nome:nome},{merge:true});},
+    compartilhar:async function(c,on){
+      var b=writeBatch(db),i=doc(db,'conjuntos_equipe',c.id);
+      b.update(doc(db,'conjuntos_busca',c.id),{compartilhado:!!on});
+      if(on)b.set(i,{mod:c.mod,ev:c.eventos[0]});else b.delete(i);
+      await b.commit();
+    },
+    remover:async function(c){var b=writeBatch(db);b.delete(doc(db,'conjuntos_busca',c.id));if(c.compartilhado)b.delete(doc(db,'conjuntos_equipe',c.id));await b.commit();}
+  };
+
   // API templates de vinhetas por evento (coleção vin_templates, doc = event_id)
   window._olgaVinTemplates = {
     load: async function(eventId) {
@@ -8590,6 +8637,8 @@ window.addEventListener('DOMContentLoaded',function(){
   <span class="result-count" id="catResultCount"></span>
 </div>
 <div class="mode-bar hidden" id="barTriagem">
+  <button class="cat-add-btn" id="saveTriagemSetBtn" onclick="saveTriagemSet()" style="display:none;">Salvar conjunto</button>
+  <div id="triagemSetsWrap" style="display:none;align-items:center;gap:4px;"></div>
   <button class="cat-add-btn" onclick="_manualAbrir('campos-da-curadoria-selecao','buscas')" title="Guia de buscas do OLGA Flux">? Como buscar</button>
   <span class="result-count" id="triagemResultCount"></span>
 </div>
@@ -22661,10 +22710,106 @@ function renderAdditiveSlots(){
   renderBuscaSets();
 }
 
-/* CONJUNTOS DE BUSCA SALVOS */
+/* CONJUNTOS DE BUSCA SALVOS (Acervo, Selecionados e Curadoria)
+   Ficam no banco (window._olgaConjuntos), por isso seguem a pessoa em qualquer computador. A lista é lida ao abrir
+   a tela e de novo depois de 10 minutos. Os que estavam só neste navegador (olga_ssets_*) sobem na primeira abertura. */
+var _cj={},_CJ_WRAP={busca:'buscaSetsWrap',catalogo:'catSetsWrap',triagem:'triagemSetsWrap'},_CJ_SALVA={busca:'saveBuscaSetBtn',catalogo:'saveCatSetBtn',triagem:'saveTriagemSetBtn'};
 function _ssetKey(mod){return'olga_ssets_'+mod+'_'+((window._olgaUser&&window._olgaUser.email)||'anon');}
-function _ssetLoad(mod){try{return JSON.parse(localStorage.getItem(_ssetKey(mod))||'[]');}catch(e){return[];}}
-function _ssetStore(mod,arr){localStorage.setItem(_ssetKey(mod),JSON.stringify(arr));}
+function _cjEstado(mod){return _cj[mod]||(_cj[mod]={itens:[],t:0,lendo:false,erro:false,sel:''});}
+function _cjEventos(mod,d){
+  var r={},add=function(x){(x||[]).forEach(function(e){if(e)r[e]=1;});};
+  if(mod==='busca')(d.slots||[]).concat([d.current||{}]).forEach(function(s){add(s.eventos);add((s.norm||{}).evento);add((s.norm||{}).evento_ex);});
+  else add(d.eventos);
+  return Object.keys(r).sort();
+}
+// busca por dado reservado (e-mail de contato, screener, e-mail de avaliador) fica só com quem criou
+function _cjReservado(c){
+  var d;try{d=JSON.parse(c.dados);}catch(e){return true;}
+  return(d.slots||[]).concat([d.search||{}]).some(function(s){return!!(s.email||s.scr||(s.avaliador||[]).length||(s.avaliador_ex||[]).length);});
+}
+async function _cjSobeLocais(mod){
+  var k=_ssetKey(mod),arr;
+  try{arr=JSON.parse(localStorage.getItem(k)||'[]');}catch(e){arr=[];}
+  if(!Array.isArray(arr)||!arr.length)return;
+  for(var i=0;i<arr.length;i++){
+    var x=arr[i],d=Object.assign({},x),pre;delete d.id;delete d.name;delete d.created_at;
+    pre=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(k+'|'+x.id+'|'+x.name)))).slice(0,12).map(function(n){return n.toString(16).padStart(2,'0');}).join('');
+    await window._olgaConjuntos.criar({mod:mod,nome:String(x.name||'conjunto').slice(0,120),criado_em:String(x.created_at||new Date().toISOString()),eventos:_cjEventos(mod,d),dados:JSON.stringify(d)},pre);
+  }
+  localStorage.setItem(k+'_no_banco',JSON.stringify(arr));localStorage.removeItem(k);
+}
+async function _cjLe(mod,forca){
+  var E=_cjEstado(mod);
+  if(!window._olgaConjuntos||!window._olgaUser||(!forca&&(E.lendo||(E.t&&Date.now()-E.t<600000))))return;
+  while(E.lendo)await new Promise(function(r){setTimeout(r,100);});
+  E.lendo=true;
+  try{
+    try{await _cjSobeLocais(mod);}catch(e){console.warn('conjuntos deste navegador:',e);}
+    E.itens=(await window._olgaConjuntos.listar(mod)).sort(function(a,b){return String(a.criado_em).localeCompare(String(b.criado_em));});
+    E.erro=false;
+  }catch(e){console.warn('conjuntos salvos:',e);E.erro=true;}
+  E.t=Date.now();E.lendo=false;_cjBarra(mod);
+}
+function _cjAtivo(mod){
+  if(mod==='busca')return!!(buscaQuery||countActiveFilters()>0||buscaAdditiveSlots.length);
+  if(mod==='catalogo')return!!(_catRan||_catShowAll||_catSlots.length);
+  return!!(_triagemRan||_triagemShowAll||_triagemSlots.length);
+}
+function _cjBarra(mod){
+  var wrap=document.getElementById(_CJ_WRAP[mod]),sb=document.getElementById(_CJ_SALVA[mod]);
+  if(!wrap)return;
+  if(sb)sb.style.display=_cjAtivo(mod)?'':'none';
+  _cjLe(mod);
+  var E=_cjEstado(mod);
+  if(!E.itens.length){
+    wrap.style.display=E.erro?'flex':'none';
+    wrap.innerHTML=E.erro?'<button class="sset-btn" onclick="_cjLe(\''+mod+'\',true)">Conjuntos salvos não carregaram: tentar de novo</button>':'';
+    return;
+  }
+  wrap.style.display='flex';
+  var c=E.itens.find(function(x){return x.id===E.sel;});if(!c)E.sel='';
+  var op=function(x){return'<option value="'+_re(x.id)+'"'+(x.id===E.sel?' selected':'')+'>'+_re(x.nome)+(x.meu?(x.compartilhado?' · na equipe':''):(x.autor?' — '+_re(x.autor):''))+'</option>';};
+  var meus=E.itens.filter(function(x){return x.meu;}),eq=E.itens.filter(function(x){return!x.meu;});
+  var h='<select class="sset-select" onchange="_cjEstado(\''+mod+'\').sel=this.value;_cjBarra(\''+mod+'\')"><option value="">Conjuntos salvos…</option>';
+  h+=eq.length?(meus.length?'<optgroup label="Meus">'+meus.map(op).join('')+'</optgroup>':'')+'<optgroup label="Da equipe">'+eq.map(op).join('')+'</optgroup>':meus.map(op).join('');
+  h+='</select>';
+  if(c){
+    var adm=window._olgaUser&&window._olgaUser.role==='admin',manda=c.meu||(adm&&c.compartilhado);
+    var bt=function(f,t,dica,cls){return'<button class="sset-btn'+(cls||'')+'" data-cj="'+f+'"'+(dica?' title="'+dica+'"':'')+' onclick="_cj'+f+'(\''+mod+'\')">'+t+'</button>';};
+    h+=bt('Carrega','Carregar');
+    if(manda&&c.compartilhado)h+=bt('Compartilha','Deixar de compartilhar','Tirar da lista da equipe');
+    else if(c.meu&&(c.eventos||[]).length&&!_cjReservado(c))h+=bt('Compartilha','Compartilhar','Mostrar a quem tem acesso a '+(c.eventos.length===1?'':'todos estes eventos: ')+_re(c.eventos.join(', ')));
+    if(manda)h+=bt('Renomeia','Renomear')+bt('Exclui','Excluir','',' del');
+  }
+  wrap.innerHTML=h;
+}
+function _cjAtual(mod){var E=_cjEstado(mod);return E.itens.find(function(x){return x.id===E.sel;});}
+async function _cjFaz(mod,fn){
+  try{await fn();}catch(e){console.warn('conjunto:',e);alert(e&&e.code==='permission-denied'?'O banco não autorizou esta mudança.':'Não deu certo: '+((e&&e.message)||e));}
+  await _cjLe(mod,true);_cjBarra(mod);
+}
+async function _cjSalva(mod,dados){
+  var nome=(prompt('Nome do conjunto:')||'').trim().slice(0,120);if(!nome)return;
+  await _cjFaz(mod,async function(){
+    _cjEstado(mod).sel=await window._olgaConjuntos.criar({mod:mod,nome:nome,criado_em:new Date().toISOString(),eventos:_cjEventos(mod,dados),dados:JSON.stringify(dados)});
+  });
+}
+function _cjCompartilha(mod){var c=_cjAtual(mod);if(c)return _cjFaz(mod,function(){return window._olgaConjuntos.compartilhar(c,!c.compartilhado);});}
+function _cjRenomeia(mod){
+  var c=_cjAtual(mod);if(!c)return;
+  var n=(prompt('Nome do conjunto:',c.nome)||'').trim().slice(0,120);if(!n||n===c.nome)return;
+  return _cjFaz(mod,function(){return window._olgaConjuntos.renomear(c,n);});
+}
+function _cjExclui(mod){
+  var c=_cjAtual(mod);if(!c)return;
+  if(!confirm('Excluir o conjunto "'+c.nome+'"'+(c.compartilhado?'? Ele sai também da lista da equipe.':'?')))return;
+  return _cjFaz(mod,function(){return window._olgaConjuntos.remover(c);});
+}
+function _cjCarrega(mod){
+  var c=_cjAtual(mod),d;if(!c)return;
+  try{d=JSON.parse(c.dados);}catch(e){alert('Este conjunto não pôde ser lido.');return;}
+  (mod==='busca'?_buscaSetAplica:mod==='catalogo'?_catSetAplica:_triagemSetAplica)(d);
+}
 
 function _serSnap(snap){
   var nk=['evento','hd','idioma','legenda','vf','lente','som','kdm','status','col_k','resolucao','fps','exhibition_format','col_n','responsavel'];
@@ -22682,16 +22827,10 @@ function _deserSnap(raw){
 }
 
 function saveBuscaSet(){
-  if(!buscaQuery&&countActiveFilters()===0&&!buscaAdditiveSlots.length)return;
-  var name=(prompt('Nome do conjunto:')||'').trim();if(!name)return;
-  var sets=_ssetLoad('busca');
-  sets.push({id:Date.now()+'',name:name,created_at:new Date().toISOString(),slots:buscaAdditiveSlots.map(_serSnap),current:_serSnap(snapshotCurrentSearch())});
-  _ssetStore('busca',sets);
-  renderBuscaSets();
+  if(!_cjAtivo('busca'))return;
+  return _cjSalva('busca',{slots:buscaAdditiveSlots.map(_serSnap),current:_serSnap(snapshotCurrentSearch())});
 }
-function loadBuscaSet(id){
-  var sets=_ssetLoad('busca');
-  var set=sets.find(function(s){return s.id===id;});if(!set)return;
+function _buscaSetAplica(set){
   buscaQuery='';
   document.getElementById('searchInput').value='';document.getElementById('searchClear').style.display='none';
   clearAllBuscaFilters();
@@ -22711,62 +22850,31 @@ function loadBuscaSet(id){
   buscaFilters.complexo=cur.complexo||new Set();buscaFilters.dia=cur.dia||new Set();
   buildBuscaFilters();buildBuscaFilterPanel();renderBuscaResults();
 }
-function deleteBuscaSet(id){
-  var sets=_ssetLoad('busca').filter(function(s){return s.id!==id;});
-  _ssetStore('busca',sets);renderBuscaSets();
-}
-function renderBuscaSets(){
-  var saveBtn=document.getElementById('saveBuscaSetBtn');
-  var wrap=document.getElementById('buscaSetsWrap');
-  if(!wrap)return;
-  var hasActive=!!(buscaQuery||countActiveFilters()>0||buscaAdditiveSlots.length>0);
-  if(saveBtn)saveBtn.style.display=hasActive?'':'none';
-  var sets=_ssetLoad('busca');
-  if(!sets.length){wrap.style.display='none';return;}
-  wrap.style.display='flex';
-  var html='<select class="sset-select" id="buscaSetsSelect"><option value="">Conjuntos salvos…</option>';
-  sets.forEach(function(s){html+='<option value="'+s.id+'">'+_re(s.name)+'</option>';});
-  html+='</select>';
-  html+='<button class="sset-btn" onclick="var v=document.getElementById(\'buscaSetsSelect\').value;if(v)loadBuscaSet(v);">Carregar</button>';
-  html+='<button class="sset-btn del" onclick="var v=document.getElementById(\'buscaSetsSelect\').value;if(v)deleteBuscaSet(v);">Excluir</button>';
-  wrap.innerHTML=html;
-}
+function renderBuscaSets(){_cjBarra('busca');}
 
 function saveCatSet(){
-  if(!_catRan&&!_catShowAll&&!_catSlots.length)return;
-  var name=(prompt('Nome do conjunto:')||'').trim();if(!name)return;
-  var sets=_ssetLoad('catalogo');
-  sets.push({id:Date.now()+'',name:name,created_at:new Date().toISOString(),slots:_catSlots.map(_catSerSearch),search:_catSerSearch(_catSearch),eventos:Array.from(activeEventsCatalogo),ran:_catRan,showAll:_catShowAll});
-  _ssetStore('catalogo',sets);renderCatSets();
+  if(!_cjAtivo('catalogo'))return;
+  return _cjSalva('catalogo',{slots:_catSlots.map(_catSerSearch),search:_catSerSearch(_catSearch),eventos:Array.from(activeEventsCatalogo),ran:_catRan,showAll:_catShowAll});
 }
-function loadCatSet(id){
-  var sets=_ssetLoad('catalogo');
-  var set=sets.find(function(s){return s.id===id;});if(!set)return;
+function _catSetAplica(set){
   _catSlots=(set.slots||[]).map(_catDeserSearch);
   _catSearch=_catDeserSearch(set.search||{});
   _catRan=!!set.ran;_catShowAll=!!set.showAll;
   activeEventsCatalogo.clear();(set.eventos||[]).forEach(function(e){activeEventsCatalogo.add(e);});
   buildCatalogoFilters();renderCatalogo();
 }
-function deleteCatSet(id){
-  var sets=_ssetLoad('catalogo').filter(function(s){return s.id!==id;});
-  _ssetStore('catalogo',sets);renderCatSets();
+function renderCatSets(){_cjBarra('catalogo');}
+
+function saveTriagemSet(){
+  if(!_cjAtivo('triagem'))return;
+  return _cjSalva('triagem',{slots:_triagemSlots.map(_catSerSearch),search:_catSerSearch(_triagemSearch),eventos:Array.from(activeEventsTriagem),ran:_triagemRan,showAll:_triagemShowAll});
 }
-function renderCatSets(){
-  var saveBtn=document.getElementById('saveCatSetBtn');
-  var wrap=document.getElementById('catSetsWrap');
-  if(!wrap)return;
-  var hasActive=!!(_catRan||_catShowAll||_catSlots.length);
-  if(saveBtn)saveBtn.style.display=hasActive?'':'none';
-  var sets=_ssetLoad('catalogo');
-  if(!sets.length){wrap.style.display='none';return;}
-  wrap.style.display='flex';
-  var html='<select class="sset-select" id="catSetsSelect"><option value="">Conjuntos salvos…</option>';
-  sets.forEach(function(s){html+='<option value="'+s.id+'">'+_re(s.name)+'</option>';});
-  html+='</select>';
-  html+='<button class="sset-btn" onclick="var v=document.getElementById(\'catSetsSelect\').value;if(v)loadCatSet(v);">Carregar</button>';
-  html+='<button class="sset-btn del" onclick="var v=document.getElementById(\'catSetsSelect\').value;if(v)deleteCatSet(v);">Excluir</button>';
-  wrap.innerHTML=html;
+function _triagemSetAplica(set){
+  _triagemSlots=(set.slots||[]).map(_triagemDeserSearch);
+  _triagemSearch=_triagemDeserSearch(set.search||{});
+  _triagemRan=!!set.ran;_triagemShowAll=!!set.showAll;
+  activeEventsTriagem.clear();(set.eventos||[]).forEach(function(e){activeEventsTriagem.add(e);});
+  buildTriagemFilters();renderTriagem();
 }
 
 /* FILTROS AVANÇADOS */
@@ -25261,7 +25369,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 29/12/2026 00:11';
+  var sysUpdate='última atualização do sistema · 29/12/2026 00:27';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -31447,7 +31555,9 @@ function _catEmptySearch(){
 }
 function _catCloneSearch(s){var out={};Object.keys(s).forEach(function(k){out[k]=(s[k]instanceof Set)?new Set(s[k]):s[k];});return out;}
 function _catSerSearch(s){var out={};Object.keys(s).forEach(function(k){out[k]=(s[k]instanceof Set)?Array.from(s[k]):s[k];});return out;}
-function _catDeserSearch(raw){var out=_catEmptySearch();Object.keys(out).forEach(function(k){if(!raw||!(k in raw))return;out[k]=(out[k]instanceof Set)?new Set(raw[k]||[]):raw[k];});return out;}
+function _catDeserSearch(raw){return _buscaDeser(raw,_catEmptySearch());}
+function _triagemDeserSearch(raw){return _buscaDeser(raw,_triagemEmptySearch());}
+function _buscaDeser(raw,out){Object.keys(out).forEach(function(k){if(!raw||!(k in raw))return;out[k]=(out[k]instanceof Set)?new Set(raw[k]||[]):raw[k];});return out;}
 var _catSearch=_catEmptySearch();
 var _catSlots=[],_catShowAll=false,_catRan=false;
 var _catSortKey='title',_catSortDir='asc';
@@ -38679,7 +38789,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 29/12/2026 00:11</span></div>
+<div id="page-footer"><span>última atualização · 29/12/2026 00:27</span></div>
 
 </div>
 
@@ -41530,7 +41640,8 @@ function renderTriagem(){
   cont.innerHTML=html;
   function _trMaybeNeg(field,val){if(val){var b=document.getElementById('trneg_'+field),i=document.getElementById('trsf_'+field);if(b){b.classList.add('neg');b.textContent='≠';}if(i)i.classList.add('neg-on');}}
   ['texto','director','idioma','genre','pais','prod','escola'].forEach(function(f){_trMaybeNeg(f,s[f+'_neg']);});
-  if(_triagemRan||_triagemShowAll)_triagemRenderResults();
+  if(_cjAtivo('triagem'))_triagemRenderResults();
+  else _cjBarra('triagem');
 }
 
 function runTriagemSearch(){_triagemReadForm();_triagemRan=true;_triagemShowAll=false;_triagemRenderResults();}
@@ -41538,6 +41649,7 @@ function triagemShowAll(){_triagemShowAll=true;_triagemRan=false;_triagemSlots=[
 function clearTriagemForm(){_triagemResetState();renderTriagem();}
 
 function _triagemRenderResults(){
+  _cjBarra('triagem');
   var resEl=document.getElementById('tr-res-area');if(!resEl)return;
   // atualiza barra de slots
   var slotsEl=document.getElementById('tr-slots-bar');

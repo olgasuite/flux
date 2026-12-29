@@ -4784,7 +4784,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   import { initializeAppCheck as _acInit, ReCaptchaEnterpriseProvider as _AcProvider } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js';
   import { getStorage, ref as stRef, uploadBytes, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js';
   import { getAuth, connectAuthEmulator, GoogleAuthProvider, GithubAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
-  import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, collection, doc, getDoc, getDocFromCache, getDocs, setDoc as _fsSetDoc, deleteDoc, deleteField, addDoc, serverTimestamp, query, where, documentId, orderBy, onSnapshot, writeBatch as _fsWriteBatch, runTransaction, terminate, clearIndexedDbPersistence, arrayUnion, arrayRemove, increment } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+  import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, collection, doc, getDoc, getDocFromCache, getDocs, setDoc as _fsSetDoc, deleteDoc as _fsDeleteDoc, deleteField, addDoc, serverTimestamp, query, where, documentId, orderBy, onSnapshot, writeBatch as _fsWriteBatch, runTransaction, terminate, clearIndexedDbPersistence, arrayUnion, arrayRemove, increment } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
   const firebaseConfig = {
     apiKey: "AIzaSyDIBhcsqlK3QebTmbWMNqsN_rPPybREj64",
@@ -4839,18 +4839,21 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     templates: ['roles_templates'], printtraffic: ['printtraffic', 'printtraffic_reservado'], pt_sources: ['pt_sources', 'pt_sources_reservado'],
     trafego_hds: ['trafego_hds'], operacao: ['operacao'] };
   const _antesVe = new Set([].concat(...Object.values(_ANTES_COL))), _antes = new Map();
-  function _antesGuarda(ref, data) {
+  function _antesGuarda(ref, data, apaga) {
     try {
       if (!data || !_antesVe.has(ref.parent.id)) return;
       const p = getDocFromCache(ref).then(d => d.exists() ? d.data() : null, () => null), m = _antes.get(ref.path) || {};
-      Object.keys(data).forEach(k => { m[k] = p; });
+      if (!apaga) Object.keys(data).forEach(k => { m[k] = p; });
+      m._ev = { p: p, novo: apaga ? null : data };   // de onde sai o evento do registro
       _antes.delete(ref.path); _antes.set(ref.path, m);
       if (_antes.size > 300) _antes.delete(_antes.keys().next().value);
     } catch (e) { console.warn('valor anterior:', e); }
   }
   function setDoc(ref, data, op) { _antesGuarda(ref, data); return op ? _fsSetDoc(ref, data, op) : _fsSetDoc(ref, data); }
+  function deleteDoc(ref) { _antesGuarda(ref, {}, true); return _fsDeleteDoc(ref); }
   function writeBatch(d) {
-    const b = _fsWriteBatch(d), set = b.set.bind(b), upd = b.update.bind(b);
+    const b = _fsWriteBatch(d), set = b.set.bind(b), upd = b.update.bind(b), del = b.delete.bind(b);
+    b.delete = function(ref) { _antesGuarda(ref, {}, true); return del(ref); };
     b.set = function(ref, data, op) { _antesGuarda(ref, data); return op ? set(ref, data, op) : set(ref, data); };
     b.update = function(ref, data) { if (data && typeof data === 'object') _antesGuarda(ref, data); return upd.apply(null, arguments); };
     return b;
@@ -4873,6 +4876,24 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       out[k] = v;
     }))]);
     return Object.keys(out).length ? Object.assign({}, out) : null;
+  }
+  // eventos do registro (lista: uma sala pode ser de vários; ficha que troca de evento entra nos dois)
+  async function _eventosDe(entidade, id, campos) {
+    if (entidade === 'eventos') return typeof id === 'string' ? [id] : [];
+    if (entidade === 'usuarios' || entidade === 'templates') return [];
+    const out = new Set(), ids = [].concat(id || []).filter(i => typeof i === 'string'), ps = [];
+    const soma = d => { if (d) ['event_name', 'event_id', 'evento'].forEach(k => { if (typeof d[k] === 'string') d[k].split(';').forEach(e => { e = e.trim(); if (e) out.add(e); }); }); };
+    soma(campos);
+    ids.forEach(i => {
+      const s = window.sessoesMap && window.sessoesMap[i], f = (window.catalogoFilmesMap && window.catalogoFilmesMap[i]) || (window.filmesMap && window.filmesMap[i]) || (window.copiaVersaoMap && window.copiaVersaoMap[i]);
+      if (s) soma({ evento: s.evento });
+      else if (f && /^(filmes|copias|arquivos|printtraffic)$/.test(entidade)) soma({ evento: f.evento });
+      (_ANTES_COL[entidade] || []).forEach(c => [i].concat(s && s._docId && s._docId !== i ? [s._docId] : []).forEach(x => {
+        const m = _antes.get(c + '/' + x); if (m && m._ev) { ps.push(m._ev.p); soma(m._ev.novo); }
+      }));
+    });
+    await Promise.race([new Promise(r => setTimeout(r, 4000)), Promise.all(ps.map(async p => soma(await p)))]);
+    return Array.from(out).slice(0, 30);
   }
   // ANTES-FIM
 
@@ -7564,7 +7585,9 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   window._logFirestoreEdit = async function(tipo, idAlterado, campos, modulo, entidade) {
     try {
       if (!window._olgaUser) return;
-      var antes = await _antesDe(entidade, idAlterado, campos).catch(function(){ return null; });
+      // as duas começam juntas: outra gravação da mesma ficha pode vir em seguida
+      var _pa = _antesDe(entidade, idAlterado, campos).catch(function(){ return null; }), _pe = _eventosDe(entidade, idAlterado, campos).catch(function(){ return []; });
+      var antes = await _pa, eventos = await _pe;
       campos = _logOcultaEnt(_logMascara(campos || {}, modulo || '', 0), entidade);
       var reg = {
         timestamp: serverTimestamp(),
@@ -7573,7 +7596,8 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
         modulo: modulo || '',
         entidade: entidade || '',
         id_alterado: idAlterado,
-        campos_alterados: campos || {}
+        campos_alterados: campos || {},
+        eventos: eventos
       };
       if (antes && JSON.stringify(antes).length < 200000) reg.antes = _logOcultaEnt(_logMascara(antes, modulo || '', 0), entidade);
       await addDoc(collection(db, 'logs'), reg);
@@ -25109,7 +25133,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 28/12/2026 22:22';
+  var sysUpdate='última atualização do sistema · 28/12/2026 22:26';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -30065,10 +30089,10 @@ async function exportLogCSV(){
     if(!rows.length){if(msg)msg.textContent='Nenhum registro encontrado.';return;}
     function csvEsc(v){var s=String(v===null||v===undefined?'':v);return s.includes(',')||s.includes('"')||s.includes('\n')?'"'+s.replace(/"/g,'""')+'"':s;}
     function fmtTs(ts){if(!ts)return'';if(ts.toDate){var d=ts.toDate();return d.toISOString().replace('T',' ').slice(0,19);}return String(ts);}
-    var header=['timestamp','usuario','tipo','modulo','entidade','id_alterado','campos_alterados','valores_anteriores'];
+    var header=['timestamp','usuario','tipo','modulo','entidade','id_alterado','campos_alterados','valores_anteriores','eventos'];
     var lines=[header.join(',')].concat(rows.map(function(r){
       var campos='',antes='';try{campos=JSON.stringify(r.campos_alterados||{});antes=r.antes?JSON.stringify(r.antes):'';}catch(e){}
-      return[fmtTs(r.timestamp),r.user||'',r.tipo||'',r.modulo||'',r.entidade||'',r.id_alterado||'',campos,antes].map(csvEsc).join(',');
+      return[fmtTs(r.timestamp),r.user||'',r.tipo||'',r.modulo||'',r.entidade||'',r.id_alterado||'',campos,antes,(r.eventos||[]).join('; ')].map(csvEsc).join(',');
     }));
     var csv=lines.join('\r\n');
     var blob=new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8;'});
@@ -38280,7 +38304,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 28/12/2026 22:22</span></div>
+<div id="page-footer"><span>última atualização · 28/12/2026 22:26</span></div>
 
 </div>
 

@@ -3485,6 +3485,13 @@ mark{background:rgba(255,186,32,0.28);color:var(--accent);border-radius:2px;padd
 .cat-detail{max-width:800px;margin:0 auto;padding:22px 32px 80px;}
 .cat-back{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:var(--text-dim);background:none;border:none;cursor:pointer;padding:0;margin-bottom:18px;}
 .cat-back:hover{color:var(--accent);}
+.ficha-topo{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px;}
+.ficha-topo .cat-back{margin-bottom:0;}
+.ficha-nav{display:flex;align-items:center;gap:12px;font-family:var(--mono);font-size:10px;color:var(--text-muted);}
+.ficha-nav button{font:inherit;font-weight:600;letter-spacing:0.06em;color:var(--text-dim);background:none;border:1px solid var(--border);padding:4px 10px;cursor:pointer;}
+.ficha-nav button:hover:not(:disabled){color:var(--accent);border-color:var(--accent);}
+.ficha-nav button:disabled{opacity:0.35;cursor:default;}
+@media print{.ficha-nav{display:none;}}
 .cat-actions{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-bottom:12px;}
 .cat-mais{position:relative;display:inline-block;}
 .cat-mais-menu{display:none;position:absolute;right:0;top:calc(100% + 4px);z-index:60;min-width:230px;background:var(--surface);border:1px solid var(--border);box-shadow:0 8px 24px rgba(0,0,0,0.35);padding:4px 0;flex-direction:column;}
@@ -22526,34 +22533,61 @@ function snapshotCurrentSearch(){
   ['titulo_bin','obs_bin','cpl_bin','cplOV_bin','dcp_link_bin','legenda_bin'].forEach(function(k){snap.bin[k]=buscaFilters[k];});
   return snap;
 }
-/* Texto digitado: casa -dalva -"de papel" → pos 'casa', neg ['dalva','de papel'].
-   O menos só vale no começo ou depois de espaço, colado na palavra. A exclusão olha só títulos, código e CPL. */
+/* Texto digitado → termos. casa papel = as duas palavras, em qualquer ordem; "casa de papel" = a expressão exata;
+   -dalva e -"de papel" = exclui. O menos só vale colado na palavra e no começo dela.
+   A exclusão olha só títulos, código e CPL. frase = tudo o que não é exclusão, na ordem digitada (exatos primeiro). */
 var _buscaTermosMemo={q:null,r:null};
 function _buscaTermos(q){
   q=String(q||'');
   if(_buscaTermosMemo.q===q)return _buscaTermosMemo.r;
-  var neg=[];
-  var pos=q.replace(/(^|\s)-(?:["“”]([^"“”]+)["“”]?|([^\s"“”-]\S*))/g,function(m,sp,frase,palavra){
-    var t=normText(frase||palavra).trim();if(t)neg.push(t);return' ';
+  var neg=[],brutos=[],todos=[];
+  q.replace(/(-?)(?:["“”]([^"“”]*)["“”]?|([^\s"“”-]\S*))|\S+/g,function(m,menos,frase,palavra){
+    var x=(frase!==undefined?frase:palavra!==undefined?palavra:m).replace(/\s+/g,' ').trim();
+    if(!x)return'';
+    if(menos&&(frase!==undefined||palavra!==undefined)){neg.push(normText(x));return'';}
+    todos.push(x);
+    if(/[^\s\-–—·.,:;]/.test(x))brutos.push(x);
+    return'';
   });
-  pos=pos.replace(/\s-["“”]?\s*$/,'');// menos ainda sem palavra, no meio da digitação
-  if(neg.length)pos=pos.replace(/\s+/g,' ');
-  _buscaTermosMemo={q:q,r:{pos:pos.trim(),neg:neg}};
+  if(!brutos.length&&!neg.length)brutos=todos.slice();
+  _buscaTermosMemo={q:q,r:{neg:neg,brutos:brutos,termos:brutos.map(normText),pos:todos.join(' '),frase:normText(todos.join(' '))}};
   return _buscaTermosMemo.r;
+}
+function _buscaTem(t,campos){
+  if(!t.termos.length)return true;
+  var h=campos.map(normText).join('\n');
+  return t.termos.every(function(x){return h.includes(x);});
+}
+// quem tem a expressão como foi digitada vem antes de quem só tem as palavras
+function _buscaExatosPrimeiro(lista,textos,campos){
+  var fr=textos.map(_buscaTermos).filter(function(t){return t.termos.length>1;}).map(function(t){return t.frase;});
+  if(!fr.length)return lista;
+  var a=[],r=[];
+  lista.forEach(function(x){var h=campos(x).map(normText);(fr.some(function(f){return h.some(function(c){return c.includes(f);});})?a:r).push(x);});
+  return a.concat(r);
+}
+function _buscaHl(str,t){
+  if(!str||!t.brutos.length)return str||'';
+  if(t.brutos.length===1||String(str).toLowerCase().includes(t.pos.toLowerCase()))return hl(str,t.brutos.length===1?t.brutos[0]:t.pos);
+  var ps=t.brutos.filter(function(x){return x.length>1;}).sort(function(a,b){return b.length-a.length;});
+  if(!ps.length)return str;
+  return str.replace(new RegExp('('+ps.map(function(x){return x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');}).join('|')+')','gi'),'<mark>$1</mark>');
+}
+function _buscaNomes(f){
+  var cm=(catalogoFilmesMap&&catalogoFilmesMap[f.codigo])||{};
+  return[f.titulo,f.codigo,f.cpl,f.cplOV,cm.system_name,cm.title_pt,cm.original_title,cm.english_title];
 }
 function _buscaNega(neg,campos){
   return neg.length>0&&campos.some(function(c){var h=normText(c);return neg.some(function(t){return h.includes(t);});});
 }
 // texto da busca do Acervo: a mesma regra na busca ao vivo e nos conjuntos
 function _buscaTextoOk(f,query){
-  var t=_buscaTermos(query),cm=(catalogoFilmesMap&&catalogoFilmesMap[f.codigo])||{};
-  var nomes=[f.titulo,f.codigo,f.cpl,f.cplOV,cm.system_name,cm.title_pt,cm.original_title,cm.english_title];
+  var t=_buscaTermos(query),cm=(catalogoFilmesMap&&catalogoFilmesMap[f.codigo])||{},nomes=_buscaNomes(f);
   if(_buscaNega(t.neg,nomes.concat([cm.title])))return false;
-  var q=normText(t.pos);if(!q)return true;
-  return nomes.concat([f.idioma,f.obs,f.status,f.hd,Array.isArray(cm.responsaveis)?cm.responsaveis.join(' '):'']).some(function(c){return normText(c).includes(q);});
+  return _buscaTem(t,nomes.concat([f.idioma,f.obs,f.status,f.hd,Array.isArray(cm.responsaveis)?cm.responsaveis.join(' '):'']));
 }
 function slotDescription(snap,idx){
-  var parts=[];if(snap.query)parts.push('"'+snap.query+'"');
+  var parts=[];if(snap.query)parts.push('«'+snap.query+'»');
   [['lente','lente'],['som','som'],['hd','hd'],['idioma','idm'],['legenda','leg'],['vf','vf'],['kdm','kdm'],['status','status'],['fps','fps'],['resolucao','res'],['exhibition_format','fmt'],['col_n','status leg'],['col_k','creator'],['evento','evento'],['responsavel','resp']].forEach(function(kl){
     var inc=snap.norm[kl[0]],exc=snap.norm[kl[0]+'_ex'];
     if(inc&&inc.size>0)parts.push(kl[1]+':'+Array.from(inc).join('/'));
@@ -23751,7 +23785,7 @@ function renderBuscaResults(){
   }
   var re=document.getElementById('busca-results'),be=document.getElementById('buscaEmpty');
   document.getElementById('buscaLoading').style.display='none';
-  var q=normText(buscaQuery),_hlq=_buscaTermos(buscaQuery).pos;
+  var q=normText(buscaQuery),_hlq=_buscaTermos(buscaQuery);
   var hasCurrentFilters=q||(countActiveFilters()>0);
   // nada ativo: mostrar estado vazio sem renderizar
   if(!q&&!countActiveFilters()&&!buscaAdditiveSlots.length){
@@ -23782,6 +23816,7 @@ function renderBuscaResults(){
       });
     });
   }
+  filtered=_buscaExatosPrimeiro(filtered,buscaAdditiveSlots.map(function(s){return s.query;}).concat([buscaQuery]),_buscaNomes);
   var _buscaVisCodes=new Set(filtered.map(function(f){return f.codigo;}));
   _buscaBatchSel.forEach(function(cod){if(!_buscaVisCodes.has(cod))_buscaBatchSel.delete(cod);});
   _updateBuscaBatchToolbar();
@@ -23804,10 +23839,10 @@ function renderBuscaResults(){
 
     var kdmTag=kdm?'<span class="cp cp-kdm">⚠ KDM</span>':'';
     var resTag=''; // now inlined in card-meta
-    var cplOVRow=cplOV?'<div class="cpl-ov-row"><div class="cpl-ov-label">CPL OV</div><div class="cpl-ov-value">'+hl(cplOV,_hlq)+'</div></div>':'';
+    var cplOVRow=cplOV?'<div class="cpl-ov-row"><div class="cpl-ov-label">CPL OV</div><div class="cpl-ov-value">'+_buscaHl(cplOV,_hlq)+'</div></div>':'';
     var cplPanel=cpl
-      ?'<div class="card-cpl"><div class="cpl-label">CPL</div><div class="cpl-value">'+hl(cpl,_hlq)+'</div><div class="cpl-sub">'+(fps?fps+'fps ':'')+(gb?gb+' GB':'')+'</div>'+cplOVRow+'</div>'
-      :cplOV?'<div class="card-cpl"><div class="cpl-ov-row" style="margin:0;padding:0;border:none"><div class="cpl-ov-label">CPL OV</div><div class="cpl-ov-value">'+hl(cplOV,_hlq)+'</div></div></div>':'';
+      ?'<div class="card-cpl"><div class="cpl-label">CPL</div><div class="cpl-value">'+_buscaHl(cpl,_hlq)+'</div><div class="cpl-sub">'+(fps?fps+'fps ':'')+(gb?gb+' GB':'')+'</div>'+cplOVRow+'</div>'
+      :cplOV?'<div class="card-cpl"><div class="cpl-ov-row" style="margin:0;padding:0;border:none"><div class="cpl-ov-label">CPL OV</div><div class="cpl-ov-value">'+_buscaHl(cplOV,_hlq)+'</div></div></div>':'';
     var sessRow=sess.length?'<div class="card-sessions"><span class="sessions-label">Sessões</span>'+sess.map(function(nome){
       var so=sessoesMap[nome];
       var extra=so?[[so.dia,so.hora].filter(Boolean).join(' '),so.cinema].filter(Boolean).join(' · '):'';
@@ -23827,11 +23862,11 @@ function renderBuscaResults(){
         '<div class="card-main">'+
           '<div class="card-top">'+
             '<span class="card-titulo-wrap" onclick="toggleExpand('+idx+')">'+
-              '<span class="card-titulo">'+hl(filmDisplayTitle(f.codigo),_hlq)+'</span>'+_filmFlags(f.codigo)+
+              '<span class="card-titulo">'+_buscaHl(filmDisplayTitle(f.codigo),_hlq)+'</span>'+_filmFlags(f.codigo)+
               '<span class="expand-toggle">▶</span>'+
             '</span>'+
             (f.evento&&col?'<span class="card-evento" style="background:'+col.bg+';color:'+col.text+'">'+f.evento+'</span>':'')+
-            '<span class="card-codigo" title="'+f.codigo.replace(/"/g,'&quot;')+'">'+hl(stripEvPrefix(f.codigo,f.evento),_hlq)+'</span>'+
+            '<span class="card-codigo" title="'+f.codigo.replace(/"/g,'&quot;')+'">'+_buscaHl(stripEvPrefix(f.codigo,f.evento),_hlq)+'</span>'+
             statusBadge(f.status)+
             (function(){var _r=(catalogoFilmesMap&&catalogoFilmesMap[f.codigo]&&catalogoFilmesMap[f.codigo].responsaveis)||[];return _r.length?'<span style="margin-left:6px;">'+respPills(_r)+'</span>':'';})()+
           '</div>'+
@@ -23841,14 +23876,14 @@ function renderBuscaResults(){
             somBadge(clean(f.som))+
             (f.exhibition_format?'<span class="cp cp-meta" title="'+(f.exhibition_format_notes?clean(f.exhibition_format_notes).replace(/"/g,'&quot;'):'')+'"><span class="cp-lbl">Form</span>'+clean(f.exhibition_format)+'</span>':'')+
             (function(){var m=(catalogoFilmesMap&&catalogoFilmesMap[f.film_code||f.codigo])||{};return[['shooting_format','Capt','Formato de captação'],['original_format','Orig','Formato original'],['film_color','Cromia','Cromia do filme']].map(function(x){var l=_fmtFilmeLista(x[0]==='film_color'?_cromiaNorm(m.film_color):m[x[0]]);return l.length?'<span class="cp cp-meta" title="'+x[2]+'"><span class="cp-lbl">'+x[1]+'</span>'+esc(l.join(', '))+'</span>':'';}).join('');})()+
-            (hd?'<span class="cp cp-meta"><span class="cp-lbl">HD</span>'+hl(hd,_hlq)+'</span>':'')+
-            (f.idioma?'<span class="cp cp-meta"><span class="cp-lbl">Idioma</span>'+hl(f.idioma,_hlq)+'</span>':'')+
-            (legStr?'<span class="cp cp-meta cp-leg"><span class="cp-lbl">Leg</span>'+hl(legStr,_hlq)+'</span>':'')+
+            (hd?'<span class="cp cp-meta"><span class="cp-lbl">HD</span>'+_buscaHl(hd,_hlq)+'</span>':'')+
+            (f.idioma?'<span class="cp cp-meta"><span class="cp-lbl">Idioma</span>'+_buscaHl(f.idioma,_hlq)+'</span>':'')+
+            (legStr?'<span class="cp cp-meta cp-leg"><span class="cp-lbl">Leg</span>'+_buscaHl(legStr,_hlq)+'</span>':'')+
             (dur&&dur!=='—'?'<span class="cp cp-meta"><span class="cp-lbl">Dur</span>'+dur+'</span>':'')+
             (gbRaw?'<span class="cp cp-meta"><span class="cp-lbl">GB</span>'+gbRaw+'</span>':'')+
             (res?'<span class="cp cp-meta"><span class="cp-lbl">Res</span>'+res+'</span>':'')+
           '</div>'+
-          (obs?'<div class="card-obs">'+hl(obs,_hlq)+'</div>':'')+
+          (obs?'<div class="card-obs">'+_buscaHl(obs,_hlq)+'</div>':'')+
         '</div>'+
         progRow+
         verRow+
@@ -25226,7 +25261,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 29/12/2026 00:02';
+  var sysUpdate='última atualização do sistema · 29/12/2026 00:11';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -31501,6 +31536,7 @@ function _catSlotDesc(s){
 }
 
 /* ── filter logic ── */
+function _catNomes(f){var m=catalogoFilmesMap[f.codigo]||{};return[f.codigo,f.titulo,m.title,m.title_pt,m.original_title,m.english_title,m.system_name];}
 function _catMatch(f,s){
   var copia=filmesMap[f.codigo]||{};var meta=catalogoFilmesMap[f.codigo]||{};
   function strMatch(hay,q){if(q==='*')return!!(hay&&String(hay).trim());return normText(hay).includes(normText(q));}
@@ -31512,7 +31548,7 @@ function _catMatch(f,s){
     return terms.some(function(t){return a.some(function(v){return strMatch(v,t);});});
   }
   function check(matches,neg){return neg?!matches:matches;}
-  if(s.texto){var hay=[f.codigo,f.titulo,meta.title,meta.title_pt,meta.original_title,meta.english_title,meta.system_name].join(' ');var _tx=_buscaTermos(s.texto);if(!check((!_tx.pos||strMatch(hay,_tx.pos))&&!_buscaNega(_tx.neg,[hay,copia.cpl,copia.cplOV]),s.texto_neg))return false;}
+  if(s.texto){var _nms=_catNomes(f),_tx=_buscaTermos(s.texto);if(!check((_tx.pos==='*'||_buscaTem(_tx,_nms))&&!_buscaNega(_tx.neg,_nms.concat([copia.cpl,copia.cplOV])),s.texto_neg))return false;}
   if(s.director){
     var crew=meta.crew||{};
     var crewVals=[].concat(
@@ -31749,7 +31785,7 @@ function catShowAll(){
 }
 function _catResetState(){
   _catSearch=_catEmptySearch();
-  _catSlots=[];_catRan=false;_catShowAll=false;_catView='search';_catCode=null;
+  _catSlots=[];_catRan=false;_catShowAll=false;_catView='search';_catCode=null;_catNavLista=[];
 }
 function clearCatSearch(){_catResetState();renderCatalogo();}
 function clearCatResults(){
@@ -31773,7 +31809,7 @@ function _catRenderResults(){
     slotsEl.innerHTML=_catSlots.length?_catSlots.map(function(s,i){return'<span class="cat-slot-chip">'+_catSlotDesc(s)+'<button class="cat-slot-rm" onclick="removeCatSlot('+i+')">×</button></span>';}).join(''):'';
     slotsEl.style.display=_catSlots.length?'flex':'none';
   }
-  if(!_catRan&&!_catShowAll&&!_catSlots.length){resEl.innerHTML='';return;}
+  if(!_catRan&&!_catShowAll&&!_catSlots.length){resEl.innerHTML='';_catNavLista=[];return;}
   var base=filmesArr.filter(function(f){return f.evento?activeEventsCatalogo.has(f.evento):true;});
   var results;
   if(_catShowAll){
@@ -31792,6 +31828,8 @@ function _catRenderResults(){
     }else{results=[];}
   }
   _catDoSort(results);
+  if(_catSortKey==='title'&&_catSortDir==='asc'&&!_catShowAll)results=_buscaExatosPrimeiro(results,allSlots.filter(function(s){return s.texto&&!s.texto_neg;}).map(function(s){return s.texto;}),_catNomes);
+  _catNavLista=results.map(function(f){return f.codigo;});
   var _catVisCodes=new Set(results.map(function(f){return f.codigo;}));
   _catBatchSel.forEach(function(cod){if(!_catVisCodes.has(cod))_catBatchSel.delete(cod);});
   _updateCatBatchToolbar();
@@ -32055,6 +32093,30 @@ function renderCatalogo(){
   else renderCatSets();
 }
 
+/* Anterior / próximo na ficha: segue a lista de resultados de onde a pessoa veio (Selecionados e Curadoria).
+   A lista só é refeita na tela de busca; editar um filme não o tira da sequência. Trocar de ficha não cria
+   entrada no histórico do navegador: o voltar leva à lista. */
+var _catNavLista=[],_triagemNavLista=[];
+function _fichaNavHtml(lista,cod,fn,existe,nome){
+  var i=lista.indexOf(cod);if(i<0||lista.length<2)return'';
+  var a=i-1,p=i+1;
+  while(a>=0&&!existe(lista[a]))a--;
+  while(p<lista.length&&!existe(lista[p]))p++;
+  function bt(k,dir,rot){var c=lista[k];return'<button type="button" data-dir="'+dir+'"'+(c===undefined?' disabled':' data-cod="'+esc(c)+'" title="'+esc(nome(c))+'" onclick="'+fn+'(this.dataset.cod,\''+dir+'\')"')+'>'+rot+'</button>';}
+  return'<div class="ficha-nav">'+bt(a,'a','‹ anterior')+'<span>'+(i+1)+' de '+lista.length+'</span>'+bt(p,'p','próximo ›')+'</div>';
+}
+function _fichaNavFoco(dir){var b=document.querySelector('.ficha-nav button[data-dir="'+dir+'"]');if(b&&!b.disabled)b.focus({preventScroll:true});}
+function _catNavIr(cod,dir){
+  _catConfirmLeave(function(){
+    _catDirty=false;_catEditing=false;_catView='detail';_catCode=cod;
+    history.replaceState({olga:'catalogo',catCode:cod},'');
+    renderCatDetail();_fichaNavFoco(dir);
+  });
+}
+function _triagemNavIr(cod,dir){
+  if(_triagemEditing&&!confirm('Sair sem salvar? As alterações serão perdidas.'))return;
+  openTriagemDetail(cod);_fichaNavFoco(dir);
+}
 function openCatDetail(codigo){
   // sempre cria nova entrada (voltar leva à ficha anterior); evita duplicar mesma ficha
   _catView='detail';_catCode=codigo;_catEditing=false;_catTab='ficha';
@@ -32076,7 +32138,7 @@ function goToBuscaCod(codigo){
   }
   // busca pelo nome do filme (07/12/2026); sem título, cai no código
   var q=(typeof filmDisplayTitle==='function'&&filmDisplayTitle(codigo))||codigo;
-  if(_buscaTermos(q).neg.length)q=codigo;
+  if(/\s|^-/.test(q))q=/["“”]/.test(q)?codigo:'"'+q+'"';// título inteiro, como expressão exata
   var inp=document.getElementById('searchInput');
   if(inp){inp.value=q;buscaQuery=q;var sc=document.getElementById('searchClear');if(sc)sc.style.display='block';renderBuscaResults();}
 }
@@ -32104,7 +32166,7 @@ function renderCatDetail(){
   var selBadge=meta.selecao?'<span class="cat-status-badge '+_situacaoCls(meta.selecao)+'" style="text-transform:uppercase;letter-spacing:0.06em;">'+_situacaoNome(meta.selecao,'cat')+'</span>':'';
   var kdmBadge=(copia.kdm&&copia.kdm.toUpperCase()==='SIM')?'<span class="cat-status-badge warn">⚠ KDM</span>':'';
   var html='<div class="cat-detail">';
-  html+='<button class="cat-back" onclick="'+(_catEditing?'_catConfirmLeave(cancelCatEdit)':'renderCatalogo()')+'">← Selecionados</button>';
+  html+='<div class="ficha-topo"><button class="cat-back" onclick="'+(_catEditing?'_catConfirmLeave(cancelCatEdit)':'renderCatalogo()')+'">← Selecionados</button>'+_fichaNavHtml(_catNavLista,_catCode,'_catNavIr',function(c){return!!(filmesMap[c]||catalogoFilmesMap[c]);},filmDisplayTitle)+'</div>';
   // atalhos para outros módulos: links pequenos no cabeçalho (09/12/2026)
   var acervoBtn='<div class="cat-header-links"><button onclick="goToBuscaCod(\''+_catCode.replace(/'/g,"\\'")+'\')">↗ Acervo Técnico</button>'+((_mobHasModuleSafe('printtraffic')&&filmesMap[_catCode])?'<button data-cod="'+esc(_catCode)+'" onclick="_ptIrPara(this.dataset.cod)">↗ Print Traffic</button>':'')+_histFichaBtn('filme',_catCode,' ')+'</div>';
   // botões: Situação e Editar à vista; o resto no menu ⋯ (09/12/2026)
@@ -38617,7 +38679,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 29/12/2026 00:02</span></div>
+<div id="page-footer"><span>última atualização · 29/12/2026 00:11</span></div>
 
 </div>
 
@@ -41261,7 +41323,7 @@ function clearTriagemResults(){
   _triagemRenderResults();
 }
 
-function _triagemResetState(){
+function _triagemResetState(){_triagemNavLista=[];
   _triagemSearch=_triagemEmptySearch();
   _triagemSlots=[];
   _triagemView='search';_triagemCode=null;_triagemEditing=false;_triagemRan=false;_triagemShowAll=false;
@@ -41287,6 +41349,7 @@ function _triagemHasCriteria(s){
     ||s.importado||s.ff_student||s.ff_first_time);
 }
 
+function _triagemNomes(cod){var m=triagemFilmesMap[cod]||{};return[m.festival_code,m.system_name,m.title_pt,m.title,m.original_title];}
 function _triagemMatch(cod,s){
   var meta=triagemFilmesMap[cod]||{};
   function t(v){return normText(v);}
@@ -41298,7 +41361,7 @@ function _triagemMatch(cod,s){
     if(!terms.length)return false;
     return terms.some(function(term){return a.some(function(v){return t(v).includes(t(term));});});
   }
-  if(s.texto){var _tx=_buscaTermos(s.texto),q=t(_tx.pos);var hit=t(meta.festival_code).includes(q)||t(meta.system_name).includes(q)||t(meta.title_pt).includes(q)||t(meta.title).includes(q)||t(meta.original_title).includes(q)||(Array.isArray(meta.director)&&meta.director.some(function(d){return t(d).includes(q);}));hit=hit&&!_buscaNega(_tx.neg,[meta.festival_code,meta.system_name,meta.title_pt,meta.title,meta.original_title,meta.english_title]);if(!check(hit,s.texto_neg))return false;}
+  if(s.texto){var _tx=_buscaTermos(s.texto),_nms=_triagemNomes(cod);if(!check(_buscaTem(_tx,_nms.concat(Array.isArray(meta.director)?meta.director:[]))&&!_buscaNega(_tx.neg,_nms.concat([meta.english_title])),s.texto_neg))return false;}
   if(s.director){var q=t(s.director);var hit=(Array.isArray(meta.director)&&meta.director.some(function(d){return t(d).includes(q);}));if(!check(hit,s.director_neg))return false;}
   function setCheck(field,val){var inc=s[field],exc=s[field+'_ex'];if(inc.size&&!inc.has(val))return false;if(exc.has(val))return false;return true;}
   function arrSetCheck(field,arr){var inc=s[field],exc=s[field+'_ex'];if(inc.size&&!arr.some(function(v){return inc.has(v);}))return false;if(arr.some(function(v){return exc.has(v);}))return false;return true;}
@@ -41482,7 +41545,7 @@ function _triagemRenderResults(){
     slotsEl.innerHTML=_triagemSlots.length?_triagemSlots.map(function(sl,i){return'<span class="cat-slot-chip">'+esc(_triagemSlotDesc(sl))+'<button class="cat-slot-rm" onclick="removeTriagemSlot('+i+')">×</button></span>';}).join(''):'';
     slotsEl.style.display=_triagemSlots.length?'flex':'none';
   }
-  if(!_triagemRan&&!_triagemShowAll&&!_triagemSlots.length){resEl.innerHTML='';return;}
+  if(!_triagemRan&&!_triagemShowAll&&!_triagemSlots.length){resEl.innerHTML='';_triagemNavLista=[];return;}
   var allCodes=Object.keys(triagemFilmesMap);
   // filtra pelos eventos ativos do módulo (e somente eventos sem valor passam se nenhum estiver definido)
   allCodes=allCodes.filter(function(c){
@@ -41506,6 +41569,8 @@ function _triagemRenderResults(){
     }else{results=[];}
   }
   _triagemDoSort(results);
+  if(_triagemSortKey==='code'&&_triagemSortDir==='asc'&&!_triagemShowAll)results=_buscaExatosPrimeiro(results,allSlots.filter(function(s){return s.texto&&!s.texto_neg;}).map(function(s){return s.texto;}),_triagemNomes);
+  _triagemNavLista=results.slice();
   var visSet=new Set(results);
   _triagemBatchSel.forEach(function(c){if(!visSet.has(c))_triagemBatchSel.delete(c);});
   var rc=document.getElementById('triagemResultCount');if(rc)rc.textContent=results.length+' título'+(results.length!==1?'s':'');
@@ -41598,7 +41663,7 @@ function renderTriagemDetail(){
   if(meta.runtime)durDisplay=meta.runtime+"'";
   else if(meta.ff_duration){var mm=_ffDurToMin(meta.ff_duration);durDisplay=mm?(mm+"'"):String(meta.ff_duration);}
   var html='<div class="cat-detail">';
-  html+='<button class="cat-back" onclick="renderTriagem()">← Curadoria/Seleção</button>';
+  html+='<div class="ficha-topo"><button class="cat-back" onclick="renderTriagem()">← Curadoria/Seleção</button>'+_fichaNavHtml(_triagemNavLista,_triagemCode,'_triagemNavIr',function(c){return!!triagemFilmesMap[c];},triagemDisplayTitle)+'</div>';
   if(canEdit&&!_triagemEditing){
     html+='<div class="cat-actions"><button class="cat-edit-btn" onclick="startTriagemEdit()">✎ Editar</button>'+_catMaisMenu([['× Excluir','deleteTriagemFilm(\''+_triagemCode.replace(/\'/g,"\\'")+'\')',true]])+'</div>';
   }else if(_triagemEditing){

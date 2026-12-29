@@ -3849,6 +3849,18 @@ mark{background:rgba(255,186,32,0.28);color:var(--accent);border-radius:2px;padd
 .recep-modal-foot{padding:12px 18px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px;align-items:center;position:sticky;bottom:0;background:var(--surface);z-index:1;}
 .recep-btn-save{font-family:var(--mono);font-size:9px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;padding:7px 18px;background:var(--accent);color:var(--bg);border:none;cursor:pointer;}
 .recep-btn-cancel{font-family:var(--mono);font-size:9px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;padding:7px 14px;background:transparent;color:var(--text-dim);border:1px solid var(--border);cursor:pointer;}
+.cf-intro{font-size:12px;color:var(--text-dim);}
+.cf-item{border:0;margin:0;padding:0;min-width:0;}
+.cf-item legend{font-size:12px;font-weight:600;color:var(--text);padding:0;margin-bottom:6px;}
+.cf-par{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.cf-op{display:grid;grid-template-columns:auto 1fr;gap:4px 8px;align-items:center;align-content:start;padding:10px;border:1px solid var(--border);cursor:pointer;min-width:0;}
+.cf-op input{accent-color:var(--accent);margin:0;}
+.cf-op:has(input:checked){border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);}
+.cf-op:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:1px;}
+.cf-quem{font-size:11px;color:var(--text-dim);}
+.cf-val{grid-column:2;font-size:13px;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere;max-height:170px;overflow-y:auto;}
+#cfOk:disabled{opacity:.4;cursor:default;}
+@media(max-width:560px){.cf-par{grid-template-columns:1fr;}}
 .recep-btn-del{font-family:var(--mono);font-size:9px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;padding:7px 14px;background:transparent;color:var(--warn);border:1px solid rgba(255,100,100,0.4);cursor:pointer;margin-right:auto;}
 .recep-roles-row{display:flex;gap:14px;flex-wrap:wrap;margin-top:4px;}
 .recep-roles-row label{display:flex;align-items:center;gap:5px;font-family:var(--mono);font-size:10px;color:var(--text-dim);cursor:pointer;}
@@ -5580,7 +5592,9 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       },
       // edição: relê a ficha e grava só o que mudou (_diffFicha). Devolve o que gravou, ou null
       saveDiff: async function(id,data,doc0,form0){
-        var at=await _recepAtual(doc(db,colName,id)),p=window._diffFicha(data,doc0,form0,at);
+        var at=await _recepAtual(doc(db,colName,id));
+        data=await window._conflitos(data,doc0,form0,at,{col:colName,id:id});if(!data)throw new Error(window._CF_CANCELOU);
+        var p=window._diffFicha(data,doc0,form0,at);
         if(p)await setDoc(doc(db,colName,id),p,{merge:true});
         return p;
       },
@@ -5632,6 +5646,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       var ref=doc(db,'guests',id),rr=doc(db,'guests_reservado',id),ve=window._recepVeReservado();
       var r=await Promise.all([_recepAtual(ref),ve?getDoc(rr).catch(function(){return null;}):null]);
       var at=Object.assign({},r[0],r[1]&&r[1].exists()?_guestSepara(r[1].data()).res:{});
+      data=await window._conflitos(data,doc0,form0,at,{col:'guests',id:id});if(!data)throw new Error(window._CF_CANCELOU);
       var dif=window._diffFicha(data,doc0,form0,at);if(!dif)return null;
       var p=_guestSepara(dif),b=writeBatch(db),ev=dif.event_id!==undefined?dif.event_id:(at.event_id||''),mudouEv=ev!==(at.event_id||'');
       if(mudouEv)p.pub.convites=deleteField();   // convites são das sessões do evento antigo
@@ -11768,7 +11783,7 @@ function openApModal(nome,copiaDe){
     _langEnsure().catch(function(){});
   }
   _apSalaChanged();_apAposChanged(false);
-  if(s&&!ro){_apEdit.doc0=_sessDocDe(s);_apEdit.form0=_apLer(s.nome,s.evento);}
+  if(s&&!ro){_cfDesde.sessoes=Date.now();_apEdit.doc0=_sessDocDe(s);_apEdit.form0=_apLer(s.nome,s.evento);}
   var _sw=document.getElementById('apSubWrap');if(_sw)_sw.style.opacity=(src&&src.program_id)?'':'0.4';
   if(!(_recepGuests||[]).length&&window._olgaGuests&&!ro){window._olgaGuests.list().then(function(r){_recepGuests=r;}).catch(function(){});}
   setTimeout(function(){var n=document.getElementById('apName');if(n&&!ro)n.focus();},0);
@@ -11805,8 +11820,12 @@ async function _apSave(){
     sid=ev+code;
     if(_catCriaSessExistingIds()[sid.toLowerCase()]){_apErr('Código "'+sid+'" já utilizado (inclusive por sessões apagadas). Escolha outro.');return;}
   }
-  var data=_apLer(sid,ev);
-  if(!_choqueOk([_choqueDe(data,ex)]))return;
+  var data=_apLer(sid,ev),_ed=_apEdit;
+  if(ex){
+    data=await _conflitos(data,_ed.doc0,_ed.form0,_sessDocDe(ex),{col:'sessoes',id:ex._docId||ex.nome});if(!data||_apEdit!==_ed)return;
+    ex=sessoesMap[sid];if(!ex){_apErr('Erro: '+_FICHA_EXCLUIDA);return;}
+  }
+  if(!_choqueOk([_choqueDe(ex?_fichaFinal(data,_ed.form0,_sessDocDe(ex)):data,ex)]))return;
   var btn=document.getElementById('apSaveBtn');if(btn){btn.disabled=true;btn.textContent='Salvando…';}
   try{
     if(ex){
@@ -14247,7 +14266,7 @@ function openCinemaEdit(sala, complexoCtx){
       _salaFields(sala, c.evento||'', false)+
       _telaFields(c)+
       _equipFields(c);
-    _cemDoc0={};if(c.docId)_cemDoc0[c.docId]=_cemDocDe(c,_CEM_SALA);
+    _cfDesde.cinemas=Date.now();_cemDoc0={};if(c.docId)_cemDoc0[c.docId]=_cemDocDe(c,_CEM_SALA);
     _cemForm0=_cemLer('sala');
     // Botão Excluir só pra admin
     if(_cemDelBtn&&window._olgaUser&&window._olgaUser.role==='admin'){_cemDelBtn.style.display='';_cemDelBtn.textContent='× Excluir sala';}
@@ -14417,11 +14436,22 @@ async function saveCinemaEdit(){
       var all=getAllCinemas();
       var salasInCx=all.order.filter(function(s){return(all.map[s].complexo||s)===_cemComplexo;});
       if(_cemMode==='complexo'&&!salasInCx.length)throw new Error('Nenhuma sala encontrada neste complexo.');
+      var _cxDados=_cemLer('complexo');
+      if(_cemMode==='complexo'){
+        // o complexo é gravado em cada sala: para comparar, vale a sala em que o campo mudou
+        var _cx0={},_cxA={};
+        salasInCx.forEach(function(s){
+          var c=all.map[s],d0=c.docId&&_cemDoc0[c.docId];if(!d0)return;
+          var a=_cemDocDe(c,_CEM_CX);
+          Object.keys(d0).forEach(function(k){if(_cx0[k]===undefined||(_cfIgual(_cx0[k],_cxA[k])&&!_cfIgual(d0[k],a[k]))){_cx0[k]=d0[k];_cxA[k]=a[k];}});
+        });
+        _cxDados=await _conflitos(_cxDados,_cx0,_cemForm0,_cxA);if(!_cxDados){btn.disabled=false;return;}
+      }
       if(salasInCx.length){
         await Promise.all(salasInCx.map(function(s){
           var c=all.map[s];
           if(!c.docId)return;
-          var d0=_cemMode==='complexo'&&_cemDoc0[c.docId],campos=_cemLer('complexo');
+          var d0=_cemMode==='complexo'&&_cemDoc0[c.docId],campos=Object.assign({},_cxDados);
           if(d0)campos=_diffFicha(campos,d0,_cemForm0,_cemDocDe(c,_CEM_CX));
           if(!campos)return;
           return window._olgaCinemas.saveSala(c.docId,campos).then(function(){_cemNaMemoria(c,_CEM_CX,campos);});
@@ -14460,23 +14490,27 @@ async function saveCinemaEdit(){
 
       if(_cemMode==='sala'){
         if(!_cemSala)throw new Error('Nome da sala ausente.');
-        var all2=getAllCinemas();var c2=all2.map[_cemSala];
-        if(!c2||!c2.docId)throw new Error('docId não encontrado para esta sala.');
+        // pelo documento: a sala pode ter sido renomeada por outra pessoa
+        var all2=getAllCinemas(),_cId=Object.keys(_cemDoc0)[0],c2=_cId&&Object.values(all2.map).find(function(x){return x.docId===_cId;});
+        if(!c2)throw new Error(_cId?_FICHA_EXCLUIDA:'docId não encontrado para esta sala.');
         // sala edit: only sala-specific fields, preserve complexo data
         var telaH=g('cemTelaH');var telaW=g('cemTelaW');
         var storageGB=g('cemStorageGB');
         if(!salaNome){status.className='cem-status err';status.textContent='Nome da sala é obrigatório.';btn.disabled=false;return;}
         var eventoSala=_cemSalaEventos();
         // grava só o que esta pessoa mudou desde que abriu a ficha
-        var salaFields=_diffFicha(_cemLer('sala'),_cemDoc0[c2.docId],_cemForm0,_cemDocDe(c2,_CEM_SALA))||{};
+        var _slDados=await _conflitos(_cemLer('sala'),_cemDoc0[c2.docId],_cemForm0,_cemDocDe(c2,_CEM_SALA),{col:'cinemas',id:c2.docId});
+        if(!_slDados){btn.disabled=false;return;}
+        var salaFields=_diffFicha(_slDados,_cemDoc0[c2.docId],_cemForm0,_cemDocDe(c2,_CEM_SALA))||{};
         if(Object.keys(salaFields).length){
           await window._olgaCinemas.saveSala(c2.docId,salaFields);
           window._logFirestoreEdit&&window._logFirestoreEdit('individual',c2.docId,salaFields,'cinemas','cinemas');
         }
         // Renomeou a sala? Atualiza venue_name das sessões que a referenciam (evita duplicata
         // "fantasma" em getAllCinemas). Best-effort: gravar sessoes exige permissão de programação.
-        if(salaNome!==_cemSala){
-          var _sesRen=(sessoesArr||[]).filter(function(s){return s.cinema===_cemSala;});
+        var _salaAntes=c2.sala;salaNome=salaFields.venue_name||c2.sala;
+        if(salaFields.venue_name){
+          var _sesRen=(sessoesArr||[]).filter(function(s){return s.cinema===_cemSala||s.cinema===_salaAntes;});
           if(_sesRen.length){
             _olgaPreBackup('rename-sala-'+_cemSala,_sesRen.map(function(s){return Object.assign({},s);}),'sessões renomeadas da sala "'+_cemSala+'" para "'+salaNome+'"');
             for(var _ri=0;_ri<_sesRen.length;_ri++){
@@ -15200,7 +15234,7 @@ function _recepShowModal(html){
 }
 // ficha aberta para edição: como estava no banco e o que o formulário mostrou (ver _diffFicha)
 var _recepBase=null;
-function _recepAbriu(id,d,ler){_recepBase=id?{id:id,doc0:JSON.parse(JSON.stringify(d||{})),form0:ler()}:null;}
+function _recepAbriu(id,d,ler){['guests','hotels','hotel_bookings','flights','transfers'].forEach(function(c){_cfDesde[c]=Date.now();});_recepBase=id?{id:id,doc0:JSON.parse(JSON.stringify(d||{})),form0:ler()}:null;}
 async function _recepGravar(api,id,data,entidade){
   if(id&&(!_recepBase||_recepBase.id!==id))throw new Error('feche a ficha e abra de novo.');
   var nid=id,p=data;
@@ -18527,7 +18561,9 @@ function openSessaoBordero(nome){
   document.getElementById('sbRenda').oninput=calcAndShow;
   modal.style.display='flex';
   modal._sessaoNome=nome;
+  _cfMiniAbre(modal,_sbDe(s));
 }
+function _sbDe(s){return{total_audience:String(s.publico||'').trim(),total_revenue:String(s.renda||'').trim(),notes:String(s.notes||'').trim()};}
 
 function closeSessaoBordero(){document.getElementById('sessaoBorderoModal').style.display='none';}
 
@@ -18551,6 +18587,7 @@ function openReservasModal(nome){
   var assentos=cinema?parseInt(cinema.assentos)||0:0;
   modal._assentos=assentos;
   modal._sessaoNome=nome;
+  _cfMiniAbre(modal,{reserved_tickets:String(s.ingressos||'').trim()});
   var pctRow=document.getElementById('reservasPctRow');
   var pctInput=document.getElementById('reservasPct');
   if(assentos>0){
@@ -18576,6 +18613,7 @@ function openTicketUrlModal(nome){
   document.getElementById('ticketUrlSave').disabled=false;
   document.getElementById('ticketUrlSave').textContent='Salvar';
   modal._sessaoNome=nome;
+  _cfMiniAbre(modal,{ticket_url:s.ticket_url||''});
   modal.style.display='flex';
   setTimeout(function(){document.getElementById('ticketUrlInput').focus();},50);
 }
@@ -18590,11 +18628,14 @@ async function saveTicketUrl(){
   if(url&&!/^https?:\/\/[^\s\/]+\.[^\s]+$/i.test(url)){errEl.textContent='Link inválido.';errEl.style.display='block';return;}
   if(url===(s.ticket_url||'')){closeTicketUrlModal();return;}
   var btn=document.getElementById('ticketUrlSave');btn.disabled=true;btn.textContent='Salvando…';
-  var data={ticket_url:url};
   try{
-    await window._olgaSessoes.saveField(s._docId||nome,data);
-    window._logFirestoreEdit&&window._logFirestoreEdit('individual',nome,data,'bilheteria','sessoes');
-    s.ticket_url=url;
+    var data=await _cfMini(modal,s,{ticket_url:url},{ticket_url:s.ticket_url||''});if(!data)return;
+    s=sessoesMap[nome];if(!s)throw new Error(_FICHA_EXCLUIDA);
+    if(Object.keys(data).length){
+      await window._olgaSessoes.saveField(s._docId||nome,data);
+      window._logFirestoreEdit&&window._logFirestoreEdit('individual',nome,data,'bilheteria','sessoes');
+      s.ticket_url=data.ticket_url;
+    }
     closeTicketUrlModal();
     renderBilheteria();
   }catch(e){
@@ -18610,20 +18651,26 @@ function openConvSessModal(nome){
   document.getElementById('convSessLista').value=(s.convidados||'').split(',').map(function(x){return x.trim();}).filter(Boolean).join('\n');
   document.getElementById('convSessPara').value=_sessParaVal(s);
   document.getElementById('convSessErr').style.display='none';
+  _cfMiniAbre(m,_convSessDe(s));
   m.style.display='flex';
   setTimeout(function(){document.getElementById('convSessLista').focus();},50);
 }
 function closeConvSessModal(){document.getElementById('convSessModal').style.display='none';}
+function _convSessDe(s){return{guests:String(s.convidados||'').split(',').map(function(x){return x.trim();}).filter(Boolean).join(', '),for_guests:_sessParaVal(s)||'Não'};}
 async function saveConvSess(){
   var m=document.getElementById('convSessModal');
   var nome=m._sessaoNome;var s=sessoesMap[nome];if(!s||!window._olgaSessoes)return;
   var lista=(document.getElementById('convSessLista').value||'').split(/[\n,]/).map(function(x){return x.trim();}).filter(Boolean);
-  var data={guests:lista.join(', '),for_guests:document.getElementById('convSessPara').value||'Não'};
+  var data={guests:lista.join(', '),for_guests:document.getElementById('convSessPara').value||'Não'};   // só o que mudou vai para o banco
   var btn=document.getElementById('convSessSave');btn.disabled=true;btn.textContent='Salvando…';
   try{
-    await window._olgaSessoes.saveField(s._docId||nome,data);
-    window._logFirestoreEdit&&window._logFirestoreEdit('individual',nome,data,'bilheteria','sessoes');
-    s.convidados=data.guests;s.para_convidados=data.for_guests;
+    data=await _cfMini(m,s,data,_convSessDe(s));if(!data)return;
+    s=sessoesMap[nome];if(!s)throw new Error(_FICHA_EXCLUIDA);
+    if(Object.keys(data).length){
+      await window._olgaSessoes.saveField(s._docId||nome,data);
+      window._logFirestoreEdit&&window._logFirestoreEdit('individual',nome,data,'bilheteria','sessoes');
+    }
+    if(data.guests!==undefined)s.convidados=data.guests;if(data.for_guests!==undefined)s.para_convidados=data.for_guests;
     closeConvSessModal();
     renderBilheteria();
   }catch(e){
@@ -18636,11 +18683,14 @@ async function saveReservas(){
   var s=sessoesMap[nome];if(!s||!window._olgaSessoes)return;
   var btn=document.getElementById('reservasSave');btn.disabled=true;btn.textContent='Salvando…';
   var qtd=(document.getElementById('reservasQtd').value||'').trim();
-  var data={reserved_tickets:qtd};
   try{
-    await window._olgaSessoes.saveField(s._docId||nome,data);
-    window._logFirestoreEdit&&window._logFirestoreEdit('individual',nome,data,'bilheteria','sessoes');
-    s.ingressos=qtd;
+    var data=await _cfMini(modal,s,{reserved_tickets:qtd},{reserved_tickets:String(s.ingressos||'').trim()});if(!data)return;
+    s=sessoesMap[nome];if(!s)throw new Error(_FICHA_EXCLUIDA);
+    if(Object.keys(data).length){
+      await window._olgaSessoes.saveField(s._docId||nome,data);
+      window._logFirestoreEdit&&window._logFirestoreEdit('individual',nome,data,'bilheteria','sessoes');
+      s.ingressos=data.reserved_tickets;
+    }
     closeReservasModal();
     renderBilheteria();
   }catch(e){
@@ -18656,11 +18706,14 @@ async function saveSessaoBordero(){
   var pub=(document.getElementById('sbPub').value||'').trim();
   var renda=(document.getElementById('sbRenda').value||'').trim();
   var notes=(document.getElementById('sbNotes').value||'').trim();
-  var data={total_audience:pub,total_revenue:renda,notes:notes};
   try{
-    await window._olgaSessoes.saveField(s._docId||nome,data);
-    window._logFirestoreEdit&&window._logFirestoreEdit('individual',nome,data,'bilheteria','sessoes');
-    s.publico=pub;s.renda=renda;s.notes=notes;
+    var data=await _cfMini(modal,s,{total_audience:pub,total_revenue:renda,notes:notes},_sbDe(s));if(!data)return;
+    s=sessoesMap[nome];if(!s)throw new Error(_FICHA_EXCLUIDA);
+    if(Object.keys(data).length){
+      await window._olgaSessoes.saveField(s._docId||nome,data);
+      window._logFirestoreEdit&&window._logFirestoreEdit('individual',nome,data,'bilheteria','sessoes');
+    }
+    if(data.total_audience!==undefined)s.publico=data.total_audience;if(data.total_revenue!==undefined)s.renda=data.total_revenue;if(data.notes!==undefined)s.notes=data.notes;
     closeSessaoBordero();
     renderBilheteria();
   }catch(e){
@@ -21894,7 +21947,7 @@ function openVinhetaModal(cod){
   document.getElementById('vinhetaModalErr').style.display='none';
   document.getElementById('vinhetaModalErr').textContent='';
   document.getElementById('vinhetaModal').style.display='flex';
-  _vinhetaDoc0=v?_vinhetaDocDe(v):null;
+  _cfDesde.vinhetas=Date.now();_vinhetaDoc0=v?_vinhetaDocDe(v):null;
   _vinhetaForm0=v?Object.assign({},_vinhetaDoc0,{event_name:(document.getElementById('vm_event').value||'').trim()}):null;
 }
 function closeVinhetaModal(){document.getElementById('vinhetaModal').style.display='none';}
@@ -21928,6 +21981,7 @@ async function saveVinhetaModal(){
       // Edição: grava só o que esta pessoa mudou desde que abriu a ficha
       var _vPrev=vinhetasArr.find(function(x){return x.codigo===_vinhetaEditCod;});
       if(!_vPrev)throw new Error(_FICHA_EXCLUIDA);
+      data=await _conflitos(data,_vinhetaDoc0,_vinhetaForm0,_vinhetaDocDe(_vPrev),{col:'vinhetas',id:code});if(!data)return;
       _saveVin=_diffFicha(data,_vinhetaDoc0,_vinhetaForm0,_vinhetaDocDe(_vPrev))||{};
     }
     if(Object.keys(_saveVin).length){
@@ -24991,7 +25045,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 28/12/2026 21:40';
+  var sysUpdate='última atualização do sistema · 28/12/2026 21:55';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -25711,10 +25765,10 @@ function _diffFicha(data,doc0,form0,agora){
   var ig=function(a,b){return JSON.stringify(a===undefined?null:a)===JSON.stringify(b===undefined?null:b);};
   var obj=function(v){return!!v&&typeof v==='object'&&!Array.isArray(v);};
   doc0=doc0||{};form0=form0||doc0;agora=agora||doc0;
-  var out={},n=0;
+  var out={},n=0,todo=data._cfInteiro||[];
   Object.keys(data).forEach(function(k){
     var v=data[k];if(k==='updated_at'||v===undefined)return;
-    if(ig(v,form0[k])&&(ig(v,doc0[k])||!ig(agora[k],doc0[k])))return;
+    if(todo.indexOf(k)<0&&ig(v,form0[k])&&(ig(v,doc0[k])||!ig(agora[k],doc0[k])))return;
     if(ig(v,agora[k]))return;
     if(obj(v)){
       var s=_diffFicha(v,obj(doc0[k])?doc0[k]:{},obj(form0[k])?form0[k]:{},obj(agora[k])?agora[k]:{});
@@ -25730,6 +25784,151 @@ function _diffFicha(data,doc0,form0,agora){
 // valor único: pode gravar se a pessoa mexeu nele ou se ninguém mudou desde a abertura
 function _podeGravar(form,noForm0,agora,noDoc0){return String(form||'')!==String(noForm0||'')||String(agora||'')===String(noDoc0||'');}
 var _FICHA_EXCLUIDA='esta ficha foi excluída por outra pessoa enquanto você editava. Nada foi gravado.';
+/* ─── Aviso de conflito (28/12/2026) ───
+   Ao salvar: se o MESMO campo foi mexido aqui e mudou no banco desde a abertura, a pessoa escolhe qual valor fica.
+   Usa só dados que a página já tem; o nome de quem mudou vem da Function quemMudou, chamada apenas quando há conflito.
+   Devolve os campos resolvidos (o valor da outra pessoa volta a ser "não mexido" e _diffFicha não o grava) ou null = voltar à ficha. */
+var _QUEM_FN='https://us-central1-olga-suite.cloudfunctions.net/quemMudou';
+var _CF_CANCELOU='nada foi gravado. A ficha continua aberta com o que você escreveu.';
+var _cfDesde={}; // coleção → quando a ficha aberta foi lida
+// campos que só fazem sentido juntos: escolhe-se o conjunto. v = os que aparecem na janela
+var _CF_GRUPOS=[
+  {c:['films','film_versions','show_id'],v:['films'],r:'Filmes'},{c:['bumpers','template_id'],v:['bumpers'],r:'Vinhetas'},
+  {c:['venue_name','venue_custom'],v:['venue_name','venue_custom'],r:'Sala / local'},{c:['program_id','subprogram_id'],v:['program_id','subprogram_id'],r:'Mostra / submostra'},
+  {c:['cartaz','cartaz_up'],v:['cartaz'],r:'Cartaz'},{c:['available_accessibility','live_accessibility'],v:['available_accessibility','live_accessibility'],r:'Acessibilidade'},
+  {c:['ff_school','sfd_school'],v:['ff_school'],r:'Escola'},{c:['origin','origin_ref'],v:['origin'],r:'Origem'},{c:['destination','destination_ref'],v:['destination'],r:'Destino'},
+  {c:['entrega','tecnico','status'],v:['entrega','tecnico'],r:'Situação da cópia'}];
+var _CF_ROT={name:'Nome',title:'Título',title_pt:'Título em português',original_title:'Título original',english_title:'Título em inglês',name_en:'Título em inglês',date:'Data',time:'Horário',venue_name:'Sala',venue_custom:'Local livre',session_description:'Descrição',program_description:'Descrição',subprogram_description:'Descrição',apoios:'Apoios',competitive:'Competitivo',popular_vote:'Voto popular',tipo:'Tipo',
+  guests:'Convidados',has_introduction:'Apresentação',has_debate:'Debate',for_guests:'Sessão para',has_electronic_subtitles:'Legenda eletrônica',reserved_tickets:'Ingressos reservados',ticket_url:'Link de ingresso',access_type:'Acesso',total_audience:'Público',total_revenue:'Renda',notes:'Observações',activity_after:'Acontece logo após',activity_image:'Imagem',activity_languages:'Idiomas',activity_translation:'Tradução simultânea',activity_duration:'Duração (min)',age_rating:'Classificação',
+  event_name:'Evento',event_id:'Evento',evento:'Evento',projection_lens:'Lente',audio_format:'Som',cpl_id:'CPL',ov_cpl_id:'CPL OV',duration:'Duração',file_link:'Link do arquivo',
+  server_model:'Servidor',server_serial:'Serial',projector_model:'Projetor',sound_system:'Som',screen_aspect_ratio:'Proporção de tela',seat_count:'Assentos',cineassist_system:'CineAssista',screen_height:'Altura da tela',screen_width:'Largura da tela',storage_gb:'Armazenamento (GB)',utc_offset:'Deslocamento UTC',server_provisorio:'Servidor provisório',complex_name:'Complexo',state:'Estado',address:'Endereço',complex_phone:'Telefone',kdm_email:'E-mail KDM',mgmt_email:'E-mail gerência',tms_system:'TMS',
+  roles:'Papel','contact.email':'E-mail','contact.phone':'Telefone',contact:'Contato',aceita_contato:'Aceita contato',juri:'Júri',ministrante_como:'Ministrante',bio:'Bio',arrival_date:'Chegada',departure_date:'Partida',hotel_checkin_date:'Check-in hotel',hotel_checkout_date:'Check-out hotel',mostras:'Mostras',submostras:'Submostras',filmes:'Filmes',hotel_id:'Hotel',check_in_date:'Check-in',check_in_time:'Hora do check-in',check_out_date:'Check-out',check_out_time:'Hora do check-out',room_type:'Tipo de quarto',room_number:'Quarto',status:'Status',payment_type:'Pagamento',confirmation_code:'Código de confirmação',
+  guest_id:'Convidado',type:'Tipo',flight_number:'Número',origin:'Origem',destination:'Destino',datetime:'Data e hora',company:'Empresa',seat:'Poltrona',category:'Categoria',vehicle_type:'Veículo',
+  synopsis:'Sinopse',synopsis_en:'Sinopse em inglês',film_type:'Tipo',content_rating:'Classificação',original_language:'Idioma',contact_email:'E-mail de contato',year:'Ano',runtime:'Duração (min)',copy_arrival_forecast:'Previsão de chegada da cópia',copy_notes:'Observações da cópia',selecao:'Seleção',forma_selecao:'Forma de seleção',website:'Site',uf:'UF',director:'Direção',producers:'Produção',executive_producers:'Produção executiva',world_sales:'Vendas internacionais',print_source:'Fonte da cópia',shooting_format:'Formato de captação',original_format:'Formato original',film_color:'Cromia',countries:'Países',genre:'Gênero',production_company:'Produtora',distribution_company:'Distribuidora',awards:'Prêmios',director_filmography:'Filmografia da direção',keywords:'Palavras-chave',responsaveis:'Responsáveis',avaliadores:'Avaliadores',source_url:'Link da fonte',external_id:'ID externo',
+  'crew.cinematography':'Fotografia','crew.screenplay':'Roteiro','crew.editing':'Montagem','crew.direct_sound':'Som direto','crew.sound_editing':'Edição de som','crew.soundtrack':'Trilha','crew.art_direction':'Direção de arte','crew.costume_design':'Figurino','crew.sound_design':'Desenho de som','crew.production_design':'Desenho de produção','crew.casting':'Produção de elenco','crew.cast':'Elenco','crew.cast_destaque':'Elenco em destaque',
+  dcp_subtitle_code:'Legendas',vf_subtitle_code:'VF',legenda_exibicao:'Legenda de exibição',dcp_creator:'DCP Creator',has_kdm:'KDM',subtitle_status:'Status da legenda',dcp_resolution:'Resolução',dcp_duration:'Duração',dcp_size:'GB',dcp_bitrate:'Bitrate',dcp_fps:'FPS',storage_location:'Storage / HD',dcp_uuid:'DCP UUID',accessibility_features:'Acessibilidade',exhibition_format:'Formato de exibição',exhibition_format_notes:'Observações do formato',dcp_link:'DCP Link',audio:'Análise de áudio'};
+function _cfRot(k){
+  if(_CF_ROT[k])return _CF_ROT[k];
+  if(k.indexOf('fmt_')===0){var l='';Object.keys(_FMT_CAMPOS).forEach(function(t){_FMT_CAMPOS[t].forEach(function(c){if(c.k===k)l=c.l;});});if(l)return l;}
+  return k.replace(/^.*\./,'').replace(/_/g,' ');
+}
+// comparação tolerante: vazio, "Não", falso e lista vazia são a mesma coisa; espaços das pontas não contam
+function _cfNorma(v){
+  if(v===null||v===undefined||v===false||v==='')return'';
+  if(Array.isArray(v))return v.length?JSON.stringify(v.map(function(x){return typeof x==='string'?x.trim():x;})):'';
+  if(typeof v==='object')return JSON.stringify(v);
+  v=String(v).trim();return/^(não|no)$/i.test(v)?'':v;
+}
+function _cfIgual(a,b){return _cfNorma(a)===_cfNorma(b);}
+function _cfValor(k,v){
+  if(_cfNorma(v)==='')return typeof v==='boolean'||/^(não|no)$/i.test(String(v||'').trim())?'Não':'(vazio)';
+  var nome=function(lista,id){var x=(lista||[]).find(function(i){return i.id===id;});return(x&&x.data&&x.data.name)||id;};
+  if(v===true)return'Sim';
+  if(k==='films'||k==='filmes')return(Array.isArray(v)?v:[v]).map(function(c){return filmDisplayTitle(c)||c;}).join('\n');
+  if(k==='bumpers')return v.map(function(c){return(_vinInfo(c)||{}).nome||c;}).join('\n');
+  if(k==='program_id')return nome(_progData.programs,v);
+  if(k==='subprogram_id')return nome(_progData.subprograms,v);
+  if(k==='submostras'&&Array.isArray(v))return v.map(function(i){return nome(_progData.subprograms,i);}).join('\n');
+  if(k==='mostras'&&Array.isArray(v))return v.map(function(i){return nome(_progData.programs,i);}).join('\n');
+  if(k==='hotel_id')return nome(_recepHotels,v);
+  if(k==='guest_id')return nome(_recepGuests,v);
+  if(Array.isArray(v))return v.join('\n');
+  if(typeof v==='object')return'(dados alterados)';
+  var m=/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?$/.exec(v);if(m)return m[3]+'/'+m[2]+'/'+m[1]+(m[4]?' às '+m[4]:'');
+  return String(v);
+}
+async function _conflitos(data,doc0,form0,agora,op){
+  doc0=doc0||{};form0=Object.assign({},form0||doc0);agora=agora||doc0;
+  Object.keys(data).forEach(function(k){if(form0[k]===undefined)form0[k]=doc0[k];});
+  var out=Object.assign({},data),itens=[],obj=function(v){return!!v&&typeof v==='object'&&!Array.isArray(v);},usados={};
+  // valor sem conflito: não mexido fica como o outro deixou; se os dois chegaram ao mesmo valor, nada a gravar
+  function um(d,o,f,a,k,pref){
+    var v=d[k];if(v===undefined||k==='updated_at')return false;
+    var mexi=!_cfIgual(v,f[k]),mudou=!_cfIgual(a[k],o[k]);
+    if(!mudou)return mexi;
+    if(!mexi||_cfIgual(v,a[k])){d[k]=pref?a[k]:f[k];return false;}
+    itens.push({rot:_cfRot(pref+k),campo:pref?pref.slice(0,-1):k,meu:_cfValor(k,v),dele:_cfValor(k,a[k]),aplica:function(){d[k]=pref?a[k]:f[k];}});
+    return true;
+  }
+  _CF_GRUPOS.forEach(function(g){
+    var c=g.c.filter(function(k){return data[k]!==undefined;});if(c.length<2)return;
+    var mexi=c.some(function(k){return!_cfIgual(data[k],form0[k]);}),mudou=c.some(function(k){return!_cfIgual(agora[k],doc0[k]);});
+    if(!mexi||!mudou)return;
+    c.forEach(function(k){usados[k]=1;});
+    var volta=function(){c.forEach(function(k){out[k]=form0[k];});};
+    if(c.every(function(k){return _cfIgual(data[k],agora[k]);})){volta();return;}
+    var txt=function(x){var t=g.v.filter(function(k){return c.indexOf(k)>=0&&_cfNorma(x[k])!=='';}).map(function(k){return _cfValor(k,x[k]);});return t.join('\n')||'(vazio)';};
+    var m=txt(data),e=txt(agora);if(m===e){m+='\n(mesmos itens, detalhe diferente)';}
+    // ficar com o meu grava o conjunto inteiro, para não misturar os dois
+    itens.push({rot:g.r,campo:c.find(function(k){return!_cfIgual(agora[k],doc0[k]);}),img:g.c[0]==='cartaz',meu:m,dele:e,aplica:volta,meuTodo:c});
+  });
+  Object.keys(data).forEach(function(k){
+    if(usados[k])return;
+    if(obj(data[k])&&obj(form0[k])){
+      var d=out[k]=Object.assign({},data[k]),f=form0[k],o=obj(doc0[k])?doc0[k]:{},a=obj(agora[k])?agora[k]:{},n=0;
+      Object.keys(d).forEach(function(s){if(um(d,o,f,a,s,k+'.'))n++;});
+      if(!n)out[k]=form0[k];
+    }else um(out,doc0,form0,agora,k,'');
+  });
+  if(!itens.length)return out;
+  var esc_=await _cfJanela(itens,op||{});if(!esc_)return null;
+  // conjunto escolhido como "o meu": vai inteiro, mesmo a parte que não foi mexida aqui (_diffFicha e _cfOrig)
+  var todo=[];itens.forEach(function(it,i){if(esc_[i]==='dele')it.aplica();else if(it.meuTodo)todo=todo.concat(it.meuTodo);});
+  Object.defineProperty(out,'_cfInteiro',{value:todo,enumerable:false});
+  return out;
+}
+// ficha como vai ficar depois de salvar (campo não mexido = o que está no banco)
+function _fichaFinal(data,form0,agora){var o=Object.assign({},agora),t=data._cfInteiro||[];Object.keys(data).forEach(function(k){if(data[k]!==undefined&&(!form0||t.indexOf(k)>=0||JSON.stringify(data[k])!==JSON.stringify(form0[k])))o[k]=data[k];});return o;}
+// ficha original para as gravações por comparação (filmes, cópias, curadoria): força o conjunto escolhido
+function _cfOrig(data,orig,agora){var o=Object.assign({},orig);(data._cfInteiro||[]).forEach(function(k){o[k]=agora[k];});return o;}
+// para o log: só os campos que mudaram
+function _soMudados(data,orig){var o={};Object.keys(data).forEach(function(k){if(!orig||!_cfIgual(data[k],orig[k]))o[k]=data[k];});return o;}
+function _cfJanela(itens,op){
+  return new Promise(function(ok){
+    var ant=document.getElementById('cfJanela');if(ant)ant.remove();
+    var el=document.createElement('div'),foco=document.activeElement;el.id='cfJanela';el.className='recep-modal-overlay';el.style.zIndex='100000';
+    var img=function(v){return/^https?:\/\//i.test(v)?'<img src="'+esc(v)+'" alt="" referrerpolicy="no-referrer" style="max-height:110px;max-width:100%;display:block;">':esc(v);};
+    var op1=function(it,i,q,t,v){return'<label class="cf-op"><input type="radio" name="cf_'+i+'" value="'+q+'"><span class="cf-quem"'+(q==='dele'?' data-campo="'+esc(it.campo)+'"':'')+'>'+t+'</span><span class="cf-val">'+(it.img?img(v):esc(v))+'</span></label>';};
+    var n=itens.length;
+    el.innerHTML='<div class="recep-modal-box" role="dialog" aria-modal="true" aria-labelledby="cfTit" style="width:min(680px,100%);">'
+      +'<div class="recep-modal-head"><span class="recep-modal-title" id="cfTit">'+(n>1?n+' campos mudaram':'Este campo mudou')+' enquanto você editava</span></div>'
+      +'<div class="recep-modal-body"><div class="cf-intro">Escolha o que fica'+(n>1?' em cada um':'')+'. Os outros campos são salvos normalmente.</div>'
+      +itens.map(function(it,i){return'<fieldset class="cf-item"><legend>'+esc(it.rot)+'</legend><div class="cf-par">'+op1(it,i,'dele','Outra pessoa',it.dele)+op1(it,i,'meu','Você',it.meu)+'</div></fieldset>';}).join('')
+      +'</div><div class="recep-modal-foot"><button type="button" class="recep-btn-cancel" id="cfVolta">Voltar à ficha</button><button type="button" class="recep-btn-save" id="cfOk" disabled>Salvar</button></div></div>';
+    document.body.appendChild(el);
+    var fim=function(r){window.removeEventListener('keydown',tecla,true);el.remove();try{if(foco&&foco.isConnected)foco.focus();}catch(e){}ok(r);};
+    var tecla=function(e){
+      if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();fim(null);return;}
+      else if(e.key==='Tab'){
+        var f=Array.from(el.querySelectorAll('input,button:not([disabled])')),i=f.indexOf(document.activeElement);
+        if(i<0||(!e.shiftKey&&i===f.length-1)||(e.shiftKey&&i===0)){e.preventDefault();f[e.shiftKey?f.length-1:0].focus();}
+      }
+    };
+    window.addEventListener('keydown',tecla,true);
+    var val=function(i){var r=el.querySelector('input[name="cf_'+i+'"]:checked');return r?r.value:'';};
+    el.addEventListener('change',function(){el.querySelector('#cfOk').disabled=itens.some(function(_,i){return!val(i);});});
+    el.querySelector('#cfVolta').onclick=function(){fim(null);};
+    el.querySelector('#cfOk').onclick=function(){fim(itens.map(function(_,i){return val(i);}));};
+    el.querySelector('input').focus();
+    // quem mudou: chega depois; sem resposta fica "Outra pessoa"
+    if(op.col&&op.id&&typeof _olgaCallFn==='function'){
+      _olgaCallFn(_QUEM_FN,{col:op.col,id:op.id,campos:itens.map(function(i){return i.campo;}),ha_ms:Date.now()-(op.desde||_cfDesde[op.col]||Date.now())}).then(function(r){
+        el.querySelectorAll('.cf-quem[data-campo]').forEach(function(s){
+          var x=r&&r.campos&&r.campos[s.getAttribute('data-campo')];if(!x)return;
+          var h=x.em?new Date(x.em).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
+          s.textContent=(x.voce?'Você, em outra janela':(x.nome||'Outra pessoa'))+(h?' · '+h:'');
+        });
+      }).catch(function(e){console.warn('quem mudou:',e&&e.message);});
+    }
+  });
+}
+// janelinhas da sessão (borderô, convidados, reservas, link): guarda os valores ao abrir e, ao salvar, devolve só o que gravar
+// (null = a pessoa voltou à ficha)
+function _cfMiniAbre(m,v){m._cf0=v;_cfDesde.sessoes=Date.now();}
+async function _cfMini(m,s,data,agora){
+  var d=await _conflitos(data,m._cf0,m._cf0,agora,{col:'sessoes',id:s._docId||s.nome});
+  return d&&(_diffFicha(d,m._cf0,m._cf0,agora)||{});
+}
 // sessão da memória → campos do documento
 function _sessDocDe(x){
   return{session_id:x.nome,name:x.name||'',event_name:x.evento||'',
@@ -27830,7 +28029,7 @@ function openProgProgramModal(id,eventId){
   _progProgramEditId=id||null;
   var p=id?_progData.programs.find(function(x){return x.id===id;}):null;
   var d=p?p.data:{};
-  _progProgramDoc0=p?JSON.parse(JSON.stringify(d)):null;
+  _cfDesde.programs=Date.now();_progProgramDoc0=p?JSON.parse(JSON.stringify(d)):null;
   var ev=eventId||(d.event_id||'');
   document.getElementById('progProgramModalTitle').textContent=id?'Editar mostra · '+(d.name||id):'Nova mostra';
   document.getElementById('progProgramIdWrap').style.display=id?'none':'flex';
@@ -27871,7 +28070,10 @@ async function _progGravar(api,lista,editId,id,data,doc0,entidade){
   if(!at||!doc0)throw new Error(_FICHA_EXCLUIDA);
   var form0={};
   Object.keys(data).forEach(function(k){form0[k]=typeof data[k]==='boolean'?!!doc0[k]:String(doc0[k]||'').trim();});
+  data=await _conflitos(data,doc0,form0,at.data,{col:entidade,id:id});if(!data)return null;
+  at=lista.find(function(x){return x.id===id;});if(!at)throw new Error(_FICHA_EXCLUIDA);
   var diff=_diffFicha(data,doc0,form0,at.data);
+  if(!diff||(diff.cartaz===undefined&&diff.cartaz_up===undefined))_cartazCampoDescartar();   // ficou o cartaz do banco
   if(diff){
     await api.saveField(id,diff);
     window._logFirestoreEdit&&window._logFirestoreEdit('individual',id,diff,'programacao',entidade);
@@ -27899,7 +28101,7 @@ async function saveProgProgramModal(){
   Object.assign(data,_cartazCampoDados()||(_progProgramEditId?{}:{cartaz:'',cartaz_up:''}));
   if(!data.name){_progProgramErr('Nome obrigatório.');return;}
   var btn=document.getElementById('progProgramModalSave');btn.disabled=true;btn.textContent='Salvando…';
-  try{data=await _progGravar(window._olgaPrograms,_progData.programs,_progProgramEditId,id,data,_progProgramDoc0,'programs');var _pi=_progData.programs.findIndex(function(x){return x.id===id;});if(_pi>=0)_progData.programs[_pi]={id:id,data:data};else _progData.programs.push({id:id,data:data});_cartazCampoConfirmar(id);closeProgProgramModal();_progRender();}
+  try{data=await _progGravar(window._olgaPrograms,_progData.programs,_progProgramEditId,id,data,_progProgramDoc0,'programs');if(!data)return;var _pi=_progData.programs.findIndex(function(x){return x.id===id;});if(_pi>=0)_progData.programs[_pi]={id:id,data:data};else _progData.programs.push({id:id,data:data});_cartazCampoConfirmar(id);closeProgProgramModal();_progRender();}
   catch(e){_progProgramErr('Erro: '+e.message);}
   finally{btn.disabled=false;btn.textContent='Salvar';}
 }
@@ -28030,7 +28232,7 @@ function openProgSubprogramModal(id,programId){
   _progSubprogramEditId=id||null;_progSubprogramProgramId=programId;
   var sub=id?_progData.subprograms.find(function(x){return x.id===id;}):null;
   var d=sub?sub.data:{};
-  _progSubprogramDoc0=sub?JSON.parse(JSON.stringify(d)):null;
+  _cfDesde.subprograms=Date.now();_progSubprogramDoc0=sub?JSON.parse(JSON.stringify(d)):null;
   var _subProg=_progData.programs.find(function(p){return p.id===programId;});
   var _spfx=document.getElementById('progSubprogramIdPrefix');if(_spfx)_spfx.textContent=(_subProg&&_subProg.data.event_id)||'';
   document.getElementById('progSubprogramModalTitle').textContent=id?'Editar submostra':'Nova submostra';
@@ -28056,7 +28258,7 @@ async function saveProgSubprogramModal(){
   Object.assign(data,_cartazCampoDados()||(_progSubprogramEditId?{}:{cartaz:'',cartaz_up:''}));
   if(!data.name){_progSubErr('Nome obrigatório.');return;}
   var btn=document.getElementById('progSubprogramModalSave');btn.disabled=true;btn.textContent='Salvando…';
-  try{data=await _progGravar(window._olgaSubprograms,_progData.subprograms,_progSubprogramEditId,id,data,_progSubprogramDoc0,'subprograms');var _si=_progData.subprograms.findIndex(function(x){return x.id===id;});if(_si>=0)_progData.subprograms[_si]={id:id,data:data};else _progData.subprograms.push({id:id,data:data});_cartazCampoConfirmar(id);closeProgSubprogramModal();_progRender();}
+  try{data=await _progGravar(window._olgaSubprograms,_progData.subprograms,_progSubprogramEditId,id,data,_progSubprogramDoc0,'subprograms');if(!data)return;var _si=_progData.subprograms.findIndex(function(x){return x.id===id;});if(_si>=0)_progData.subprograms[_si]={id:id,data:data};else _progData.subprograms.push({id:id,data:data});_cartazCampoConfirmar(id);closeProgSubprogramModal();_progRender();}
   catch(e){_progSubErr('Erro: '+e.message);}
   finally{btn.disabled=false;btn.textContent='Salvar';}
 }
@@ -28194,7 +28396,7 @@ function openProgSessaoModal(sessaoNome,programId,subprogramId){
   document.getElementById('progSessaoModal').style.display='flex';
   if(_cvVe())_cvEnsure(_progSessaoEvento);
   _progRenderConvidadosTags();
-  _progSessaoDoc0=s?_sessDocDe(s):null;
+  _cfDesde.sessoes=Date.now();_progSessaoDoc0=s?_sessDocDe(s):null;
   if(s){
     var _f0=function(id){return(document.getElementById(id)||{}).value||'';},_c0=function(id){return document.getElementById(id).checked?'Sim':'Não';};
     _progSessaoForm0=Object.assign({},_progSessaoDoc0,{
@@ -28456,7 +28658,10 @@ async function saveProgSessaoModal(){
   if(_progSessaoEditNome&&!sessoesMap[nome]){_progSessErr('Erro: '+_FICHA_EXCLUIDA);return;}
   if(_progSessaoVinOnly){
     var ex=sessoesMap[nome];if(!ex){_progSessErr('Sessão não encontrada.');return;}
-    var vinData=_diffFicha({bumpers:_progSessaoBumpersArr,template_id:_progSessaoTemplateId||''},_progSessaoDoc0,_progSessaoForm0,_sessDocDe(ex))||{};
+    var vinData=await _conflitos({bumpers:_progSessaoBumpersArr,template_id:_progSessaoTemplateId||''},_progSessaoDoc0,_progSessaoForm0,_sessDocDe(ex),{col:'sessoes',id:ex._docId||nome});
+    if(!vinData)return;
+    ex=sessoesMap[nome];if(!ex){_progSessErr('Erro: '+_FICHA_EXCLUIDA);return;}
+    vinData=_diffFicha(vinData,_progSessaoDoc0,_progSessaoForm0,_sessDocDe(ex))||{};
     var btn=document.getElementById('progSessaoModalSave');btn.disabled=true;btn.textContent='Salvando…';
     try{if(Object.keys(vinData).length){await window._olgaSessoes.saveField(ex._docId||nome,vinData);window._logFirestoreEdit&&window._logFirestoreEdit('individual',nome,vinData,'programacao','sessoes');}closeProgSessaoModal();await window._olgaSessoes.reload();if(_progSessaoContextProgramId){_progView={level:'program',programId:_progSessaoContextProgramId,sessaoNome:null};}_progRender();}
     catch(e){_progSessErr('Erro: '+e.message);}
@@ -28504,7 +28709,6 @@ async function saveProgSessaoModal(){
   // público, renda e observações do borderô não são editados aqui
   if(_progSessaoEditNome)['total_audience','total_revenue','notes'].forEach(function(k){delete data[k];});
   Object.assign(data,_cartazCampoDados()||(_progSessaoEditNome?{}:{cartaz:'',cartaz_up:''}));
-  if(!_choqueOk([_choqueDe(data,_progSessaoEditNome?sessoesMap[nome]:null)]))return;
   // Sessão vinculada a programa: alterar filmes ou mostra/submostra manualmente desvincula — sempre com aviso.
   if(_progSessaoShowId){
     var _shChk=_showById(_progSessaoShowId);
@@ -28523,6 +28727,14 @@ async function saveProgSessaoModal(){
       }
     }
   }
+  var _final=data;
+  if(_progSessaoEditNome){
+    var _exS=sessoesMap[nome];
+    data=await _conflitos(data,_progSessaoDoc0,_progSessaoForm0,_sessDocDe(_exS),{col:'sessoes',id:_exS._docId||nome});if(!data)return;
+    if(!sessoesMap[nome]){_progSessErr('Erro: '+_FICHA_EXCLUIDA);return;}
+    _final=_fichaFinal(data,_progSessaoForm0,_sessDocDe(sessoesMap[nome]));
+  }
+  if(!_choqueOk([_choqueDe(_final,_progSessaoEditNome?sessoesMap[nome]:null)]))return;
   var btn=document.getElementById('progSessaoModalSave');btn.disabled=true;btn.textContent='Salvando…';
   try{
     var _saveDocId=_progSessaoEditNome?((sessoesMap[nome]&&sessoesMap[nome]._docId)||nome):_sessaoNomeReal;
@@ -28536,6 +28748,7 @@ async function saveProgSessaoModal(){
       else await window._olgaSessoes.save(_saveDocId,_saveData);
       window._logFirestoreEdit&&window._logFirestoreEdit('individual',nome,_saveData,'programacao','sessoes');
     }
+    if(_progSessaoEditNome&&_saveData.cartaz===undefined&&_saveData.cartaz_up===undefined)_cartazCampoDescartar();   // ficou o cartaz do banco
     _cartazCampoConfirmar(_sessaoNomeReal);
     closeProgSessaoModal();
     await window._olgaSessoes.reload();
@@ -31969,7 +32182,7 @@ function catAddTag(event,id){
 }
 function catRmTag(event,id,idx){event.stopPropagation();var tags=catGetTags(id);tags.splice(idx,1);catSetTags(id,tags);}
 var _catOriginalData=null,_catCopia0={};
-function startCatEdit(){_catTab='ficha';var _c0=filmesMap[_catCode]||{};_catCopia0={idioma:_c0.idioma||'',legenda:_c0.legenda||'',legenda_exibicao:_c0.legenda_exibicao||'',duracao:_c0.duracao||''};_catOriginalData=JSON.parse(JSON.stringify(catalogoFilmesMap[_catCode]||{}));_catEditing=true;_catDirty=false;renderCatDetail();}
+function startCatEdit(){_cfDesde.filmes=Date.now();_catTab='ficha';var _c0=filmesMap[_catCode]||{};_catCopia0={idioma:_c0.idioma||'',legenda:_c0.legenda||'',legenda_exibicao:_c0.legenda_exibicao||'',duracao:_c0.duracao||''};_catOriginalData=JSON.parse(JSON.stringify(catalogoFilmesMap[_catCode]||{}));_catEditing=true;_catDirty=false;renderCatDetail();}
 function cancelCatEdit(){_catEditing=false;_catDirty=false;renderCatDetail();}
 // TMDB / Filmografia Brasileira na edição: a importação grava direto e redesenha a ficha,
 // então o que foi digitado e não salvo se perde — avisa antes (09/12/2026)
@@ -32045,22 +32258,34 @@ async function doSaveCat(){
     if(!isNaN(_runtimeNew)&&_runtimeNew>0){data.runtime=_runtimeNew;}
     else if(_runtimeInp&&_runtimeInp.value===''){data.runtime=null;}
     else if(catalogoFilmesMap[_catCode]&&catalogoFilmesMap[_catCode].runtime){data.runtime=catalogoFilmesMap[_catCode].runtime;}
+    if(!catalogoFilmesMap[_catCode])throw new Error(_FICHA_EXCLUIDA);
+    var _orig=_catOriginalData||{},_cpA=filmesMap[_catCode]||{},_cod=_catCode;
+    // legenda e legenda de exibição são da cópia, mas entram na mesma conferência
+    var _lgI=document.getElementById('catf_copia_legenda'),_exI=document.getElementById('catf_legenda_exibicao');
+    if(_lgI)data.dcp_subtitle_code=_lgI.value.trim();if(_exI)data.legenda_exibicao=_exI.value||'ORIGINAL';
+    var _lg0={dcp_subtitle_code:_catCopia0.legenda||'',legenda_exibicao:_catCopia0.legenda_exibicao||'ORIGINAL'};
+    data=await _conflitos(data,Object.assign({},_orig,_lg0),null,Object.assign({},catalogoFilmesMap[_catCode],{dcp_subtitle_code:_cpA.legenda||'',legenda_exibicao:_cpA.legenda_exibicao||'ORIGINAL'}),{col:'filmes',id:_catCode});
+    if(!data||_catCode!==_cod){if(msg){msg.className='cat-msg';msg.textContent='';}return;}
+    if(!catalogoFilmesMap[_catCode])throw new Error(_FICHA_EXCLUIDA);
+    if(_lgI)_lgI.value=data.dcp_subtitle_code;if(_exI)_exI.value=data.legenda_exibicao;
+    delete data.dcp_subtitle_code;delete data.legenda_exibicao;
+    var _fin=_fichaFinal(data,_orig,catalogoFilmesMap[_catCode]);
     // alterar o runtime quando a duração técnica (dcp_duration) já existe exige confirmação
     var _oldRt=(catalogoFilmesMap[_catCode]&&catalogoFilmesMap[_catCode].runtime)||null;
-    var _newRt=(typeof data.runtime==='number'&&data.runtime>0)?data.runtime:(data.runtime===null?null:_oldRt);
+    var _newRt=(typeof _fin.runtime==='number'&&_fin.runtime>0)?_fin.runtime:(_fin.runtime===null?null:_oldRt);
     var _copDur=((filmesMap[_catCode]&&filmesMap[_catCode].duracao)||'').trim();
     if(_copDur&&_newRt!==_oldRt){
       if(!confirm('A DURAÇÃO DESSE FILME JÁ FOI PREENCHIDA NA ANÁLISE TÉCNICA, TEM CERTEZA QUE QUER ALTERÁ-LA?')){if(msg){msg.className='cat-msg';msg.textContent='';}return;}
     }
     await window._olgaCatalogo.save(_catCode,data,_catOriginalData);
-    window._logFirestoreEdit&&window._logFirestoreEdit('individual',_catCode,data,'catalogo','filmes');
+    window._logFirestoreEdit&&window._logFirestoreEdit('individual',_catCode,_soMudados(data,_catOriginalData),'catalogo','filmes');
     // memória: a ficha atual (com o que outros mudaram) + o que mudou aqui
     var _catMem=Object.assign({},catalogoFilmesMap[_catCode]||{});
     Object.keys(data).forEach(function(k){if(!_catOriginalData||JSON.stringify(data[k])!==JSON.stringify(_catOriginalData[k]))_catMem[k]=data[k];});
     catalogoFilmesMap[_catCode]=_catMem;
     // pessoas (Receptivo): só quando diretor/equipe/elenco/produção executiva mudaram
     var _pesMudou=!_catOriginalData||['director','executive_producers','crew'].some(function(k){return JSON.stringify(data[k]||null)!==JSON.stringify(_catOriginalData[k]||null);});
-    if(_pesMudou)(function(){var _ev=(filmesArr||[]).find(function(f){return f.codigo===_catCode;});if(_ev&&_ev.evento)_syncPessoasDeFilme(_catCode,data,_ev.evento).catch(function(e){console.warn('pessoas sync:',e);});})();
+    if(_pesMudou)(function(){var _ev=(filmesArr||[]).find(function(f){return f.codigo===_catCode;});if(_ev&&_ev.evento)_syncPessoasDeFilme(_catCode,_fin,_ev.evento).catch(function(e){console.warn('pessoas sync:',e);});})();
     var _cf=filmesMap[_catCode];
     if(_cf&&window._olgaCopias){
       try{
@@ -34327,9 +34552,13 @@ function _openAcervoEditCopia(f){
   _aeHdRender();
   _aeFmtLargura(f.exhibition_format||'');
   if(document.getElementById('ae_fmt_docs'))_cfRenderLista(f.codigo);
-  _acervoOriginalData={
+  _cfDesde.copias=Date.now();_acervoOriginalData=_acervoDocDe(f);
+}
+// cópia da memória → campos do documento
+function _acervoDocDe(f){
+  var _c=catalogoFilmesMap[_ehVersaoExtra(f)?f.film_code:f.codigo],o={
     festival_code:f.codigo,event_name:f.evento||'',
-    title:f.titulo||'',original_language:_aeIdioma,
+    title:f.titulo||'',original_language:f.idioma||(_c&&_c.original_language)||'',
     dcp_subtitle_code:f.legenda||'',vf_subtitle_code:f.vf||'',
     projection_lens:f.lente||'',audio_format:f.som||'',
     status:f.status||'',notes:f.obs||'',
@@ -34339,14 +34568,15 @@ function _openAcervoEditCopia(f){
     ov_cpl_id:f.cplOV||'',dcp_resolution:f.resolucao||'',
     dcp_duration:f.duracao||'',dcp_size:f.gb||'',
     dcp_bitrate:f.bitrate||'',
-    dcp_fps:f.fps||'',storage_location:_aeHdTags.join('; '),
-    dcp_uuid:f.dcp_uuid||'',accessibility_features:_aeAcessTags.join(', '),
+    dcp_fps:f.fps||'',storage_location:(f.hd||'').split(/[;,\n]+/).map(function(t){return t.trim();}).filter(Boolean).join('; '),
+    dcp_uuid:f.dcp_uuid||'',accessibility_features:_acessTags(f.acessibilidade).join(', '),
     exhibition_format:f.exhibition_format||'',
     exhibition_format_notes:f.exhibition_format_notes||'',
     legenda_exibicao:f.legenda_exibicao||'ORIGINAL',
     dcp_link:f.dcp_link||'',file_link:f.file_link||''
   };
-  _fmtChavesForm().forEach(function(k){_acervoOriginalData[k]=(f.fmt||{})[k]||'';});
+  _fmtChavesForm().forEach(function(k){o[k]=(f.fmt||{})[k]||'';});
+  return o;
 }
 function _aeAcessRender(){
   var wrap=document.getElementById('ae_acess_wrap');if(!wrap)return;
@@ -34388,9 +34618,17 @@ async function doSaveAcervoEdit(){
   var _audioNovo=_aeAudioPend;
   if(_audioNovo)data.audio=_audioNovo;
   try{
-    await window._olgaCopias.save(f.codigo,data,_acervoOriginalData);
+    var _o0=_acervoOriginalData,_at=_acervoDocDe(f),_cod=f.codigo;
+    // situação não mexida aqui: a calculada pelo formulário não vale se outra pessoa a mudou
+    if(data.entrega===_o0.entrega&&data.tecnico===_o0.tecnico&&(_at.entrega!==_o0.entrega||_at.tecnico!==_o0.tecnico||_at.status!==_o0.status))data.status=_o0.status;
+    data=await _conflitos(data,_o0,_o0,_at,{col:'copias',id:_cod});
+    if(!data||_acervoEditCode!==_cod){if(msg){msg.className='cat-msg';msg.textContent='';}return;}
+    f=_copiaPorId(_cod);if(!f)throw new Error(_FICHA_EXCLUIDA);
+    _at=_acervoDocDe(f);
+    var _fin=_fichaFinal(data,_o0,_at),_oC=_cfOrig(data,_o0,_at);
+    await window._olgaCopias.save(f.codigo,data,_oC);
     _aeAudioPend=null;
-    window._logFirestoreEdit&&window._logFirestoreEdit('individual',f.codigo,data,'acervo','copias');
+    window._logFirestoreEdit&&window._logFirestoreEdit('individual',f.codigo,_soMudados(data,_oC),'acervo','copias');
     // só a versão principal sincroniza idioma/duração com o filme nos Selecionados
     if(!_ehExtra&&window._olgaCatalogo&&catalogoFilmesMap[f.codigo]){
       try{
@@ -34407,18 +34645,18 @@ async function doSaveAcervoEdit(){
     // Atualizar memória
     var m=_copiaPorId(f.codigo);
     if(m){
-      m.titulo=data.title;m.idioma=data.original_language;m.legenda=data.dcp_subtitle_code;
-      m.vf=data.vf_subtitle_code;m.lente=data.projection_lens;m.som=data.audio_format;
-      m.status=data.status;m.obs=data.notes;m.col_k=data.dcp_creator;m.kdm=data.has_kdm;
-      if(data.entrega||m.entrega!=null)m.entrega=data.entrega;if(data.tecnico||m.tecnico!=null)m.tecnico=data.tecnico;
-      m.col_n=data.subtitle_status;m.cpl=data.cpl_id;m.cplOV=data.ov_cpl_id;
-      m.resolucao=data.dcp_resolution;m.duracao=data.dcp_duration;m.gb=data.dcp_size;
-      m.bitrate=data.dcp_bitrate;
-      m.fps=data.dcp_fps;m.hd=data.storage_location;m.dcp_uuid=data.dcp_uuid;
-      m.acessibilidade=data.accessibility_features;m.dcp_link=data.dcp_link;m.file_link=data.file_link;
-      m.exhibition_format=data.exhibition_format;m.exhibition_format_notes=data.exhibition_format_notes;
+      m.titulo=_fin.title;m.idioma=_fin.original_language;m.legenda=_fin.dcp_subtitle_code;
+      m.vf=_fin.vf_subtitle_code;m.lente=_fin.projection_lens;m.som=_fin.audio_format;
+      m.status=_fin.status;m.obs=_fin.notes;m.col_k=_fin.dcp_creator;m.kdm=_fin.has_kdm;
+      if(_fin.entrega||m.entrega!=null)m.entrega=_fin.entrega;if(_fin.tecnico||m.tecnico!=null)m.tecnico=_fin.tecnico;
+      m.col_n=_fin.subtitle_status;m.cpl=_fin.cpl_id;m.cplOV=_fin.ov_cpl_id;
+      m.resolucao=_fin.dcp_resolution;m.duracao=_fin.dcp_duration;m.gb=_fin.dcp_size;
+      m.bitrate=_fin.dcp_bitrate;
+      m.fps=_fin.dcp_fps;m.hd=_fin.storage_location;m.dcp_uuid=_fin.dcp_uuid;
+      m.acessibilidade=_fin.accessibility_features;m.dcp_link=_fin.dcp_link;m.file_link=_fin.file_link;
+      m.exhibition_format=_fin.exhibition_format;m.exhibition_format_notes=_fin.exhibition_format_notes;
       if(_audioNovo)m.audio=_audioNovo;
-      var _fmNovo=Object.assign({},m.fmt||{});_fmtChavesForm().forEach(function(k){_fmNovo[k]=data[k];});m.fmt=_fmNovo;
+      var _fmNovo=Object.assign({},m.fmt||{});_fmtChavesForm().forEach(function(k){_fmNovo[k]=_fin[k];});m.fmt=_fmNovo;
     }
     closeAcervoEditModal();
     renderBuscaResults();
@@ -37951,7 +38189,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 28/12/2026 21:40</span></div>
+<div id="page-footer"><span>última atualização · 28/12/2026 21:55</span></div>
 
 </div>
 
@@ -41280,9 +41518,13 @@ async function doSaveTriagemFilm(){
     if(_triagemIsEditorOuAdmin()&&document.getElementById('catf_avaliadores')){
       patch.avaliadores=catGetTags('avaliadores').map(function(e){return String(e||'').trim().toLowerCase();}).filter(Boolean);
     }
-    var data=Object.assign({},orig,patch);
-    await window._olgaTriagem.save(_triagemCode,data,_triagemOriginalData);
-    triagemFilmesMap[_triagemCode]=data;
+    if(!triagemFilmesMap[_triagemCode])throw new Error(_FICHA_EXCLUIDA);
+    var _cod=_triagemCode,data=await _conflitos(Object.assign({},orig,patch),orig,orig,triagemFilmesMap[_cod]);
+    if(!data||_triagemCode!==_cod){if(msg){msg.className='cat-msg';msg.textContent='';}return;}
+    if(!triagemFilmesMap[_cod])throw new Error(_FICHA_EXCLUIDA);
+    var _at=triagemFilmesMap[_cod];
+    await window._olgaTriagem.save(_cod,data,_cfOrig(data,orig,_at));
+    triagemFilmesMap[_cod]=_fichaFinal(data,orig,triagemFilmesMap[_cod]||_at);
     if(msg){msg.className='cat-msg ok';msg.textContent='Salvo ✓';}
     _triagemEditing=false;
     setTimeout(function(){renderTriagemDetail();},600);

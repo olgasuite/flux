@@ -5148,6 +5148,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       return await _lerEvs('shows','event_name');
     },
     save: async function(id, data) { await setDoc(doc(db, 'shows', id), data, {merge:true}); },
+    get: async function(id) { return await _recepAtual(doc(db, 'shows', id)); },   // a lista não é ao vivo: relê ao salvar
     remove: async function(id) { await deleteDoc(doc(db, 'shows', id)); }
   };
 
@@ -14281,7 +14282,7 @@ function openCinemaEdit(sala, complexoCtx){
     body.innerHTML=
       _complexoFields(all, complexoCtx, ref.estado||'', ref.endereco||'', ref.email_kdm||'', ref.email_ger||'', ref.tms||'', ref.telefone||'')+
       '<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);padding:10px 0 4px;">As alterações de nome, estado e endereço serão aplicadas a todas as salas deste complexo.</div>';
-    _cemDoc0={};
+    _cfDesde.cinemas=Date.now();_cemDoc0={};
     all.order.forEach(function(s){var x=all.map[s];if((x.complexo||s)===complexoCtx&&x.docId)_cemDoc0[x.docId]=_cemDocDe(x,_CEM_CX);});
     _cemForm0=_cemLer('complexo');
     // Botão Excluir complexo só pra admin
@@ -14418,6 +14419,8 @@ async function deleteCinemaComplexo(){
   }
 }
 
+// a mudança no complexo vai para o log uma vez só, na primeira sala (menor id)
+function _cxRef(salas,mapa){return salas.map(function(s){return mapa[s].docId||'';}).filter(Boolean).sort()[0]||'';}
 async function saveCinemaEdit(){
   var btn=document.getElementById('cemSaveBtn');
   if(btn.disabled)return; // evita duplo-clique disparando duas gravações/criações
@@ -14445,17 +14448,19 @@ async function saveCinemaEdit(){
           var a=_cemDocDe(c,_CEM_CX);
           Object.keys(d0).forEach(function(k){if(_cx0[k]===undefined||(_cfIgual(_cx0[k],_cxA[k])&&!_cfIgual(d0[k],a[k]))){_cx0[k]=d0[k];_cxA[k]=a[k];}});
         });
-        _cxDados=await _conflitos(_cxDados,_cx0,_cemForm0,_cxA);if(!_cxDados){btn.disabled=false;return;}
+        _cxDados=await _conflitos(_cxDados,_cx0,_cemForm0,_cxA,{col:'cinemas',id:_cxRef(salasInCx,all.map)});if(!_cxDados){btn.disabled=false;return;}
       }
       if(salasInCx.length){
+        var _cxLog={};
         await Promise.all(salasInCx.map(function(s){
           var c=all.map[s];
           if(!c.docId)return;
           var d0=_cemMode==='complexo'&&_cemDoc0[c.docId],campos=Object.assign({},_cxDados);
           if(d0)campos=_diffFicha(campos,d0,_cemForm0,_cemDocDe(c,_CEM_CX));
           if(!campos)return;
-          return window._olgaCinemas.saveSala(c.docId,campos).then(function(){_cemNaMemoria(c,_CEM_CX,campos);});
+          return window._olgaCinemas.saveSala(c.docId,campos).then(function(){_cemNaMemoria(c,_CEM_CX,campos);Object.assign(_cxLog,campos);});
         }));
+        if(_cemMode==='complexo'&&Object.keys(_cxLog).length)window._logFirestoreEdit&&window._logFirestoreEdit('individual',_cxRef(salasInCx,all.map),_logOculta(_cxLog,function(k){return/email|phone/.test(k);}),'cinemas','cinemas');
       }
       if(_cemMode==='complexo-new'){
         // não existe complexo sem sala neste modelo de dados (cada complexo só existe
@@ -25045,7 +25050,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 28/12/2026 21:55';
+  var sysUpdate='última atualização do sistema · 28/12/2026 22:07';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -25798,7 +25803,7 @@ var _CF_GRUPOS=[
   {c:['cartaz','cartaz_up'],v:['cartaz'],r:'Cartaz'},{c:['available_accessibility','live_accessibility'],v:['available_accessibility','live_accessibility'],r:'Acessibilidade'},
   {c:['ff_school','sfd_school'],v:['ff_school'],r:'Escola'},{c:['origin','origin_ref'],v:['origin'],r:'Origem'},{c:['destination','destination_ref'],v:['destination'],r:'Destino'},
   {c:['entrega','tecnico','status'],v:['entrega','tecnico'],r:'Situação da cópia'}];
-var _CF_ROT={name:'Nome',title:'Título',title_pt:'Título em português',original_title:'Título original',english_title:'Título em inglês',name_en:'Título em inglês',date:'Data',time:'Horário',venue_name:'Sala',venue_custom:'Local livre',session_description:'Descrição',program_description:'Descrição',subprogram_description:'Descrição',apoios:'Apoios',competitive:'Competitivo',popular_vote:'Voto popular',tipo:'Tipo',
+var _CF_ROT={name:'Nome',code:'Código do programa',films:'Filmes',title:'Título',title_pt:'Título em português',original_title:'Título original',english_title:'Título em inglês',name_en:'Título em inglês',date:'Data',time:'Horário',venue_name:'Sala',venue_custom:'Local livre',session_description:'Descrição',program_description:'Descrição',subprogram_description:'Descrição',apoios:'Apoios',competitive:'Competitivo',popular_vote:'Voto popular',tipo:'Tipo',
   guests:'Convidados',has_introduction:'Apresentação',has_debate:'Debate',for_guests:'Sessão para',has_electronic_subtitles:'Legenda eletrônica',reserved_tickets:'Ingressos reservados',ticket_url:'Link de ingresso',access_type:'Acesso',total_audience:'Público',total_revenue:'Renda',notes:'Observações',activity_after:'Acontece logo após',activity_image:'Imagem',activity_languages:'Idiomas',activity_translation:'Tradução simultânea',activity_duration:'Duração (min)',age_rating:'Classificação',
   event_name:'Evento',event_id:'Evento',evento:'Evento',projection_lens:'Lente',audio_format:'Som',cpl_id:'CPL',ov_cpl_id:'CPL OV',duration:'Duração',file_link:'Link do arquivo',
   server_model:'Servidor',server_serial:'Serial',projector_model:'Projetor',sound_system:'Som',screen_aspect_ratio:'Proporção de tela',seat_count:'Assentos',cineassist_system:'CineAssista',screen_height:'Altura da tela',screen_width:'Largura da tela',storage_gb:'Armazenamento (GB)',utc_offset:'Deslocamento UTC',server_provisorio:'Servidor provisório',complex_name:'Complexo',state:'Estado',address:'Endereço',complex_phone:'Telefone',kdm_email:'E-mail KDM',mgmt_email:'E-mail gerência',tms_system:'TMS',
@@ -25810,6 +25815,7 @@ var _CF_ROT={name:'Nome',title:'Título',title_pt:'Título em português',origin
 function _cfRot(k){
   if(_CF_ROT[k])return _CF_ROT[k];
   if(k.indexOf('fmt_')===0){var l='';Object.keys(_FMT_CAMPOS).forEach(function(t){_FMT_CAMPOS[t].forEach(function(c){if(c.k===k)l=c.l;});});if(l)return l;}
+  var pt=_PT_SRC_CAMPOS.find(function(c){return c[0]===k;});if(pt)return pt[1];
   return k.replace(/^.*\./,'').replace(/_/g,' ');
 }
 // comparação tolerante: vazio, "Não", falso e lista vazia são a mesma coisa; espaços das pontas não contam
@@ -25883,6 +25889,8 @@ function _fichaFinal(data,form0,agora){var o=Object.assign({},agora),t=data._cfI
 function _cfOrig(data,orig,agora){var o=Object.assign({},orig);(data._cfInteiro||[]).forEach(function(k){o[k]=agora[k];});return o;}
 // para o log: só os campos que mudaram
 function _soMudados(data,orig){var o={};Object.keys(data).forEach(function(k){if(!orig||!_cfIgual(data[k],orig[k]))o[k]=data[k];});return o;}
+// para o log: contatos entram só como nome do campo
+function _logOculta(d,ks){var o={};Object.keys(d).forEach(function(k){o[k]=ks(k)&&d[k]?'(oculto)':d[k];});return o;}
 function _cfJanela(itens,op){
   return new Promise(function(ok){
     var ant=document.getElementById('cfJanela');if(ant)ant.remove();
@@ -25911,15 +25919,21 @@ function _cfJanela(itens,op){
     el.querySelector('#cfOk').onclick=function(){fim(itens.map(function(_,i){return val(i);}));};
     el.querySelector('input').focus();
     // quem mudou: chega depois; sem resposta fica "Outra pessoa"
-    if(op.col&&op.id&&typeof _olgaCallFn==='function'){
-      _olgaCallFn(_QUEM_FN,{col:op.col,id:op.id,campos:itens.map(function(i){return i.campo;}),ha_ms:Date.now()-(op.desde||_cfDesde[op.col]||Date.now())}).then(function(r){
+    var ped={};
+    if(typeof _olgaCallFn==='function')itens.forEach(function(it){
+      var d=(op.de||{})[it.campo]||op;if(!d.col||!d.id)return;
+      (ped[d.col]=ped[d.col]||{id:d.id,campos:[]}).campos.push(it.campo);
+    });
+    Object.keys(ped).forEach(function(col){
+      var p=ped[col];
+      _olgaCallFn(_QUEM_FN,{col:col,id:p.id,campos:p.campos,ha_ms:Date.now()-(_cfDesde[col]||Date.now())}).then(function(r){
         el.querySelectorAll('.cf-quem[data-campo]').forEach(function(s){
-          var x=r&&r.campos&&r.campos[s.getAttribute('data-campo')];if(!x)return;
+          var c=s.getAttribute('data-campo'),x=p.campos.indexOf(c)>=0&&r&&r.campos&&r.campos[c];if(!x)return;
           var h=x.em?new Date(x.em).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
           s.textContent=(x.voce?'Você, em outra janela':(x.nome||'Outra pessoa'))+(h?' · '+h:'');
         });
       }).catch(function(e){console.warn('quem mudou:',e&&e.message);});
-    }
+    });
   });
 }
 // janelinhas da sessão (borderô, convidados, reservas, link): guarda os valores ao abrir e, ao salvar, devolve só o que gravar
@@ -25957,6 +25971,7 @@ var _showsCache=null;
 async function _ensureShowsLoaded(force){
   if(_showsCache&&!force&&!(window._olgaCacheExpired&&window._olgaCacheExpired('shows',10*60*1000)))return _showsCache;
   if(!window._olgaShows){_showsCache=_showsCache||[];return _showsCache;}
+  _cfDesde.shows=Date.now();
   _showsCache=await window._olgaShows.list();
   if(window._olgaCacheTouch)window._olgaCacheTouch('shows');
   return _showsCache;
@@ -27045,6 +27060,13 @@ function _showsPanelEdit(id){
   _showsPanelState.editId=id;_showsPanelState.creating=false;
   _showEdFilms=(sh.data&&Array.isArray(sh.data.films))?sh.data.films.slice():[];
   _showsPanelRender();
+  _showEdDoc0=JSON.parse(JSON.stringify(sh.data||{}));_showEdForm0=_showEdLer();
+}
+// programa aberto para edição: como estava no banco e o que o formulário mostrou (ver _diffFicha)
+var _showEdDoc0=null,_showEdForm0=null;
+function _showEdLer(){
+  var v=function(id){return(document.getElementById(id)||{}).value||'';},ev=_showsPanelState.ev||'';
+  return{event_name:ev,code:ev+v('showEdCode').replace(/\s+/g,''),name:v('showEdName').trim(),films:_showEdFilms.slice(),program_id:v('showEdProgram'),subprogram_id:v('showEdSubprogram')};
 }
 function _showEdRenderFilms(){
   var c=document.getElementById('showEdFilmsList');if(!c)return;
@@ -27117,12 +27139,18 @@ async function _showsPanelSave(){
   var btn=document.getElementById('showEdSaveBtn');if(btn){btn.disabled=true;btn.textContent='Salvando…';}
   try{
     var id=st.editId||('show_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7));
-    var old=st.editId?_showById(st.editId):null;
-    var pid=(document.getElementById('showEdProgram')||{}).value||'';
-    var sid=(document.getElementById('showEdSubprogram')||{}).value||'';
-    var filmsChanged=!old||JSON.stringify((old.data&&old.data.films)||[])!==JSON.stringify(_showEdFilms);
-    var mostraChanged=!!old&&(((old.data&&old.data.program_id)||'')!==pid||((old.data&&old.data.subprogram_id)||'')!==sid);
-    var dataShow={event_name:st.ev||'',code:code,name:nome,films:_showEdFilms.slice(),program_id:pid,subprogram_id:sid};
+    var dataShow=_showEdLer(),grava=dataShow,old=null;
+    if(st.editId){
+      var _d0=_showEdDoc0,_f0=_showEdForm0,at=await window._olgaShows.get(id);
+      var res=await _conflitos(dataShow,_d0,_f0,at,{col:'shows',id:id});
+      if(!res||st.editId!==id)return;
+      old={id:id,data:at};
+      grava=_diffFicha(res,_f0,_f0,at);   // só o que foi mexido aqui
+      dataShow=Object.assign({},at,grava||{});nome=dataShow.name||'';
+    }
+    var pid=dataShow.program_id||'',sid=dataShow.subprogram_id||'',films=dataShow.films||[];
+    var filmsChanged=!old||JSON.stringify(old.data.films||[])!==JSON.stringify(films);
+    var mostraChanged=!!old&&((old.data.program_id||'')!==pid||(old.data.subprogram_id||'')!==sid);
     // Propagação: sessões vinculadas recebem filmes e/ou mostra/submostra atualizados
     var linked=st.editId?_showSessions(st.editId):[];
     var propaga=st.editId&&(filmsChanged||mostraChanged);
@@ -27134,16 +27162,18 @@ async function _showsPanelSave(){
       }
       _olgaPreBackup('programa-editar',[{tipo:'show',doc:{id:id,data:(old&&old.data)||{}}}].concat(linked),'programa '+nome);
     }
-    await window._olgaShows.save(id,dataShow);
-    window._logFirestoreEdit&&window._logFirestoreEdit('individual',id,dataShow,'programacao','shows');
+    if(grava){
+      await window._olgaShows.save(id,grava);
+      window._logFirestoreEdit&&window._logFirestoreEdit('individual',id,grava,'programacao','shows');
+    }
     if(propaga&&linked.length){
       var patch={};
-      if(filmsChanged)patch.films=_showEdFilms.slice();
+      if(filmsChanged)patch.films=films.slice();
       if(mostraChanged){patch.program_id=pid;patch.subprogram_id=sid;}
       for(var i=0;i<linked.length;i++){
         var s=linked[i];
         await window._olgaSessoes.saveField(s._docId||s.nome,patch);
-        if(filmsChanged)s.filmes=_showEdFilms.slice();
+        if(filmsChanged)s.filmes=films.slice();
         if(mostraChanged){s.program_id=pid;s.subprogram_id=sid;}
         window._logFirestoreEdit&&window._logFirestoreEdit('batch',s.nome,patch,'programacao','sessoes');
       }
@@ -32182,7 +32212,7 @@ function catAddTag(event,id){
 }
 function catRmTag(event,id,idx){event.stopPropagation();var tags=catGetTags(id);tags.splice(idx,1);catSetTags(id,tags);}
 var _catOriginalData=null,_catCopia0={};
-function startCatEdit(){_cfDesde.filmes=Date.now();_catTab='ficha';var _c0=filmesMap[_catCode]||{};_catCopia0={idioma:_c0.idioma||'',legenda:_c0.legenda||'',legenda_exibicao:_c0.legenda_exibicao||'',duracao:_c0.duracao||''};_catOriginalData=JSON.parse(JSON.stringify(catalogoFilmesMap[_catCode]||{}));_catEditing=true;_catDirty=false;renderCatDetail();}
+function startCatEdit(){_cfDesde.filmes=_cfDesde.copias=Date.now();_catTab='ficha';var _c0=filmesMap[_catCode]||{};_catCopia0={idioma:_c0.idioma||'',legenda:_c0.legenda||'',legenda_exibicao:_c0.legenda_exibicao||'',duracao:_c0.duracao||''};_catOriginalData=JSON.parse(JSON.stringify(catalogoFilmesMap[_catCode]||{}));_catEditing=true;_catDirty=false;renderCatDetail();}
 function cancelCatEdit(){_catEditing=false;_catDirty=false;renderCatDetail();}
 // TMDB / Filmografia Brasileira na edição: a importação grava direto e redesenha a ficha,
 // então o que foi digitado e não salvo se perde — avisa antes (09/12/2026)
@@ -32264,7 +32294,7 @@ async function doSaveCat(){
     var _lgI=document.getElementById('catf_copia_legenda'),_exI=document.getElementById('catf_legenda_exibicao');
     if(_lgI)data.dcp_subtitle_code=_lgI.value.trim();if(_exI)data.legenda_exibicao=_exI.value||'ORIGINAL';
     var _lg0={dcp_subtitle_code:_catCopia0.legenda||'',legenda_exibicao:_catCopia0.legenda_exibicao||'ORIGINAL'};
-    data=await _conflitos(data,Object.assign({},_orig,_lg0),null,Object.assign({},catalogoFilmesMap[_catCode],{dcp_subtitle_code:_cpA.legenda||'',legenda_exibicao:_cpA.legenda_exibicao||'ORIGINAL'}),{col:'filmes',id:_catCode});
+    data=await _conflitos(data,Object.assign({},_orig,_lg0),null,Object.assign({},catalogoFilmesMap[_catCode],{dcp_subtitle_code:_cpA.legenda||'',legenda_exibicao:_cpA.legenda_exibicao||'ORIGINAL'}),{col:'filmes',id:_catCode,de:{dcp_subtitle_code:{col:'copias',id:_catCode},legenda_exibicao:{col:'copias',id:_catCode}}});
     if(!data||_catCode!==_cod){if(msg){msg.className='cat-msg';msg.textContent='';}return;}
     if(!catalogoFilmesMap[_catCode])throw new Error(_FICHA_EXCLUIDA);
     if(_lgI)_lgI.value=data.dcp_subtitle_code;if(_exI)_exI.value=data.legenda_exibicao;
@@ -32304,7 +32334,9 @@ async function doSaveCat(){
         }else if(data.runtime===null&&_rtMudou){
           _dcpDur='';
         }
-        await window._olgaCopias.save(_catCode,{festival_code:_catCode,event_name:_cf.evento||'',title:_cf.titulo||'',original_language:_idiCopia,legenda_exibicao:_cf.legenda_exibicao||'',dcp_subtitle_code:_cf.legenda||'',dcp_duration:_dcpDur},_cfAntes);
+        var _cpNova={festival_code:_catCode,event_name:_cf.evento||'',title:_cf.titulo||'',original_language:_idiCopia,legenda_exibicao:_cf.legenda_exibicao||'',dcp_subtitle_code:_cf.legenda||'',dcp_duration:_dcpDur},_cpMud=_soMudados(_cpNova,_cfAntes);
+        await window._olgaCopias.save(_catCode,_cpNova,_cfAntes);
+        if(Object.keys(_cpMud).length)window._logFirestoreEdit&&window._logFirestoreEdit('individual',_catCode,_cpMud,'catalogo','copias');
         _cf.idioma=_idiCopia;
         _cf.duracao=_dcpDur;
       }catch(e){}
@@ -38189,7 +38221,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 28/12/2026 21:55</span></div>
+<div id="page-footer"><span>última atualização · 28/12/2026 22:07</span></div>
 
 </div>
 
@@ -41499,7 +41531,7 @@ async function _tavSave(){
 }
 
 /* ── edição ── */
-function startTriagemEdit(){_triagemOriginalData=JSON.parse(JSON.stringify(triagemFilmesMap[_triagemCode]||{}));_triagemEditing=true;renderTriagemDetail();}
+function startTriagemEdit(){_cfDesde.triagem=Date.now();_triagemOriginalData=JSON.parse(JSON.stringify(triagemFilmesMap[_triagemCode]||{}));_triagemEditing=true;renderTriagemDetail();}
 function cancelTriagemEdit(){_triagemEditing=false;renderTriagemDetail();}
 
 async function doSaveTriagemFilm(){
@@ -41519,11 +41551,13 @@ async function doSaveTriagemFilm(){
       patch.avaliadores=catGetTags('avaliadores').map(function(e){return String(e||'').trim().toLowerCase();}).filter(Boolean);
     }
     if(!triagemFilmesMap[_triagemCode])throw new Error(_FICHA_EXCLUIDA);
-    var _cod=_triagemCode,data=await _conflitos(Object.assign({},orig,patch),orig,orig,triagemFilmesMap[_cod]);
+    var _cod=_triagemCode,data=await _conflitos(Object.assign({},orig,patch),orig,orig,triagemFilmesMap[_cod],{col:'triagem',id:_cod});
     if(!data||_triagemCode!==_cod){if(msg){msg.className='cat-msg';msg.textContent='';}return;}
     if(!triagemFilmesMap[_cod])throw new Error(_FICHA_EXCLUIDA);
     var _at=triagemFilmesMap[_cod];
-    await window._olgaTriagem.save(_cod,data,_cfOrig(data,orig,_at));
+    var _oT=_cfOrig(data,orig,_at),_mudT=_soMudados(data,_oT);
+    await window._olgaTriagem.save(_cod,data,_oT);
+    if(Object.keys(_mudT).length)window._logFirestoreEdit&&window._logFirestoreEdit('individual',_cod,_mudT,'triagem','triagem');
     triagemFilmesMap[_cod]=_fichaFinal(data,orig,triagemFilmesMap[_cod]||_at);
     if(msg){msg.className='cat-msg ok';msg.textContent='Salvo ✓';}
     _triagemEditing=false;
@@ -44918,20 +44952,32 @@ window._ptSrcModal=function(id,modo,c,nomeIni){
   if(!ro&&id)h+='<button class="print-btn danger" onclick="_ptSrcExcluir(\''+id+'\')">Excluir do cadastro</button>';
   if(!ro)h+='<button class="print-btn" onclick="_ptSrcSalvar(\''+(id||'')+'\',\''+_trafSafe(c||'')+'\')">Salvar</button>';
   el.innerHTML=h+'</div></div>'+_ptDatalists();
+  el._cfId=id&&!ro?id:'';el._cf0=el._cfId?JSON.parse(JSON.stringify(s)):null;el._cfForm0=el._cfId?_ptSrcLer(el):null;_cfDesde.pt_sources=Date.now();
   var first=el.querySelector('input[data-k="nome"]');if(first&&!id)first.focus();
 };
-window._ptSrcSalvar=function(id,c){
+function _ptSrcLer(el){var o={};el.querySelectorAll('[data-k]').forEach(function(i){o[i.getAttribute('data-k')]=i.value.trim();});return o;}
+window._ptSrcSalvar=async function(id,c){
   var el=document.getElementById('ptSrcModal');if(!el)return;
-  var data={},u=window._olgaUser||{};
-  el.querySelectorAll('[data-k]').forEach(function(i){data[i.getAttribute('data-k')]=i.value.trim();});
+  var data=_ptSrcLer(el),u=window._olgaUser||{};
   if(!data.nome){alert('Informe o nome.');return;}
-  data.event_id=id?(_ptSources[id]||{}).event_id:(c?_ptEvDe(c):_ptEv);
+  if(id){
+    // a lista de fontes é ao vivo: compara com ela e grava só o que foi mexido aqui
+    if(el._cfId!==id)return;
+    var d0=el._cf0,f0=el._cfForm0;
+    if(!_ptSources[id]){alert('Erro ao salvar: '+_FICHA_EXCLUIDA);return;}
+    data=await _conflitos(data,d0,f0,_ptSources[id],{col:'pt_sources',id:id});if(!data)return;
+    if(!_ptSources[id]){alert('Erro ao salvar: '+_FICHA_EXCLUIDA);return;}
+    data=_diffFicha(data,f0,f0,_ptSources[id]);if(!data){el.remove();return;}
+  }
+  var _campos=Object.assign({},data);
+  data.event_id=id?_ptSources[id].event_id:(c?_ptEvDe(c):_ptEv);
   if(!id){
     var dup=_ptFontesEv(data.event_id).find(function(k){return(_ptSources[k].nome||'').trim().toLowerCase()===data.nome.toLowerCase();});
     if(dup&&!confirm('Já existe "'+_ptSources[dup].nome+'" no cadastro deste evento. Criar outra assim mesmo?'))return;
   }
   data.updated_by=(u.email||'').toLowerCase();data.updated_at=new Date().toISOString();
   window._olgaPT.saveSource(id,data).then(function(nid){
+    window._logFirestoreEdit&&window._logFirestoreEdit('individual',nid,_logOculta(_campos,function(k){return k!=='nome'&&k!=='categoria';}),'printtraffic','pt_sources');
     el.remove();
     if(!id&&c)_ptSrcVincular(c,nid);
   }).catch(function(e){alert('Erro ao salvar: '+e.message);});

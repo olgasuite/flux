@@ -4784,7 +4784,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   import { initializeAppCheck as _acInit, ReCaptchaEnterpriseProvider as _AcProvider } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js';
   import { getStorage, ref as stRef, uploadBytes, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js';
   import { getAuth, connectAuthEmulator, GoogleAuthProvider, GithubAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
-  import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, collection, doc, getDoc, getDocs, setDoc, deleteDoc, deleteField, addDoc, serverTimestamp, query, where, documentId, orderBy, onSnapshot, writeBatch, runTransaction, terminate, clearIndexedDbPersistence, arrayUnion, arrayRemove, increment } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+  import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, collection, doc, getDoc, getDocFromCache, getDocs, setDoc as _fsSetDoc, deleteDoc, deleteField, addDoc, serverTimestamp, query, where, documentId, orderBy, onSnapshot, writeBatch as _fsWriteBatch, runTransaction, terminate, clearIndexedDbPersistence, arrayUnion, arrayRemove, increment } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
   const firebaseConfig = {
     apiKey: "AIzaSyDIBhcsqlK3QebTmbWMNqsN_rPPybREj64",
@@ -4827,6 +4827,54 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     console.warn('persistentLocalCache indisponível, seguindo sem cache:', e);
     db = initializeFirestore(app, {});
   }
+
+  // ANTES-INICIO ── Valor anterior no log (28/12/2026) ──────────────────────
+  // Antes de cada gravação lê a ficha na cópia local do navegador (nenhuma leitura no banco) e guarda a promessa;
+  // _logFirestoreEdit junta o valor antigo dos campos registrados em `antes`. A leitura entra na fila do Firestore
+  // na frente da gravação, então devolve sempre o valor de antes. Ficha fora da cópia local = log sem `antes`.
+  const _ANTES_COL = { sessoes: ['sessoes', 'sessoes_convidados', 'sessoes_publico', 'sessoes_renda'], filmes: ['filmes', 'filmes_reservado'],
+    copias: ['copias'], triagem: ['triagem'], vinhetas: ['vinhetas'], programs: ['programs'], subprograms: ['subprograms'], shows: ['shows'],
+    cinemas: ['cinemas', 'cinemas_reservado'], convidados: ['guests', 'guests_reservado'], credenciamento: ['guests', 'guests_reservado'],
+    hoteis: ['hotels'], reservas: ['hotel_bookings'], voos: ['flights'], transfers: ['transfers'], eventos: ['eventos'], usuarios: ['usuarios'],
+    templates: ['roles_templates'], printtraffic: ['printtraffic', 'printtraffic_reservado'], pt_sources: ['pt_sources', 'pt_sources_reservado'],
+    trafego_hds: ['trafego_hds'], operacao: ['operacao'] };
+  const _antesVe = new Set([].concat(...Object.values(_ANTES_COL))), _antes = new Map();
+  function _antesGuarda(ref, data) {
+    try {
+      if (!data || !_antesVe.has(ref.parent.id)) return;
+      const p = getDocFromCache(ref).then(d => d.exists() ? d.data() : null, () => null), m = _antes.get(ref.path) || {};
+      Object.keys(data).forEach(k => { m[k] = p; });
+      _antes.delete(ref.path); _antes.set(ref.path, m);
+      if (_antes.size > 300) _antes.delete(_antes.keys().next().value);
+    } catch (e) { console.warn('valor anterior:', e); }
+  }
+  function setDoc(ref, data, op) { _antesGuarda(ref, data); return op ? _fsSetDoc(ref, data, op) : _fsSetDoc(ref, data); }
+  function writeBatch(d) {
+    const b = _fsWriteBatch(d), set = b.set.bind(b), upd = b.update.bind(b);
+    b.set = function(ref, data, op) { _antesGuarda(ref, data); return op ? set(ref, data, op) : set(ref, data); };
+    b.update = function(ref, data) { if (data && typeof data === 'object') _antesGuarda(ref, data); return upd.apply(null, arguments); };
+    return b;
+  }
+  // {campo: valor antigo} dos campos registrados; null = não há o que juntar. Campo que não existia = null
+  async function _antesDe(entidade, id, campos) {
+    const cols = _ANTES_COL[entidade];
+    if (!cols || typeof id !== 'string' || !campos) return null;
+    const s = entidade === 'sessoes' && window.sessoesMap && window.sessoesMap[id], ids = s && s._docId && s._docId !== id ? [id, s._docId] : [id], ps = [];
+    cols.forEach(c => ids.forEach(i => {
+      const m = _antes.get(c + '/' + i); if (!m) return;
+      Object.keys(campos).forEach(k => { if (m[k]) { ps.push([k, m[k]]); delete m[k]; } });
+    }));
+    if (!ps.length) return null;
+    const obj = v => !!v && typeof v === 'object' && !Array.isArray(v), out = {};
+    await Promise.race([new Promise(r => setTimeout(r, 4000)), Promise.all(ps.map(async ([k, p]) => {
+      const d = await p; if (!d) return;
+      let v = d[k] === undefined ? null : d[k];
+      if (obj(v) && obj(campos[k])) { const o = {}; Object.keys(campos[k]).forEach(j => { o[j] = v[j] === undefined ? null : v[j]; }); v = o; }
+      out[k] = v;
+    }))]);
+    return Object.keys(out).length ? Object.assign({}, out) : null;
+  }
+  // ANTES-FIM
 
   // Firebase Storage: imagens dos filmes (09/12/2026). Regras em storage.rules.
   const storage = getStorage(app);
@@ -5866,6 +5914,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       } catch(e){console.warn('catalogo load:',e);return{};}
     },
     save: async function(codigo, data, originalData) {
+      if (originalData) _antesGuarda(doc(db, 'filmes', codigo), data);
       // Com originalData: PATCH com updateMask só dos campos alterados — o servidor
       // preserva campos concorrentes/desconhecidos. Sem originalData: escrita completa (criação/importação).
       // Os campos _FILME_RES vão para filmes_reservado; as avaliações têm coleção própria.
@@ -6031,6 +6080,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
       } catch(e){console.warn('triagem load:',e);return{};}
     },
     save: async function(codigo, data, originalData) {
+      if (originalData) _antesGuarda(doc(db, 'triagem', codigo), data);
       // Com originalData: PATCH com updateMask só dos campos alterados — preserva
       // alterações concorrentes (ex.: avaliações de outros curadores).
       var maskKeys = null;
@@ -7505,11 +7555,18 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
     return o;
   }
   window._logMascara = _logMascara;
+  // contatos de cinemas e de fontes de cópia: o log guarda só que mudaram
+  var _LOG_OCULTO_ENT = { cinemas: function(k){ return /email|phone/.test(k); }, pt_sources: function(k){ return k !== 'nome' && k !== 'categoria'; } };
+  function _logOcultaEnt(v, entidade) {
+    var f = _LOG_OCULTO_ENT[entidade]; if (!f || !v) return v;
+    var o = {}; Object.keys(v).forEach(function(k){ o[k] = f(k) && v[k] ? '(oculto)' : v[k]; }); return o;
+  }
   window._logFirestoreEdit = async function(tipo, idAlterado, campos, modulo, entidade) {
     try {
       if (!window._olgaUser) return;
-      campos = _logMascara(campos || {}, modulo || '', 0);
-      await addDoc(collection(db, 'logs'), {
+      var antes = await _antesDe(entidade, idAlterado, campos).catch(function(){ return null; });
+      campos = _logOcultaEnt(_logMascara(campos || {}, modulo || '', 0), entidade);
+      var reg = {
         timestamp: serverTimestamp(),
         user: window._olgaUser.email || '',
         tipo: tipo || 'individual',
@@ -7517,7 +7574,9 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
         entidade: entidade || '',
         id_alterado: idAlterado,
         campos_alterados: campos || {}
-      });
+      };
+      if (antes && JSON.stringify(antes).length < 200000) reg.antes = _logOcultaEnt(_logMascara(antes, modulo || '', 0), entidade);
+      await addDoc(collection(db, 'logs'), reg);
     } catch(e) { /* silencioso */ }
   };
 
@@ -25050,7 +25109,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 28/12/2026 22:07';
+  var sysUpdate='última atualização do sistema · 28/12/2026 22:22';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -30006,10 +30065,10 @@ async function exportLogCSV(){
     if(!rows.length){if(msg)msg.textContent='Nenhum registro encontrado.';return;}
     function csvEsc(v){var s=String(v===null||v===undefined?'':v);return s.includes(',')||s.includes('"')||s.includes('\n')?'"'+s.replace(/"/g,'""')+'"':s;}
     function fmtTs(ts){if(!ts)return'';if(ts.toDate){var d=ts.toDate();return d.toISOString().replace('T',' ').slice(0,19);}return String(ts);}
-    var header=['timestamp','usuario','tipo','modulo','entidade','id_alterado','campos_alterados'];
+    var header=['timestamp','usuario','tipo','modulo','entidade','id_alterado','campos_alterados','valores_anteriores'];
     var lines=[header.join(',')].concat(rows.map(function(r){
-      var campos='';try{campos=JSON.stringify(r.campos_alterados||{});}catch(e){}
-      return[fmtTs(r.timestamp),r.user||'',r.tipo||'',r.modulo||'',r.entidade||'',r.id_alterado||'',campos].map(csvEsc).join(',');
+      var campos='',antes='';try{campos=JSON.stringify(r.campos_alterados||{});antes=r.antes?JSON.stringify(r.antes):'';}catch(e){}
+      return[fmtTs(r.timestamp),r.user||'',r.tipo||'',r.modulo||'',r.entidade||'',r.id_alterado||'',campos,antes].map(csvEsc).join(',');
     }));
     var csv=lines.join('\r\n');
     var blob=new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8;'});
@@ -38221,7 +38280,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 28/12/2026 22:07</span></div>
+<div id="page-footer"><span>última atualização · 28/12/2026 22:22</span></div>
 
 </div>
 

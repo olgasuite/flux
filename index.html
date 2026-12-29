@@ -7406,14 +7406,13 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
         var m = {}; snap.forEach(function(d){ var r = d.data(); if (r.sessao) (m[r.sessao] = m[r.sessao] || []).push(r.codigo); });
         window._kdmErros = m;
         if (typeof _prontRefresh === 'function') _prontRefresh();
-        if (initialApplied && ['dash','kdm'].indexOf(currentMode) >= 0 && typeof _olgaRerenderActive === 'function') _olgaRerenderActive();
+        if (initialApplied && (window._mobileActive || ['dash','kdm'].indexOf(currentMode) >= 0) && typeof _olgaRerenderActive === 'function') _olgaRerenderActive();
       }, function(e){ console.warn('snapshot operacao/kdm erro:', e); }));
       unsubs.push(onSnapshot(_evFilter ? query(collection(db,'trafego_hds'), where('event_id','in',_evFilter)) : collection(db,'trafego_hds'), function(snap){
         var arr = []; snap.forEach(function(d){ arr.push({id:d.id, data:d.data()}); });
         _trafHds = arr;
         if (typeof _prontRefresh === 'function') _prontRefresh();
-        if (initialApplied && ['trafego','ficha','ingest','kdm'].indexOf(currentMode) >= 0 && typeof _olgaRerenderActive === 'function') _olgaRerenderActive();
-        if (window._mobileActive && typeof _trafRerender === 'function') _trafRerender();
+        if (initialApplied && (window._mobileActive || ['trafego','ficha','ingest','kdm'].indexOf(currentMode) >= 0) && typeof _olgaRerenderActive === 'function') _olgaRerenderActive();
       }, function(e){ console.warn('snapshot trafego_hds:', e); }));
       window._olgaSnapshotUnsubs = unsubs;
       window._olgaSnapshotsActive = true;
@@ -9516,9 +9515,11 @@ async function _persistEventColors(map){
 // Chamado pelos handlers do onSnapshot quando dados de uma coleção chegam.
 function _olgaRerenderActive(){
   if(window._mudMarqueeRender)window._mudMarqueeRender();
-  if(!dataLoaded||!currentMode)return;
+  if(!dataLoaded)return;
   try{
+    // quem entra direto pelo celular não tem currentMode (é do computador)
     if(window._mobileActive){if(typeof olgaMobileRefresh==='function')olgaMobileRefresh();return;}
+    if(!currentMode)return;
     switch(currentMode){
       case 'sessoes': if(typeof renderSessoes==='function')renderSessoes(); break;
       case 'bilheteria': if(typeof renderBilheteria==='function')renderBilheteria(); break;
@@ -9994,6 +9995,7 @@ function _nsBotaoFecha(b,el){
     if(!window._olgaUser)return;
     if(!b){b=document.createElement('div');b.id='olgaRede';b.setAttribute('role','status');document.body.appendChild(b);}
     avisou=true;b.className='';b.hidden=false;
+    b.style.bottom=window._mobileActive?'calc(70px + env(safe-area-inset-bottom))':'';   // acima da barra Início/Módulos/Web
     var esp=p.n?' '+(p.n===1?'1 gravação está esperando':p.n+' gravações estão esperando')+': não feche esta página.':'';
     var txt=(fora?'Sem internet. O que você salvar só chega ao banco quando a conexão voltar.':'O banco está demorando a responder.')+esp;
     if(b.textContent!==txt)b.textContent=txt;
@@ -25352,7 +25354,7 @@ function renderDash(){
       var chipCls=hasError?' sala-st-error':hasNonOk?' sala-st-warn':'';
       var safeSala=escJs(sala);
       ctrlBody+='<button class="dash-sala-chip'+chipCls+'" onclick="goToCinemaFromDash(\''+safeSala+'\')">'+
-        sala+'<span class="dash-sala-count">'+nf+' filme'+(nf!==1?'s':'')+' · '+ns+(ns===1?' sessão':' sessões')+'</span>'+
+        esc(sala)+'<span class="dash-sala-count">'+nf+' filme'+(nf!==1?'s':'')+' · '+ns+(ns===1?' sessão':' sessões')+'</span>'+
       '</button>';
     });
     ctrlBody+='</div></div>';
@@ -26526,7 +26528,7 @@ var _CF_GRUPOS=[
   {c:['cartaz','cartaz_up'],v:['cartaz'],r:'Cartaz'},{c:['available_accessibility','live_accessibility'],v:['available_accessibility','live_accessibility'],r:'Acessibilidade'},
   {c:['ff_school','sfd_school'],v:['ff_school'],r:'Escola'},{c:['origin','origin_ref'],v:['origin'],r:'Origem'},{c:['destination','destination_ref'],v:['destination'],r:'Destino'},
   {c:['entrega','tecnico','status'],v:['entrega','tecnico'],r:'Situação da cópia'}];
-var _CF_ROT={name:'Nome',code:'Código do programa',films:'Filmes',title:'Título',title_pt:'Título em português',original_title:'Título original',english_title:'Título em inglês',name_en:'Título em inglês',date:'Data',time:'Horário',venue_name:'Sala',venue_custom:'Local livre',session_description:'Descrição',program_description:'Descrição',subprogram_description:'Descrição',apoios:'Apoios',competitive:'Competitivo',popular_vote:'Voto popular',tipo:'Tipo',
+var _CF_ROT={cobrir:'Precisa de cobertura',fotografos:'Fotógrafo(s)',obs:'Observação',name:'Nome',code:'Código do programa',films:'Filmes',title:'Título',title_pt:'Título em português',original_title:'Título original',english_title:'Título em inglês',name_en:'Título em inglês',date:'Data',time:'Horário',venue_name:'Sala',venue_custom:'Local livre',session_description:'Descrição',program_description:'Descrição',subprogram_description:'Descrição',apoios:'Apoios',competitive:'Competitivo',popular_vote:'Voto popular',tipo:'Tipo',
   guests:'Convidados',has_introduction:'Apresentação',has_debate:'Debate',for_guests:'Sessão para',has_electronic_subtitles:'Legenda eletrônica',reserved_tickets:'Ingressos reservados',ticket_url:'Link de ingresso',access_type:'Acesso',total_audience:'Público',total_revenue:'Renda',notes:'Observações',activity_after:'Acontece logo após',activity_image:'Imagem',activity_languages:'Idiomas',activity_translation:'Tradução simultânea',activity_duration:'Duração (min)',age_rating:'Classificação',
   event_name:'Evento',event_id:'Evento',evento:'Evento',projection_lens:'Lente',audio_format:'Som',cpl_id:'CPL',ov_cpl_id:'CPL OV',duration:'Duração',file_link:'Link do arquivo',
   server_model:'Servidor',server_serial:'Serial',projector_model:'Projetor',sound_system:'Som',screen_aspect_ratio:'Proporção de tela',seat_count:'Assentos',cineassist_system:'CineAssista',screen_height:'Altura da tela',screen_width:'Largura da tela',storage_gb:'Armazenamento (GB)',utc_offset:'Deslocamento UTC',server_provisorio:'Servidor provisório',complex_name:'Complexo',state:'Estado',address:'Endereço',complex_phone:'Telefone',kdm_email:'E-mail KDM',mgmt_email:'E-mail gerência',tms_system:'TMS',
@@ -38927,7 +38929,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 29/12/2026 15:49</span></div>
+<div id="page-footer"><span>última atualização · 29/12/2026 16:39</span></div>
 
 </div>
 
@@ -39138,7 +39140,9 @@ function _mobSetContent(html){
 }
 
 function _mobHideProjSelBar(){var b=document.getElementById('mobProjSelBar');if(b)b.style.display='none';}
+var _mobEvVisto=null;   // eventos marcados quando a tela atual foi montada
 function _mobPush(frame){
+  _mobEvVisto=_mobEvKey();
   if(!frame||frame.view!=='projecao'){_mobProjSelMode=false;_mobProjSel.clear();_mobHideProjSelBar();}
   if(!frame||frame.view!=='programacao-programa'){_mobProgSelMode=false;_mobProgSel.clear();_mobHideProgSelBar();}
   _mobStack.push(frame);
@@ -39164,8 +39168,10 @@ function olgaMobileBack(){
   _mobUpdateTabbar();
 }
 
+function _mobEvKey(){return Array.from(_userEvSel||[]).sort().join('|');}
 function _mobDispatch(frame){
   var v=frame.view,p=frame.params||{};
+  _mobEvVisto=_mobEvKey();
   if(v==='home')olgaMobileHome(true);
   else if(v==='modulos')olgaMobileModulos(true);
   else if(v==='projecao')_mobRenderProjecao(p,true);
@@ -39214,11 +39220,44 @@ function olgaMobileInit(){
   olgaMobileHome();
 }
 
+// Chegou dado novo (ou a pessoa voltou ao Flux): refaz a tela aberta sem apagar busca, texto nem posição (29/12/2026).
+// Com o cursor num campo, espera a pessoa sair dele; numa busca, refaz só a lista de resultados.
+var _MOB_BUSCAS={mobAcervoInput:function(v){_mobAcervoSearch(v);},mobCatInput:function(v){_mobCatSearch(v);},mobPtInput:function(v){_ptMobBusca(v);}};
+var _mobPend=false;
 function olgaMobileRefresh(){
   if(!window._mobileActive)return;
   var cur=_mobStack[_mobStack.length-1];
-  if(!cur||cur.view==='home')olgaMobileHome(true);
-  else _mobDispatch(cur);
+  if(!cur||cur.view==='home'){olgaMobileHome(true);return;}
+  var v=String(cur.view||'');
+  // Fotografia cuida da própria tela (tem formulário aberto)
+  if(v.indexOf('fotografia')===0){if(typeof _mobFotoRefresh==='function')_mobFotoRefresh();return;}
+  // Receptivo não é ao vivo: refazer leria tudo de novo no banco. Só refaz se os eventos marcados mudaram
+  if((v.indexOf('receptivo-')===0||v==='convidado-detalhe')&&_mobEvVisto===_mobEvKey())return;
+  var a=document.activeElement,c=document.getElementById('mobContent');
+  if(a&&c&&c.contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&!/^(checkbox|radio|button)$/.test(a.type)){
+    if(_MOB_BUSCAS[a.id]){_MOB_BUSCAS[a.id](a.value);return;}
+    _mobPend=true;
+    if(!c._mobHook){
+      c._mobHook=true;
+      var solta=function(){if(_mobPend)setTimeout(function(){if(_mobPend){_mobPend=false;olgaMobileRefresh();}},0);};
+      c.addEventListener('focusout',solta);
+      c.addEventListener('change',function(e){if(e.target.tagName==='SELECT'&&_mobPend){e.target.blur();solta();}});
+    }
+    return;
+  }
+  _mobPend=false;_mobRefaz(cur);
+}
+// remonta a tela guardando a posição, as seções abertas e o texto de campo que só grava com botão
+function _mobRefaz(frame){
+  var c=document.getElementById('mobContent');if(!c){_mobDispatch(frame);return;}
+  var y=c.scrollTop,abertas=Array.from(c.querySelectorAll('details')).map(function(d){return d.open;}),txt={};
+  c.querySelectorAll('input[id],textarea[id],select[id]').forEach(function(i){
+    if(!i.hasAttribute('onchange')&&!i.hasAttribute('oninput')&&!/^(checkbox|radio|file)$/.test(i.type)&&i.value)txt[i.id]=i.value;
+  });
+  _mobDispatch(frame);
+  var ds=c.querySelectorAll('details');if(ds.length===abertas.length)abertas.forEach(function(o,i){if(ds[i].open!==o)ds[i].open=o;});
+  Object.keys(txt).forEach(function(id){var i=document.getElementById(id);if(i&&c.contains(i)&&!i.value)i.value=txt[id];});
+  c.scrollTop=y;
 }
 
 /* ── STATUS helpers ─────────────────────────────────────────────── */
@@ -39829,29 +39868,42 @@ function _mobRenderAcervo(params,noFocus){
   _mobSetContent(
     _mobEventFilterHtml(_userEvSel)+
     '<div class="mob-ficha-search">'+
-      '<input id="mobAcervoInput" type="text" placeholder="código ou título…" oninput="_mobAcervoSearch(this.value)" autocomplete="off" autocorrect="off" spellcheck="false">'+
+      '<input id="mobAcervoInput" type="text" placeholder="código ou título…" value="'+_mobEsc((params&&params.q)||'')+'" oninput="_mobAcervoSearch(this.value)" autocomplete="off" autocorrect="off" spellcheck="false">'+
     '</div>'+
     '<div id="mobAcervoList"></div><div data-dl-lista style="padding:0 14px;"></div>'
   );
   _dlEnsure();_dlRerender();
+  if(params&&params.q)_mobAcervoSearch(params.q);
   if(!noFocus)setTimeout(function(){var el=document.getElementById('mobAcervoInput');if(el)el.focus();},120);
 }
 
+// Buscas do celular: mesma regra do computador (_buscaTermos): palavras soltas, "expressão exata", -exclui, sem acentos.
+// A busca fica guardada na tela, para voltar da ficha ou receber dado novo sem perdê-la.
+function _mobBuscaGuarda(view,q){var t=_mobStack[_mobStack.length-1];if(t&&t.view===view){t.params=t.params||{};t.params.q=q;}}
+var _MOB_BUSCA_MAX=25;
+// achados no nome antes dos achados em outros campos; dentro deles, a expressão digitada primeiro
+function _mobBuscaOrdena(arr,q,nomes){
+  var t=_buscaTermos(q),a=[],b=[];
+  arr.forEach(function(f){(_buscaTem(t,nomes(f))?a:b).push(f);});
+  return _buscaExatosPrimeiro(a,[q],nomes).concat(b);
+}
+function _mobBuscaMais(n){return n>_MOB_BUSCA_MAX?'<div class="mob-empty" style="padding:12px 16px;">Mostrando '+_MOB_BUSCA_MAX+' de '+n+'. Digite mais para afinar.</div>':'';}
 window._mobAcervoSearch=function(q){
-  q=(q||'').trim().toLowerCase();
+  q=(q||'').trim();_mobBuscaGuarda('acervo',q);
   var el=document.getElementById('mobAcervoList');if(!el)return;
   var _dlL=el.nextElementSibling;if(_dlL&&_dlL.hasAttribute('data-dl-lista'))_dlL.style.display=q?'none':'';
   if(!q){el.innerHTML='';return;}
   var hits=(filmesArr||[]).filter(function(f){
     if(_userEvSel&&f.evento&&!_userEvSel.has(f.evento))return false;
-    return(f.codigo&&f.codigo.toLowerCase().indexOf(q)!==-1)||(f.titulo&&f.titulo.toLowerCase().indexOf(q)!==-1);
-  }).slice(0,25);
+    return _buscaTextoOk(f,q);
+  });
+  var total=hits.length;hits=_mobBuscaOrdena(hits,q,_buscaNomes).slice(0,_MOB_BUSCA_MAX);
   if(!hits.length){el.innerHTML='<div class="mob-empty">Nenhum resultado.</div>';return;}
   el.innerHTML='<div class="mob-ficha-results">'+hits.map(function(f){
     return'<div class="mob-ficha-result-item" onclick="_mobAbrirAcervoDetail(\''+escJs(f.codigo)+'\')">'+
       '<span style="color:var(--text-muted);font-size:9px;margin-right:8px;">'+_mobEsc(f.codigo)+'</span>'+_mobEsc(filmDisplayTitle(f.codigo))+_filmFlags(f.codigo)+
     '</div>';
-  }).join('')+'</div>';
+  }).join('')+'</div>'+_mobBuscaMais(total);
 };
 
 window._mobAbrirAcervoDetail=function(cod){
@@ -40053,7 +40105,7 @@ window._mobReceptivoSection=function(sec,noPush){
           var d=f.data;var isCh=d.type==='chegada';
           var tipoPill=pill(isCh?'↓ chegada':'↑ partida',isCh?'rgba(173,198,255,0.12)':'rgba(255,186,32,0.12)',isCh?'#adc6ff':'var(--accent)');
           var route=d.origin&&d.destination?_re2(d.origin)+' → '+_re2(d.destination):d.origin?_re2(d.origin):d.destination?'→ '+_re2(d.destination):'';
-          var _fnLink=bus?(_recepViagemNum(d)==='—'?'':_recepViagemNum(d)):d.flight_number?'<a href="https://www.flightaware.com/live/flight/'+d.flight_number.replace(/\s/g,'')+'" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600;">'+_re2(d.flight_number)+'</a>':'';
+          var _fnLink=bus?(_recepViagemNum(d)==='—'?'':_recepViagemNum(d)):d.flight_number?'<a href="https://www.flightaware.com/live/flight/'+_mobEsc(String(d.flight_number).replace(/\s/g,''))+'" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600;">'+_re2(d.flight_number)+'</a>':'';
           var line1=_fnLink&&route?_fnLink+' · '+route:_fnLink?_fnLink:route||null;
           var line2=d.datetime?(d.datetime||'').replace('T',' '):null;
           return card(_re2(gMap[d.guest_id]||'—'),tipoPill,[line1,line2]);
@@ -40086,12 +40138,12 @@ window._mobReceptivoSection=function(sec,noPush){
 
 function _mobCredRenderList(){
   var cards=window._mobCredCards||[];
-  var f=window._mobCredFilter||'';var q=(window._mobCredSearchVal||'').toLowerCase();
+  var f=window._mobCredFilter||'',tq=_buscaTermos(window._mobCredSearchVal||'');
   var filtered=cards.filter(function(c){
     if(f==='sim'&&!c.cred)return false;
     if(f==='nao'&&c.cred)return false;
     if(f==='kit'&&!c.kit)return false;
-    if(q&&c.name.indexOf(q)<0)return false;
+    if(_buscaNega(tq.neg,[c.name])||!_buscaTem(tq,[c.name]))return false;
     return true;
   });
   var el=document.getElementById('mob-cred-list');if(!el)return;
@@ -40112,7 +40164,7 @@ function _mobRenderConvidadoDetalhe(params){
   _mobSetContent('<div class="mob-empty">Carregando…</div>');
   function _re(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
   function pill(txt,bg,col){return'<span style="font-family:var(--mono);font-size:8px;font-weight:600;padding:1px 6px;border-radius:2px;background:'+(bg||'var(--surface3)')+';color:'+(col||'var(--text-muted)')+';white-space:nowrap;">'+txt+'</span>';}
-  function flightLink(num){if(!num)return _re(num);return'<a href="https://www.flightaware.com/live/flight/'+num.replace(/\s/g,'')+'" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600;">'+_re(num)+'</a>';}
+  function flightLink(num){if(!num)return _re(num);return'<a href="https://www.flightaware.com/live/flight/'+_mobEsc(String(num).replace(/\s/g,''))+'" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600;">'+_re(num)+'</a>';}
   Promise.all([window._olgaGuests.list(),window._olgaFlights.list(),window._olgaBookings.list(),window._olgaHotels.list(),window._olgaTransfers.list()]).then(function(r){
     var gs=r[0],fs=r[1],bs=r[2],hs=r[3],ts=r[4];
     var g=gs.find(function(x){return x.id===guestId;});
@@ -40201,12 +40253,12 @@ window._mobFiltrarConvidados=function(term,showAll){
     listEl.innerHTML='<div class="mob-empty" style="font-size:9px;">Digite um nome para buscar.</div>';
     return;
   }
-  var t=(term||'').toLowerCase().trim();
-  var filtered=showAll?cards:cards.filter(function(c){return c.name.indexOf(t)!==-1;});
+  var t=(term||'').trim(),tq=_buscaTermos(t);
+  var filtered=showAll?cards:cards.filter(function(c){return !_buscaNega(tq.neg,[c.name])&&_buscaTem(tq,[c.name]);});
   var count=filtered.length;
   listEl.innerHTML=
     '<div style="font-family:var(--mono);font-size:9px;color:var(--text-muted);padding:8px 16px;">'+
-      count+' convidado'+(count!==1?'s':'')+(t?' encontrado'+(count!==1?'s':'')+' para "'+t+'"':'')+
+      count+' convidado'+(count!==1?'s':'')+(t?' encontrado'+(count!==1?'s':'')+' para “'+_mobEsc(t)+'”':'')+
     '</div>'+
     (count?filtered.map(function(c){return c.html;}).join(''):'<div class="mob-empty">Nenhum resultado.</div>');
 };
@@ -40547,25 +40599,25 @@ function _mobRenderCatalogo(params,noFocus){
   _mobSetContent(
     _mobEventFilterHtml(_userEvSel)+
     '<div class="mob-ficha-search">'+
-      '<input id="mobCatInput" type="text" placeholder="título ou diretor…" oninput="_mobCatSearch(this.value)" autocomplete="off" autocorrect="off" spellcheck="false">'+
+      '<input id="mobCatInput" type="text" placeholder="título ou diretor…" value="'+_mobEsc((params&&params.q)||'')+'" oninput="_mobCatSearch(this.value)" autocomplete="off" autocorrect="off" spellcheck="false">'+
     '</div>'+
     '<div id="mobCatList"></div>'
   );
+  if(params&&params.q)_mobCatSearch(params.q);
   if(!noFocus)setTimeout(function(){var el=document.getElementById('mobCatInput');if(el)el.focus();},120);
 }
 
 window._mobCatSearch=function(q){
-  q=(q||'').trim().toLowerCase();
+  q=(q||'').trim();_mobBuscaGuarda('catalogo',q);
   var el=document.getElementById('mobCatList');if(!el)return;
   if(!q){el.innerHTML='';return;}
-  var hits=(filmesArr||[]).filter(function(f){
+  var tq=_buscaTermos(q),hits=(filmesArr||[]).filter(function(f){
     if(_userEvSel&&f.evento&&!_userEvSel.has(f.evento))return false;
-    var cm=catalogoFilmesMap&&catalogoFilmesMap[f.codigo];
-    var dir=cm&&cm.director?(Array.isArray(cm.director)?cm.director.join(' '):cm.director).toLowerCase():'';
-    var titulo=(f.titulo||'').toLowerCase();
-    var orig=(cm&&cm.original_title||'').toLowerCase();
-    return titulo.indexOf(q)!==-1||orig.indexOf(q)!==-1||dir.indexOf(q)!==-1||f.codigo.toLowerCase().indexOf(q)!==-1;
-  }).slice(0,25);
+    var cm=catalogoFilmesMap&&catalogoFilmesMap[f.codigo],nomes=_catNomes(f);
+    if(_buscaNega(tq.neg,nomes.concat([f.cpl,f.cplOV])))return false;
+    return _buscaTem(tq,nomes.concat(cm&&cm.director||[]));
+  });
+  var total=hits.length;hits=_mobBuscaOrdena(hits,q,_catNomes).slice(0,_MOB_BUSCA_MAX);
   if(!hits.length){el.innerHTML='<div class="mob-empty">Nenhum resultado.</div>';return;}
   el.innerHTML='<div class="mob-ficha-results">'+hits.map(function(f){
     var cm=catalogoFilmesMap&&catalogoFilmesMap[f.codigo];
@@ -40574,7 +40626,7 @@ window._mobCatSearch=function(q){
       '<div style="color:var(--text-dim);">'+_mobEsc(filmDisplayTitle(f.codigo))+_filmFlags(f.codigo)+'</div>'+
       (dir?'<div style="font-size:9px;color:var(--text-muted);margin-top:2px;">'+_mobEsc(dir)+'</div>':'')+
     '</div>';
-  }).join('')+'</div>';
+  }).join('')+'</div>'+_mobBuscaMais(total);
 };
 
 window._mobAbrirCatalogoDetail=function(cod){
@@ -43430,7 +43482,7 @@ function _trafRerender(){
       if(!c._trafHook){c._trafHook=true;c.addEventListener('focusout',function(){if(_trafDirty){_trafDirty=false;setTimeout(_trafRerender,0);}});}
       return;
     }
-    _mobDispatch(t);return;
+    _mobRefaz(t);return;
   }
   if(currentMode==='trafego')renderTrafego();
 }
@@ -44351,7 +44403,23 @@ async function _fotoMarcar(nome,on){
 }
 // ── janela da sessão: cobertura + fotos ──
 // corpo da janela da sessão/categoria (computador e celular): convidados, editar categoria, cobertura, envio e fotos
+// cobertura como estava ao abrir a tela, para gravar só o que a pessoa mexeu (_conflitos e _diffFicha)
+var _fotoCob0=null;
+function _fotoCobDe(d){d=d||{};return{cobrir:!!d.cobrir,fotografos:_fotoNomes(d),obs:String(d.obs||'').trim()};}
+// lê o formulário; ini = como ele veio montado
+function _fotoCobLer(ini){
+  var on=function(x){return ini?x.defaultChecked:x.checked;},v=function(id){var x=document.getElementById(id);return(ini?x.defaultValue:x.value).trim();};
+  var nomes=Array.from(document.querySelectorAll('input[name="fotoMFot"]')).filter(on).map(function(x){return x.value;});
+  v('fotoMNomes').split(/[,;]+/).map(function(x){return x.trim();}).filter(Boolean).forEach(function(n){if(nomes.indexOf(n)===-1)nomes.push(n);});
+  return{cobrir:on(document.getElementById('fotoMCob')),fotografos:nomes,obs:v('fotoMObs')};
+}
+function _fotoCobPoe(d){
+  var lista=Array.from(document.querySelectorAll('input[name="fotoMFot"]')),eq=lista.map(function(x){return x.value;});
+  lista.concat([document.getElementById('fotoMCob')]).forEach(function(x){x.checked=x.defaultChecked=x.id==='fotoMCob'?d.cobrir:d.fotografos.indexOf(x.value)!==-1;});
+  [['fotoMNomes',d.fotografos.filter(function(n){return eq.indexOf(n)===-1;}).join(', ')],['fotoMObs',d.obs]].forEach(function(c){var x=document.getElementById(c[0]);x.defaultValue=c[1];x.value=c[1];});
+}
 function _fotoCorpoHtml(s,mob){
+  _fotoCob0={id:_fotoDocId(s.nome),d:_fotoCobDe(_fotoDoc(s))};if(typeof _cfDesde!=='undefined')_cfDesde.fotografia=Date.now();
   var d=_fotoDoc(s)||{},coord=_fotoCoordena(s.evento),conv=_fotoTemConv(s);
   var equipe=_fotoFotografosEv(s.evento).map(function(p){return p.nome;}),atuais=_fotoNomes(d);
   var extras=atuais.filter(function(n){return equipe.indexOf(n)===-1;});
@@ -44552,14 +44620,18 @@ async function _fotoCopiarTodos(){
 }
 async function _fotoSalvarCob(){
   var s=_fotoSess(_fotoAberta);if(!s||!_fotoCoordena(s.evento))return;
-  var nomes=Array.from(document.querySelectorAll('input[name="fotoMFot"]:checked')).map(function(x){return x.value;});
-  document.getElementById('fotoMNomes').value.split(/[,;]+/).map(function(x){return x.trim();}).filter(Boolean).forEach(function(n){if(nomes.indexOf(n)===-1)nomes.push(n);});
-  var cob=document.getElementById('fotoMCob').checked;
-  if(nomes.length&&!cob)cob=true;   // delegar alguém já marca a cobertura
+  var id=_fotoDocId(s.nome);if(!_fotoCob0||_fotoCob0.id!==id)return;
+  var data=_fotoCobLer(),f0=_fotoCobLer(true),d0=_fotoCob0.d;
+  if(data.fotografos.length&&!data.cobrir)data.cobrir=true;   // delegar alguém já marca a cobertura
   var msg=document.getElementById('fotoMCobMsg');
   try{
-    await window._olgaFoto.save(_fotoDocId(s.nome),Object.assign(_fotoBaseDoc(s),{cobrir:cob,fotografos:nomes,obs:document.getElementById('fotoMObs').value.trim()}));
-    document.getElementById('fotoMCob').checked=cob;
+    data=await _conflitos(data,d0,f0,_fotoCobDe(_fotoDoc(s)),{col:'fotografia',id:id});
+    if(!data||_fotoAberta!==s.nome||!document.getElementById('fotoMCob'))return;
+    var at=_fotoCobDe(_fotoDoc(s)),p=_diffFicha(data,d0,f0,at),fin=Object.assign({},at,p);
+    if(fin.fotografos.length&&!fin.cobrir){p=Object.assign({},p,{cobrir:true});fin.cobrir=true;}
+    if(p)await window._olgaFoto.save(id,Object.assign(_fotoBaseDoc(s),p));
+    if(_fotoAberta!==s.nome||!document.getElementById('fotoMCob'))return;
+    _fotoCob0={id:id,d:fin};_fotoCobPoe(fin);msg=document.getElementById('fotoMCobMsg');
     if(msg){msg.textContent='Gravado.';msg.classList.remove('erro');}
   }catch(e){if(msg){msg.textContent='Erro: '+_fotoErro(e);msg.classList.add('erro');}}
 }
@@ -45704,8 +45776,8 @@ function _ptMobRerender(){
   if(!window._mobileActive)return;
   var t=_ptMobTop();if(!t)return;
   var a=document.activeElement,mc=document.getElementById('mobContent');
-  if(a&&mc&&mc.contains(a)&&/^(INPUT|TEXTAREA)$/.test(a.tagName))return;
-  _mobDispatch(t);
+  if(a&&mc&&mc.contains(a)&&/^(INPUT|TEXTAREA)$/.test(a.tagName)){olgaMobileRefresh();return;}   // espera sair do campo
+  _mobRefaz(t);
 }
 var _PT_MOB_H='font-family:var(--mono);font-size:9px;font-weight:600;letter-spacing:.15em;text-transform:uppercase;color:var(--accent);margin:18px 0 6px;';
 function _mobRenderPT(p){
@@ -45716,18 +45788,19 @@ function _mobRenderPT(p){
   var html=(evs.length>1?'<div style="padding:10px 14px 0;"><select class="traf-input" style="'+_TRAF_MOB_IN+'min-width:0;" onchange="_ptEv=this.value;_mobRenderPT(_ptMobTop().params)">'+
       evs.map(function(e){return'<option value="'+esc(e)+'"'+(e===_ptEv?' selected':'')+'>'+esc(_trafEvNome(e))+'</option>';}).join('')+'</select></div>':'')+
     '<div class="mob-ficha-search"><input id="mobPtInput" type="text" placeholder="filme, código ou fonte…" value="'+esc(p.q||'')+'" oninput="_ptMobBusca(this.value)" autocomplete="off" autocorrect="off" spellcheck="false"></div>'+
-    '<div id="mobPtList">'+_ptMobLista((p.q||'').toLowerCase())+'</div>';
+    '<div id="mobPtList">'+_ptMobLista(p.q||'')+'</div>';
   _mobSetContent(html);
 }
 window._ptMobBusca=function(v){
   var t=_ptMobTop();if(t)t.params.q=v;
-  var el=document.getElementById('mobPtList');if(el)el.innerHTML=_ptMobLista((v||'').toLowerCase());
+  var el=document.getElementById('mobPtList');if(el)el.innerHTML=_ptMobLista(v||'');
 };
 function _ptMobLista(q){
+  var tq=_buscaTermos(q);
   var films=_ptFilmes().filter(function(f){
-    if(!q)return true;
-    var d=_ptDoc(f.codigo);
-    return(filmDisplayTitle(f.codigo)+' '+f.codigo+' '+(d.sources||[]).map(function(i){return(_ptSources[i]||{}).nome||'';}).join(' ')).toLowerCase().indexOf(q)>=0;
+    var nomes=[filmDisplayTitle(f.codigo)].concat(_buscaNomes(f));
+    if(_buscaNega(tq.neg,nomes))return false;
+    return _buscaTem(tq,nomes.concat((_ptDoc(f.codigo).sources||[]).map(function(i){return(_ptSources[i]||{}).nome||'';})));
   });
   if(!films.length)return'<div class="mob-empty">Nenhum filme.</div>';
   return films.map(function(f){

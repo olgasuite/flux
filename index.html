@@ -3870,6 +3870,11 @@ mark{background:rgba(255,186,32,0.28);color:var(--accent);border-radius:2px;padd
 .hist-x{width:30px;height:30px;background:none;border:0;color:var(--text-dim);font-size:18px;line-height:1;cursor:pointer;}
 .hist-x:hover{color:var(--text);}
 .hist-x:focus-visible,.hist-linha:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;}
+.hist-ficha{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;border-bottom:1px solid var(--border);font-size:12px;line-height:1.45;color:var(--text-dim);}
+.hist-ficha span{min-width:0;overflow-wrap:anywhere;}
+.hist-ficha b{color:var(--text);}
+.hist-ficha .print-btn{flex-shrink:0;}
+.hist-filtros.so-ficha .hist-f:nth-child(-n+2){display:none;}
 .hist-filtros{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;padding:12px 16px;border-bottom:1px solid var(--border);}
 .hist-f{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:11px;color:var(--text-dim);}
 .hist-f .log-export-inp{width:100%;min-width:0;box-sizing:border-box;height:32px;padding:0 8px;}
@@ -7966,6 +7971,7 @@ html[data-theme="indexof"]:not([data-theme="win98"]) .module-icon{display:flex!i
   // Registros antigos têm contato aberto: a mesma máscara do log vale aqui, antes de chegar à tela.
   window._olgaHistorico = async function(f) {
     var c = [], N = 50;
+    if (f.ids) c.push(f.ids.length > 1 ? where('id_alterado', 'in', f.ids) : where('id_alterado', '==', f.ids[0]));
     if (f.entidades) c.push(where('entidade', 'in', f.entidades));
     if (f.modulo) c.push(where('modulo', '==', f.modulo));
     if (f.evento) c.push(where('eventos', 'array-contains', f.evento));
@@ -16963,7 +16969,7 @@ function _renderGuestDetail(guestId){
     '<div class="recep-bar">'+
       '<button class="recep-back-btn" onclick="openRecepSection(\'convidados\')">← Convidados</button>'+
       '<span class="recep-bar-title">'+_re(d.name||'Convidado')+'</span>'+
-      _ragBtn(guestId)+_gexpBtn(guestId)+
+      _ragBtn(guestId)+_gexpBtn(guestId)+_histFichaBtn('convidado',guestId,'recep-print-btn')+
       (canEdit?'<button class="recep-add-btn" onclick="openGuestModal(\''+sid+'\')">✎ editar</button>':'')+
     '</div>'+
     '<div class="recep-detail-header">'+
@@ -22447,7 +22453,8 @@ function toggleExpand(idx){
       if(_podeCriarVersao()&&window._olgaCopias){
         _footerBtns+='<button class="cat-card-btn" style="margin-left:0;" data-cod="'+f.codigo.replace(/"/g,'&quot;')+'" onclick="event.stopPropagation();_novaVersao(this.dataset.cod)">+ Nova versão</button>';
       }
-      expandDiv.innerHTML+='<div style="padding:8px 0 0;border-top:1px solid var(--border);margin-top:8px;display:flex;gap:8px;">'+_footerBtns+'</div>';
+      _footerBtns+=_histFichaBtn('copia',f.codigo,'cat-card-btn');
+      expandDiv.innerHTML+='<div style="padding:8px 0 0;border-top:1px solid var(--border);margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;">'+_footerBtns+'</div>';
       delete expandDiv.dataset.lazy;
     }
   }
@@ -25219,7 +25226,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 28/12/2026 23:25';
+  var sysUpdate='última atualização do sistema · 29/12/2026 00:02';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -26007,15 +26014,33 @@ function _histEvPadrao(area){
   var s=document.getElementById('progBarEvSel');if(s&&s.value)return s.value;}
   var a=Array.from(activeEventsProgramacao);return a.length===1?a[0]:'';
 }
-function _histAbrir(area){
+// histórico de uma ficha só. sessao, filme (tudo com o código dele), copia (só o Acervo), convidado (com viagens, hospedagens e transfers)
+var _HIST_FICHAS={sessao:['da sessão','programacao'],filme:['do filme','filmes'],copia:['da cópia','filmes'],convidado:['do convidado','receptivo']};
+function _histFichaBtn(t,id,cls){
+  return _eqSouAdmin()&&id?'<button class="'+(cls||'print-btn')+'" data-t="'+t+'" data-id="'+esc(id)+'" onclick="event.stopPropagation();_histFicha(this.dataset.t,this.dataset.id)">↺ Histórico '+_HIST_FICHAS[t][0]+'</button>':'';
+}
+function _histFicha(t,id){
+  var f={t:t,ids:[id],ents:null,nome:''};
+  if(t==='sessao'){var s=sessoesMap[id];if(s&&s._docId&&s._docId!==id)f.ids.push(s._docId);f.nome=s&&s.name?id+' · '+s.name:id;}
+  else if(t==='copia'){f.ents=['copias','arquivos'];f.nome=_histNome({ent:'copias',campos:{}},id);}
+  else if(t==='filme'){Object.keys(copiaVersaoMap||{}).forEach(function(k){if(k.indexOf(id+'__v')===0)f.ids.push(k);});f.nome=_histNome({ent:'filmes',campos:{}},id);}
+  else{
+    [_recepFlights,_recepBookings,_recepTransfers].forEach(function(l){(l||[]).forEach(function(x){if(x.data&&x.data.guest_id===id)f.ids.push(x.id);});});
+    f.nome=_histNome({ent:'convidados',campos:{}},id);
+  }
+  f.ids=f.ids.slice(0,30);
+  _histAbrir(_HIST_FICHAS[t][1],f);
+}
+function _histAbrir(area,ficha){
   if(!_eqSouAdmin())return;
   _histFechar();
   var ev=_histEvPadrao(area),evs=Object.keys(eventColors||{}).filter(Boolean);if(ev&&evs.indexOf(ev)<0)evs.push(ev);evs.sort(function(a,b){return a.localeCompare(b,'pt-BR');});
-  _hist={seq:_hist.seq+1,rows:[],aberto:{},foco:document.activeElement};
+  _hist={seq:_hist.seq+1,rows:[],aberto:{},foco:document.activeElement,ficha:ficha||null};
   var el=document.createElement('aside');el.id='histPainel';el.setAttribute('role','dialog');el.setAttribute('aria-labelledby','histTit');
   var sel=function(id,rot,ops,v){return'<label class="hist-f"><span>'+rot+'</span><select id="'+id+'" class="log-export-inp">'+ops.map(function(o){return'<option value="'+esc(o[0])+'"'+(o[0]===v?' selected':'')+'>'+esc(o[1])+'</option>';}).join('')+'</select></label>';};
   el.innerHTML='<div class="hist-topo"><span class="recep-modal-title" id="histTit">Histórico de edições</span><span class="hist-acoes"><button type="button" class="hist-x" id="histAtual" title="Atualizar" aria-label="Atualizar">↻</button><button type="button" class="hist-x" id="histFecha" title="Fechar" aria-label="Fechar">×</button></span></div>'
-    +'<div class="hist-filtros">'
+    +(ficha?'<div class="hist-ficha"><span>Só '+esc(_HIST_FICHAS[ficha.t][0].replace(/^d/,''))+' <b>'+esc(ficha.nome)+'</b></span><button type="button" class="print-btn" id="histTodas">ver todas</button></div>':'')
+    +'<div class="hist-filtros'+(ficha?' so-ficha':'')+'">'
     +sel('histArea','Área',[['','Tudo']].concat(Object.keys(_HIST_AREAS).map(function(k){return[k,_HIST_AREAS[k][0]];})),area||'')
     +sel('histEv','Evento',[['','Todos os eventos']].concat(evs.map(function(e){return[e,e];})),ev)
     +sel('histQuem','Pessoa',[['','Todas']],'')
@@ -26023,6 +26048,7 @@ function _histAbrir(area){
     +'<div class="hist-lista" id="histLista" aria-live="polite"></div>';
   document.body.appendChild(el);
   el.querySelector('#histFecha').onclick=_histFechar;
+  if(ficha)el.querySelector('#histTodas').onclick=function(){_histAbrir(area);};
   el.querySelector('#histAtual').onclick=function(){_histCarrega(true);};
   el.querySelector('.hist-filtros').addEventListener('change',function(){_histCarrega(true);});
   el.addEventListener('keydown',function(e){if(e.key==='Escape'){e.stopPropagation();_histFechar();}});
@@ -26050,7 +26076,7 @@ async function _histCarrega(doZero){
   if(doZero){_hist.rows=[];_hist.cursor=null;_hist.fim=false;_hist.aberto={};L.innerHTML='<div class="hist-nota">Carregando…</div>';L.scrollTop=0;}
   else{var b=document.getElementById('histMais');if(b){b.disabled=true;b.textContent='Carregando…';}}
   try{
-    var def=area?_HIST_AREAS[area][1]:null,r=await window._olgaHistorico({entidades:Array.isArray(def)?def:null,modulo:def&&def.modulo||'',evento:v('histEv'),user:v('histQuem'),ate:v('histAte'),cursor:_hist.cursor});
+    var fi=_hist.ficha,def=area?_HIST_AREAS[area][1]:null,r=await window._olgaHistorico(fi?{ids:fi.ids,entidades:fi.ents,user:v('histQuem'),ate:v('histAte'),cursor:_hist.cursor}:{entidades:Array.isArray(def)?def:null,modulo:def&&def.modulo||'',evento:v('histEv'),user:v('histQuem'),ate:v('histAte'),cursor:_hist.cursor});
     if(seq!==_hist.seq)return;
     _hist.rows=_hist.rows.concat(r.rows);_hist.cursor=r.cursor;_hist.fim=r.fim;_histMostra();
   }catch(e){
@@ -26143,16 +26169,16 @@ function _histDetalhe(g){
 }
 function _histMostra(){
   var L=document.getElementById('histLista');if(!L)return;
-  var dia='',h='',hj=new Date().toLocaleDateString('pt-BR'),on=new Date(Date.now()-864e5).toLocaleDateString('pt-BR'),ev=document.getElementById('histEv').value;
+  var dia='',h='',hj=new Date().toLocaleDateString('pt-BR'),on=new Date(Date.now()-864e5).toLocaleDateString('pt-BR'),ev=_hist.ficha?'':document.getElementById('histEv').value;
   _hist.linhas={};
   _histLinhas(_hist.rows).forEach(function(g){
     var t=new Date(g.ms),d=t.toLocaleDateString('pt-BR'),hm=function(x){return new Date(x).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});},ab=!!_hist.aberto[g.k];
     if(d!==dia){dia=d;h+='<h3 class="hist-dia">'+(d===hj?'Hoje':d===on?'Ontem':t.toLocaleDateString('pt-BR',{weekday:'long'}))+' · '+d+'</h3>';}
     _hist.linhas[g.k]=g;
-    h+='<div class="hist-item"><button type="button" class="hist-linha" data-k="'+esc(g.k)+'" aria-expanded="'+ab+'"><span class="hist-h">'+hm(g.ms)+'</span><span class="hist-t"><span class="hist-q">'+esc(_histQuem(g.user))+(!ev&&g.eventos.length?' <em>'+esc(g.eventos.slice(0,3).join(', '))+(g.eventos.length>3?' +'+(g.eventos.length-3):'')+'</em>':'')+'</span><span class="hist-o">'+esc(_histTitulo(g))+'</span><span class="hist-c">'+_histResumo(g)+(g.n>1&&!g.lote?' · '+g.n+' gravações':'')+'</span></span></button>'
+    h+='<div class="hist-item"><button type="button" class="hist-linha" data-k="'+esc(g.k)+'" aria-expanded="'+ab+'"><span class="hist-h">'+hm(g.ms)+'</span><span class="hist-t"><span class="hist-q">'+esc(_histQuem(g.user))+(!ev&&!_hist.ficha&&g.eventos.length?' <em>'+esc(g.eventos.slice(0,3).join(', '))+(g.eventos.length>3?' +'+(g.eventos.length-3):'')+'</em>':'')+'</span><span class="hist-o">'+esc(_histTitulo(g))+'</span><span class="hist-c">'+_histResumo(g)+(g.n>1&&!g.lote?' · '+g.n+' gravações':'')+'</span></span></button>'
       +'<div class="hist-det"'+(ab?'':' hidden')+'>'+(ab?_histDetalhe(g):'')+'</div></div>';
   });
-  if(!h)h='<div class="hist-nota">Nenhuma edição com esses filtros.</div>';
+  if(!h)h='<div class="hist-nota">'+(_hist.ficha&&!document.getElementById('histQuem').value&&!document.getElementById('histAte').value?'Nenhuma edição registrada nesta ficha.':'Nenhuma edição com esses filtros.')+'</div>';
   if(!_hist.fim)h+='<button type="button" class="print-btn" id="histMais" onclick="_histCarrega(false)">ver mais</button>';
   else if(ev)h+='<div class="hist-nota">O log guarda o evento desde 28/12/2026, 22:26. Para ver o que é anterior, escolha Todos os eventos.</div>';
   L.innerHTML=h;
@@ -28291,7 +28317,7 @@ function _progRenderSessao(sessaoNome){
   bHtml+='<button class="prog-btn-sm" onclick="_desktopGerarFichaPDF(this,\''+safeNome+'\',\'programacao\')">⬇ gerar PDF</button>';
   if(!window._olgaHasRestricao('sessoes.btn_projecao'))bHtml+='<button class="prog-btn-sm" onclick="_goToFichaFromProg(\''+safeNome+'\')">ficha de projeção →</button>';
   c.innerHTML='<div class="prog-module-wrap">'+_progFichaContentHTML(sessaoNome,s,prog)+'</div>';
-  document.getElementById('progBarDynamic').innerHTML=bHtml+'<button class="print-btn" style="margin-left:auto;" onclick="openShowsPanel()">⧉ Programas</button>'+_histBtn('programacao');
+  document.getElementById('progBarDynamic').innerHTML=bHtml+'<button class="print-btn" style="margin-left:auto;" onclick="openShowsPanel()">⧉ Programas</button>'+_histFichaBtn('sessao',sessaoNome);
 }
 function _progFichaContentHTML(sessaoNome,s,prog){
   var films=s.filmes.map(function(cd){
@@ -32080,7 +32106,7 @@ function renderCatDetail(){
   var html='<div class="cat-detail">';
   html+='<button class="cat-back" onclick="'+(_catEditing?'_catConfirmLeave(cancelCatEdit)':'renderCatalogo()')+'">← Selecionados</button>';
   // atalhos para outros módulos: links pequenos no cabeçalho (09/12/2026)
-  var acervoBtn='<div class="cat-header-links"><button onclick="goToBuscaCod(\''+_catCode.replace(/'/g,"\\'")+'\')">↗ Acervo Técnico</button>'+((_mobHasModuleSafe('printtraffic')&&filmesMap[_catCode])?'<button data-cod="'+esc(_catCode)+'" onclick="_ptIrPara(this.dataset.cod)">↗ Print Traffic</button>':'')+'</div>';
+  var acervoBtn='<div class="cat-header-links"><button onclick="goToBuscaCod(\''+_catCode.replace(/'/g,"\\'")+'\')">↗ Acervo Técnico</button>'+((_mobHasModuleSafe('printtraffic')&&filmesMap[_catCode])?'<button data-cod="'+esc(_catCode)+'" onclick="_ptIrPara(this.dataset.cod)">↗ Print Traffic</button>':'')+_histFichaBtn('filme',_catCode,' ')+'</div>';
   // botões: Situação e Editar à vista; o resto no menu ⋯ (09/12/2026)
   if(canEdit&&!_catEditing){
     var _sc=_catCode.replace(/'/g,"\\'");
@@ -34855,7 +34881,7 @@ async function openAcervoEdit(idx){
 // abre a edição de qualquer cópia: a principal (filmesMap) ou uma versão extra (copiaVersaoMap)
 function _openAcervoEditCopia(f){
   if(!f)return;
-  _acervoEditCode=f.codigo;
+  _acervoEditCode=f.codigo;document.getElementById('acervoEditHist').innerHTML=_histFichaBtn('copia',f.codigo);
   var _ehExtra=_ehVersaoExtra(f);
   var _delBtn=document.getElementById('acervoEditDelVer');if(_delBtn)_delBtn.style.display=_ehExtra?'':'none';
   // sugestões só dos eventos ativos (pills selecionados na Busca), não de todos os
@@ -38419,6 +38445,7 @@ function _sxcPrint(){
         <button class="print-btn" onclick="document.getElementById('dcpFolderInput').click()" style="white-space:nowrap;">↑ Importar DCP</button>
         <input type="file" id="videoFileInput" accept="video/*" style="display:none;" onchange="handleVideoFileSelect(this)">
         <button class="print-btn" onclick="document.getElementById('videoFileInput').click()" style="white-space:nowrap;">↑ Importar arquivo</button>
+        <span id="acervoEditHist"></span>
         <button onclick="closeAcervoEditModal()" style="background:none;border:none;color:var(--text-muted);font-size:18px;cursor:pointer;line-height:1;">×</button>
       </div>
     </div>
@@ -38590,7 +38617,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 28/12/2026 23:25</span></div>
+<div id="page-footer"><span>última atualização · 29/12/2026 00:02</span></div>
 
 </div>
 

@@ -22514,11 +22514,42 @@ function snapshotCurrentSearch(){
   ['titulo_bin','obs_bin','cpl_bin','cplOV_bin','dcp_link_bin','legenda_bin'].forEach(function(k){snap.bin[k]=buscaFilters[k];});
   return snap;
 }
+/* Texto digitado: casa -dalva -"de papel" → pos 'casa', neg ['dalva','de papel'].
+   O menos só vale no começo ou depois de espaço, colado na palavra. A exclusão olha só títulos, código e CPL. */
+var _buscaTermosMemo={q:null,r:null};
+function _buscaTermos(q){
+  q=String(q||'');
+  if(_buscaTermosMemo.q===q)return _buscaTermosMemo.r;
+  var neg=[];
+  var pos=q.replace(/(^|\s)-(?:["“”]([^"“”]+)["“”]?|([^\s"“”-]\S*))/g,function(m,sp,frase,palavra){
+    var t=normText(frase||palavra).trim();if(t)neg.push(t);return' ';
+  });
+  pos=pos.replace(/\s-["“”]?\s*$/,'');// menos ainda sem palavra, no meio da digitação
+  if(neg.length)pos=pos.replace(/\s+/g,' ');
+  _buscaTermosMemo={q:q,r:{pos:pos.trim(),neg:neg}};
+  return _buscaTermosMemo.r;
+}
+function _buscaNega(neg,campos){
+  return neg.length>0&&campos.some(function(c){var h=normText(c);return neg.some(function(t){return h.includes(t);});});
+}
+// texto da busca do Acervo: a mesma regra na busca ao vivo e nos conjuntos
+function _buscaTextoOk(f,query){
+  var t=_buscaTermos(query),cm=(catalogoFilmesMap&&catalogoFilmesMap[f.codigo])||{};
+  var nomes=[f.titulo,f.codigo,f.cpl,f.cplOV,cm.system_name,cm.title_pt,cm.original_title,cm.english_title];
+  if(_buscaNega(t.neg,nomes.concat([cm.title])))return false;
+  var q=normText(t.pos);if(!q)return true;
+  return nomes.concat([f.idioma,f.obs,f.status,f.hd,Array.isArray(cm.responsaveis)?cm.responsaveis.join(' '):'']).some(function(c){return normText(c).includes(q);});
+}
 function slotDescription(snap,idx){
   var parts=[];if(snap.query)parts.push('"'+snap.query+'"');
-  var kl=['lente','som','hd','idioma','kdm','status','fps','resolucao','evento','responsavel'];
-  kl.forEach(function(k){if(snap.norm[k]&&snap.norm[k].size>0)parts.push(Array.from(snap.norm[k]).join('/'));});
-  if(snap.bin.cpl_bin==='sim')parts.push('CPL✓');if(snap.bin.titulo_bin==='sim')parts.push('Título✓');
+  [['lente','lente'],['som','som'],['hd','hd'],['idioma','idm'],['legenda','leg'],['vf','vf'],['kdm','kdm'],['status','status'],['fps','fps'],['resolucao','res'],['exhibition_format','fmt'],['col_n','status leg'],['col_k','creator'],['evento','evento'],['responsavel','resp']].forEach(function(kl){
+    var inc=snap.norm[kl[0]],exc=snap.norm[kl[0]+'_ex'];
+    if(inc&&inc.size>0)parts.push(kl[1]+':'+Array.from(inc).join('/'));
+    if(exc&&exc.size>0)parts.push('≠'+kl[1]+':'+Array.from(exc).join('/'));
+  });
+  [['titulo_bin','Título'],['obs_bin','Obs'],['cpl_bin','CPL'],['cplOV_bin','CPL OV'],['dcp_link_bin','Link DCP'],['legenda_bin','Leg']].forEach(function(kl){
+    if(snap.bin[kl[0]]==='sim')parts.push(kl[1]+'✓');else if(snap.bin[kl[0]]==='nao')parts.push('≠'+kl[1]);
+  });
   if(snap.duracao_min!==null||snap.duracao_max!==null)parts.push('Dur');if(snap.gb_min!==null||snap.gb_max!==null)parts.push('GB');if(snap.bitrate_min!==null||snap.bitrate_max!==null)parts.push('Bitrate');
   if(snap.sessao.size>0)parts.push(snap.sessao.size+' sessão(ões)');
   if(snap.mostra&&snap.mostra.size>0)parts.push(snap.mostra.size+' mostra(s)');
@@ -22526,7 +22557,7 @@ function slotDescription(snap,idx){
   if(snap.sala&&snap.sala.size>0)parts.push(snap.sala.size===1?Array.from(snap.sala)[0]:snap.sala.size+' salas');
   if(snap.complexo&&snap.complexo.size>0)parts.push(snap.complexo.size===1?Array.from(snap.complexo)[0]:snap.complexo.size+' cinemas');
   if(snap.dia&&snap.dia.size>0)parts.push(snap.dia.size===1?Array.from(snap.dia)[0].split('-').reverse().slice(0,2).join('/'):snap.dia.size+' dias');
-  return'Conj.'+(idx+1)+(parts.length?': '+parts.slice(0,4).join(' · '):'');
+  return('Conj.'+(idx+1)+(parts.length?': '+parts.slice(0,4).join(' · ')+(parts.length>4?' …':''):'')).replace(/&/g,'&amp;').replace(/</g,'&lt;');
 }
 function filmMatchesSnapshot(f,snap){
   if(f.evento&&!snap.eventos.has(f.evento))return false;
@@ -22555,7 +22586,7 @@ function filmMatchesSnapshot(f,snap){
   if(snap.submostra&&snap.submostra.size>0){var fsS=buscaReverseSessoes[f.codigo]||[];if(!fsS.some(function(s){var ss=sessoesMap[s];return ss&&snap.submostra.has(ss.subprogram_id);}))return false;}
   if(snap.sala&&snap.sala.size>0){var fsL=buscaReverseSessoes[f.codigo]||[];if(!fsL.some(function(s){var ss=sessoesMap[s];return ss&&snap.sala.has(ss.cinema);}))return false;}
   if((snap.complexo&&snap.complexo.size>0)||(snap.dia&&snap.dia.size>0)){var fsCD=buscaReverseSessoes[f.codigo]||[];if(!fsCD.some(function(s){return _sessCxDiaOk(sessoesMap[s],snap.complexo,snap.dia);}))return false;}
-  if(snap.query){var q2=snap.query.toLowerCase();var _t=function(v){return String(v||'').toLowerCase();};var _cm2=catalogoFilmesMap&&catalogoFilmesMap[f.codigo]||{};var _sn=_cm2.system_name||'';var _tp=_cm2.title_pt||'';var _to=_cm2.original_title||'';var _te=_cm2.english_title||'';if(!_t(f.titulo).includes(q2)&&!_t(f.codigo).includes(q2)&&!_t(f.cpl).includes(q2)&&!_t(f.idioma).includes(q2)&&!_t(f.obs).includes(q2)&&!_t(f.status).includes(q2)&&!_t(f.cplOV).includes(q2)&&!_t(f.hd).includes(q2)&&!_t(_sn).includes(q2)&&!_t(_tp).includes(q2)&&!_t(_to).includes(q2)&&!_t(_te).includes(q2))return false;}
+  if(snap.query&&!_buscaTextoOk(f,snap.query))return false;
   return true;
 }
 function addBuscaSlot(){
@@ -23708,7 +23739,7 @@ function renderBuscaResults(){
   }
   var re=document.getElementById('busca-results'),be=document.getElementById('buscaEmpty');
   document.getElementById('buscaLoading').style.display='none';
-  var q=normText(buscaQuery);
+  var q=normText(buscaQuery),_hlq=_buscaTermos(buscaQuery).pos;
   var hasCurrentFilters=q||(countActiveFilters()>0);
   // nada ativo: mostrar estado vazio sem renderizar
   if(!q&&!countActiveFilters()&&!buscaAdditiveSlots.length){
@@ -23725,9 +23756,7 @@ function renderBuscaResults(){
       if(!_isFest(f.codigo))return false;
       if(f.evento&&!activeEventsBusca.has(f.evento))return false;
       if(!applyBuscaFilters(f))return false;
-      if(!q)return true;
-      var _s=normText;
-      var _cm3=catalogoFilmesMap&&catalogoFilmesMap[f.codigo]||{};var _sn2=_cm3.system_name||'';var _tp2=_cm3.title_pt||'';var _to2=_cm3.original_title||'';var _te2=_cm3.english_title||'';var _rsp=(Array.isArray(_cm3.responsaveis)?_cm3.responsaveis.join(' '):'');return _s(f.titulo).includes(q)||_s(f.codigo).includes(q)||_s(f.cpl).includes(q)||_s(f.idioma).includes(q)||_s(f.obs).includes(q)||_s(f.status).includes(q)||_s(f.cplOV).includes(q)||_s(f.hd).includes(q)||_s(_sn2).includes(q)||_s(_tp2).includes(q)||_s(_to2).includes(q)||_s(_te2).includes(q)||_s(_rsp).includes(q);
+      return!q||_buscaTextoOk(f,buscaQuery);
     });
   }else{
     filtered=[];
@@ -23763,10 +23792,10 @@ function renderBuscaResults(){
 
     var kdmTag=kdm?'<span class="cp cp-kdm">⚠ KDM</span>':'';
     var resTag=''; // now inlined in card-meta
-    var cplOVRow=cplOV?'<div class="cpl-ov-row"><div class="cpl-ov-label">CPL OV</div><div class="cpl-ov-value">'+hl(cplOV,buscaQuery)+'</div></div>':'';
+    var cplOVRow=cplOV?'<div class="cpl-ov-row"><div class="cpl-ov-label">CPL OV</div><div class="cpl-ov-value">'+hl(cplOV,_hlq)+'</div></div>':'';
     var cplPanel=cpl
-      ?'<div class="card-cpl"><div class="cpl-label">CPL</div><div class="cpl-value">'+hl(cpl,buscaQuery)+'</div><div class="cpl-sub">'+(fps?fps+'fps ':'')+(gb?gb+' GB':'')+'</div>'+cplOVRow+'</div>'
-      :cplOV?'<div class="card-cpl"><div class="cpl-ov-row" style="margin:0;padding:0;border:none"><div class="cpl-ov-label">CPL OV</div><div class="cpl-ov-value">'+hl(cplOV,buscaQuery)+'</div></div></div>':'';
+      ?'<div class="card-cpl"><div class="cpl-label">CPL</div><div class="cpl-value">'+hl(cpl,_hlq)+'</div><div class="cpl-sub">'+(fps?fps+'fps ':'')+(gb?gb+' GB':'')+'</div>'+cplOVRow+'</div>'
+      :cplOV?'<div class="card-cpl"><div class="cpl-ov-row" style="margin:0;padding:0;border:none"><div class="cpl-ov-label">CPL OV</div><div class="cpl-ov-value">'+hl(cplOV,_hlq)+'</div></div></div>':'';
     var sessRow=sess.length?'<div class="card-sessions"><span class="sessions-label">Sessões</span>'+sess.map(function(nome){
       var so=sessoesMap[nome];
       var extra=so?[[so.dia,so.hora].filter(Boolean).join(' '),so.cinema].filter(Boolean).join(' · '):'';
@@ -23786,11 +23815,11 @@ function renderBuscaResults(){
         '<div class="card-main">'+
           '<div class="card-top">'+
             '<span class="card-titulo-wrap" onclick="toggleExpand('+idx+')">'+
-              '<span class="card-titulo">'+hl(filmDisplayTitle(f.codigo),buscaQuery)+'</span>'+_filmFlags(f.codigo)+
+              '<span class="card-titulo">'+hl(filmDisplayTitle(f.codigo),_hlq)+'</span>'+_filmFlags(f.codigo)+
               '<span class="expand-toggle">▶</span>'+
             '</span>'+
             (f.evento&&col?'<span class="card-evento" style="background:'+col.bg+';color:'+col.text+'">'+f.evento+'</span>':'')+
-            '<span class="card-codigo" title="'+f.codigo.replace(/"/g,'&quot;')+'">'+hl(stripEvPrefix(f.codigo,f.evento),buscaQuery)+'</span>'+
+            '<span class="card-codigo" title="'+f.codigo.replace(/"/g,'&quot;')+'">'+hl(stripEvPrefix(f.codigo,f.evento),_hlq)+'</span>'+
             statusBadge(f.status)+
             (function(){var _r=(catalogoFilmesMap&&catalogoFilmesMap[f.codigo]&&catalogoFilmesMap[f.codigo].responsaveis)||[];return _r.length?'<span style="margin-left:6px;">'+respPills(_r)+'</span>':'';})()+
           '</div>'+
@@ -23800,14 +23829,14 @@ function renderBuscaResults(){
             somBadge(clean(f.som))+
             (f.exhibition_format?'<span class="cp cp-meta" title="'+(f.exhibition_format_notes?clean(f.exhibition_format_notes).replace(/"/g,'&quot;'):'')+'"><span class="cp-lbl">Form</span>'+clean(f.exhibition_format)+'</span>':'')+
             (function(){var m=(catalogoFilmesMap&&catalogoFilmesMap[f.film_code||f.codigo])||{};return[['shooting_format','Capt','Formato de captação'],['original_format','Orig','Formato original'],['film_color','Cromia','Cromia do filme']].map(function(x){var l=_fmtFilmeLista(x[0]==='film_color'?_cromiaNorm(m.film_color):m[x[0]]);return l.length?'<span class="cp cp-meta" title="'+x[2]+'"><span class="cp-lbl">'+x[1]+'</span>'+esc(l.join(', '))+'</span>':'';}).join('');})()+
-            (hd?'<span class="cp cp-meta"><span class="cp-lbl">HD</span>'+hl(hd,buscaQuery)+'</span>':'')+
-            (f.idioma?'<span class="cp cp-meta"><span class="cp-lbl">Idioma</span>'+hl(f.idioma,buscaQuery)+'</span>':'')+
-            (legStr?'<span class="cp cp-meta cp-leg"><span class="cp-lbl">Leg</span>'+hl(legStr,buscaQuery)+'</span>':'')+
+            (hd?'<span class="cp cp-meta"><span class="cp-lbl">HD</span>'+hl(hd,_hlq)+'</span>':'')+
+            (f.idioma?'<span class="cp cp-meta"><span class="cp-lbl">Idioma</span>'+hl(f.idioma,_hlq)+'</span>':'')+
+            (legStr?'<span class="cp cp-meta cp-leg"><span class="cp-lbl">Leg</span>'+hl(legStr,_hlq)+'</span>':'')+
             (dur&&dur!=='—'?'<span class="cp cp-meta"><span class="cp-lbl">Dur</span>'+dur+'</span>':'')+
             (gbRaw?'<span class="cp cp-meta"><span class="cp-lbl">GB</span>'+gbRaw+'</span>':'')+
             (res?'<span class="cp cp-meta"><span class="cp-lbl">Res</span>'+res+'</span>':'')+
           '</div>'+
-          (obs?'<div class="card-obs">'+hl(obs,buscaQuery)+'</div>':'')+
+          (obs?'<div class="card-obs">'+hl(obs,_hlq)+'</div>':'')+
         '</div>'+
         progRow+
         verRow+
@@ -25185,7 +25214,7 @@ function renderDash(){
   html+=colBlock('legendagem','Legendagem',legBody);
 
   // footer
-  var sysUpdate='última atualização do sistema · 28/12/2026 22:38';
+  var sysUpdate='última atualização do sistema · 28/12/2026 23:01';
   var dataUpdate='—';
   if(window._olgaDataLabel&&window._olgaDataLabel.indexOf('Firestore')===0){
     dataUpdate=window._olgaDataLabel;
@@ -31422,7 +31451,7 @@ function _catMatch(f,s){
     return terms.some(function(t){return a.some(function(v){return strMatch(v,t);});});
   }
   function check(matches,neg){return neg?!matches:matches;}
-  if(s.texto){var hay=[f.codigo,f.titulo,meta.title,meta.title_pt,meta.original_title,meta.english_title,meta.system_name].join(' ');if(!check(strMatch(hay,s.texto),s.texto_neg))return false;}
+  if(s.texto){var hay=[f.codigo,f.titulo,meta.title,meta.title_pt,meta.original_title,meta.english_title,meta.system_name].join(' ');var _tx=_buscaTermos(s.texto);if(!check((!_tx.pos||strMatch(hay,_tx.pos))&&!_buscaNega(_tx.neg,[hay,copia.cpl,copia.cplOV]),s.texto_neg))return false;}
   if(s.director){
     var crew=meta.crew||{};
     var crewVals=[].concat(
@@ -31631,7 +31660,6 @@ function catToggleNeg(field){
   var inp=document.getElementById('catsf_'+field);
   if(!btn)return;
   var isNeg=btn.classList.toggle('neg');
-  btn.textContent=isNeg?'≠':'±';
   if(inp)inp.classList.toggle('neg-on',isNeg);
 }
 
@@ -31738,7 +31766,7 @@ function _catRenderResults(){
 }
 
 /* ── search form render ── */
-function _catNegBtn(field){return'<button class="cat-neg-btn" id="catneg_'+field+'" onclick="catToggleNeg(\''+field+'\')" title="Pesquisa negativa">±</button>';}
+function _catNegBtn(field){return'<button class="cat-neg-btn" id="catneg_'+field+'" onclick="catToggleNeg(\''+field+'\')" title="Pesquisa negativa">≠</button>';}
 function _catPresGroup(field){
   return'<div class="cat-pres-grp">'
     +'<button class="cat-pres-btn" data-field="'+field+'" data-val="sim" onclick="catTogglePres(\''+field+'\',\'sim\')">SIM</button>'
@@ -31987,6 +32015,7 @@ function goToBuscaCod(codigo){
   }
   // busca pelo nome do filme (07/12/2026); sem título, cai no código
   var q=(typeof filmDisplayTitle==='function'&&filmDisplayTitle(codigo))||codigo;
+  if(_buscaTermos(q).neg.length)q=codigo;
   var inp=document.getElementById('searchInput');
   if(inp){inp.value=q;buscaQuery=q;var sc=document.getElementById('searchClear');if(sc)sc.style.display='block';renderBuscaResults();}
 }
@@ -38526,7 +38555,7 @@ function _sxcPrint(){
     }
   });
 </script>
-<div id="page-footer"><span>última atualização · 28/12/2026 22:38</span></div>
+<div id="page-footer"><span>última atualização · 28/12/2026 23:01</span></div>
 
 </div>
 
@@ -41207,7 +41236,7 @@ function _triagemMatch(cod,s){
     if(!terms.length)return false;
     return terms.some(function(term){return a.some(function(v){return t(v).includes(t(term));});});
   }
-  if(s.texto){var q=t(s.texto);var hit=t(meta.festival_code).includes(q)||t(meta.system_name).includes(q)||t(meta.title_pt).includes(q)||t(meta.title).includes(q)||t(meta.original_title).includes(q)||(Array.isArray(meta.director)&&meta.director.some(function(d){return t(d).includes(q);}));if(!check(hit,s.texto_neg))return false;}
+  if(s.texto){var _tx=_buscaTermos(s.texto),q=t(_tx.pos);var hit=t(meta.festival_code).includes(q)||t(meta.system_name).includes(q)||t(meta.title_pt).includes(q)||t(meta.title).includes(q)||t(meta.original_title).includes(q)||(Array.isArray(meta.director)&&meta.director.some(function(d){return t(d).includes(q);}));hit=hit&&!_buscaNega(_tx.neg,[meta.festival_code,meta.system_name,meta.title_pt,meta.title,meta.original_title,meta.english_title]);if(!check(hit,s.texto_neg))return false;}
   if(s.director){var q=t(s.director);var hit=(Array.isArray(meta.director)&&meta.director.some(function(d){return t(d).includes(q);}));if(!check(hit,s.director_neg))return false;}
   function setCheck(field,val){var inc=s[field],exc=s[field+'_ex'];if(inc.size&&!inc.has(val))return false;if(exc.has(val))return false;return true;}
   function arrSetCheck(field,arr){var inc=s[field],exc=s[field+'_ex'];if(inc.size&&!arr.some(function(v){return inc.has(v);}))return false;if(arr.some(function(v){return exc.has(v);}))return false;return true;}
@@ -41255,7 +41284,7 @@ function _triagemSetSort(key){_triagemSortDir=(_triagemSortKey===key&&_triagemSo
 
 /* ── auxiliares HTML ── */
 function _trInp(field,ph,val){return'<input class="cat-sf-inp" id="trsf_'+field+'" type="text" placeholder="'+ph+'" value="'+(val||'').replace(/"/g,'&quot;')+'" onkeydown="if(event.key===\'Enter\')runTriagemSearch()">';}
-function _trNeg(field){return'<button class="cat-neg-btn" id="trneg_'+field+'" onclick="triagemToggleNeg(\''+field+'\')" title="Pesquisa negativa">±</button>';}
+function _trNeg(field){return'<button class="cat-neg-btn" id="trneg_'+field+'" onclick="triagemToggleNeg(\''+field+'\')" title="Pesquisa negativa">≠</button>';}
 var _trOpenGroups={};
 function _trToggleGroup(el,field){_trOpenGroups[field]=!_trOpenGroups[field];el.classList.toggle('open');}
 function _trPillGroup(field,label,opts,collapsible){
@@ -41293,7 +41322,7 @@ function _trBinClick(field,val){
   _triagemSearch[field]=(_triagemSearch[field]===val)?null:val;
   renderTriagem();
 }
-function triagemToggleNeg(field){var btn=document.getElementById('trneg_'+field),inp=document.getElementById('trsf_'+field);if(!btn)return;var neg=btn.classList.toggle('neg');btn.textContent=neg?'≠':'±';if(inp)inp.classList.toggle('neg-on',neg);}
+function triagemToggleNeg(field){var btn=document.getElementById('trneg_'+field),inp=document.getElementById('trsf_'+field);if(!btn)return;var neg=btn.classList.toggle('neg');if(inp)inp.classList.toggle('neg-on',neg);}
 // situacao efetiva na Curadoria: depois de importado, vale a dos Selecionados (ex.: Retirado)
 function _trSitValor(meta){var c=meta&&meta.festival_code;if(meta&&meta.importado_catalogo&&c&&catalogoFilmesMap&&catalogoFilmesMap[c])return{v:catalogoFilmesMap[c].selecao||'',ctx:'cat'};return{v:(meta&&meta.selecao)||'',ctx:'tri'};}
 function _trBadgeSit(meta){var st=_trSitValor(meta),v=_sitNorm(st.v);var bg=v==='FEST'?'background:var(--ok);color:#fff;border-color:var(--ok);':(v==='NÃO FEST'||v==='SUPLENTE')?'background:rgba(220,60,50,0.18);color:var(--warn);border-color:rgba(220,60,50,0.45);':'';return'<span class="cat-item-status '+_situacaoCls(v)+'" style="text-transform:uppercase;letter-spacing:0.06em;font-size:9px;font-weight:700;'+bg+'">'+esc(_situacaoNome(v,st.ctx))+'</span>';}
